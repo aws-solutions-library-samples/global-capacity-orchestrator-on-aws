@@ -2608,7 +2608,7 @@ Since v9.10.2.
 
 ### A regional API stack's first delete no longer fails
 
-Since the release after v9.10.2.
+Since v9.11.0.
 
 - **What happened.** From mid-December 2026 the first delete of every `<project>-regional-api-<region>` stack failed.
   CloudFormation deleted the regional proxy function's 14 Lambda permissions in parallel, and Lambda refused the concurrent changes to the function's resource policy with `ResourceConflictException` ("The function could not be updated due to a concurrent update operation").
