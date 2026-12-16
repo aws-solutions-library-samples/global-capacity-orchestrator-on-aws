@@ -478,6 +478,7 @@ modules = [
     "_minimal_cdk_context.py",
     "_quotas_fakes.py",
     "_regional_stack_sources.py",
+    "_released_code.py",
     "_scaffold_replay.py",
     "_tls_client_hello.py",
     "conftest.py",

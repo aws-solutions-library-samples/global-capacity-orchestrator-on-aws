@@ -39,6 +39,7 @@ class TestDefaults:
         expected_types = list(Catalog.load().instance_types)
         assert cfg["watch_instance_types"] == expected_types
         assert cfg["enabled_regions"] == []
+        assert cfg["additional_regions"] == []
         assert cfg["spot_score_target_capacities"] == [1, 10, 50]
 
     def test_the_shipped_file_turns_it_on(self):
@@ -139,6 +140,11 @@ class TestValidation:
             {"watch_instance_types": "g5.xlarge"},
             {"watch_instance_types": [1, 2]},
             {"enabled_regions": ["not-a-region"]},
+            {"enabled_regions": ["cn-north-1"]},
+            {"additional_regions": "eu-west-1"},
+            {"additional_regions": [1]},
+            {"additional_regions": ["not-a-region"]},
+            {"additional_regions": ["us-gov-west-1"]},
             {"spot_score_target_capacities": []},
             {"spot_score_target_capacities": "10"},
             {"spot_score_target_capacities": 10},
@@ -175,3 +181,45 @@ class TestValidation:
             match=r"non-empty list of positive integers.*\[True\]",
         ):
             _loader(valid_cdk_context, {"spot_score_target_capacities": [True]})
+
+
+class TestAdditionalRegions:
+    """``historical.additional_regions``: Regions polled on top of the deployed ones.
+
+    ``valid_cdk_context`` deploys to us-east-1 and us-west-2 with the global
+    stack, which runs the poller, in us-east-2.
+    """
+
+    def test_regions_without_a_cluster_are_accepted(self, valid_cdk_context):
+        loader = _loader(valid_cdk_context, {"additional_regions": ["eu-west-1", "ap-northeast-1"]})
+        assert loader.get_capacity_history_config()["additional_regions"] == [
+            "eu-west-1",
+            "ap-northeast-1",
+        ]
+        assert not [w for w in loader.warnings if "additional_regions" in w]
+
+    @pytest.mark.parametrize("field", ["enabled_regions", "additional_regions"])
+    def test_a_region_of_another_partition_is_refused(self, valid_cdk_context, field):
+        # The poller reaches every Region from the global stack's account and
+        # partition, so a China Region could only ever fail its probes.
+        with pytest.raises(ConfigValidationError) as excinfo:
+            _loader(valid_cdk_context, {field: ["cn-north-1"]})
+        message = str(excinfo.value)
+        assert f"historical.{field} contains cn-north-1" in message
+        assert "aws-cn" in message
+        assert "us-east-2 (aws)" in message
+
+    def test_a_region_the_poller_already_covers_warns(self, valid_cdk_context):
+        loader = _loader(valid_cdk_context, {"additional_regions": ["us-west-2", "eu-west-1"]})
+        warnings = [w for w in loader.warnings if "additional_regions" in w]
+        assert len(warnings) == 1
+        assert "lists us-west-2, which the poller already covers" in warnings[0]
+
+    def test_enabled_regions_replace_the_deployed_ones_in_that_check(self, valid_cdk_context):
+        loader = _loader(
+            valid_cdk_context,
+            {"enabled_regions": ["eu-west-1"], "additional_regions": ["us-west-2", "eu-west-1"]},
+        )
+        warnings = [w for w in loader.warnings if "additional_regions" in w]
+        assert len(warnings) == 1
+        assert "lists eu-west-1" in warnings[0]

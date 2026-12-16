@@ -101,14 +101,15 @@ committed tests, not inferred from Floci's docs):
 | DynamoDB | `TemplateStore`/`WebhookStore`/`JobStore`/`InferenceEndpointStore`; `central_queue_worker` dispatch passes (worker-index discovery, fenced claims, transitions, gated deferrals, failure persistence); `capacity-poller` snapshot writes; the vector store (the stack's exact vector-index `UpdateTable`, `vector-ingest` writes, `SearchVectors` ranking, `INCLUDE` projection and inline `source` filter through `VectorStoreClient`, and the backfilling-index `ValidationException` the client maps to "still building") | Meaningful behavior: conditional writes, GSIs, vector indexes, pagination, waiters |
 | SQS | `JobManager.submit_job_sqs` producer path (CloudFormation-discovered queue, envelope schema) and the `queue_processor` consume path, queue+DLQ redrive pair — including the produce→consume contract over one real queue | Meaningful behavior incl. server-side redrive to the DLQ |
 | S3 | `CostMonitor` Parquet reports; presigned URLs | Meaningful behavior incl. `head_object` idempotency |
-| Secrets Manager | `auth_middleware` token load + rotation stages; `secret-rotation` Lambda four-step protocol; the PCS Slurm backend's version-pinned JWT signing-key read (`PcsBackend`: base64 and binary keys, a rotation moving the pin, a version the secret no longer has) | Meaningful behavior (staging labels, promotion, per-token idempotency) |
+| Secrets Manager | `auth_middleware` token load + rotation stages; `secret-rotation` Lambda four-step protocol; the backend TLS root CA state `tls-certificate-manager` keeps; the PCS Slurm backend's version-pinned JWT signing-key read (`PcsBackend`: base64 and binary keys, a rotation moving the pin, a version the secret no longer has) | Meaningful behavior (staging labels, promotion, per-token idempotency) |
 | CloudFormation | `GCOAWSClient` discovery; harness fingerprints; `cross-region-aggregator` bridge discovery; E2E CDKToolkit/`cdk list` | Stack materialization, outputs, waiters, tags, fail-closed + bounded-stale discovery (see gaps) |
 | STS | preflight/emulator identity verification | Control plane (identity echo) |
 | EC2 | enabled-region discovery; VPC/subnet scaffolding for ALB fixtures; `capacity-poller` partial-signal path (only `DescribeSpotPriceHistory` answers) | Control plane (see AZ-id and capacity-API gaps) |
-| SSM | `aws_ssm` helpers; CFN-provisioned parameters; `cli.pcs_login.read_file`'s `SendCommand` + `GetCommandInvocation` poll against a command the emulator registers but never runs | Meaningful behavior; a registered command stays `Pending`, which is the read's deadline path (gap 5 for the public parameters) |
+| SSM | `aws_ssm` helpers; CFN-provisioned parameters; the backend TLS certificate registry and trust bundle; `cli.pcs_login.read_file`'s `SendCommand` + `GetCommandInvocation` poll against a command the emulator registers but never runs | Meaningful behavior; a registered command stays `Pending`, which is the read's deadline path (gap 5 for the public parameters) |
 | Step Functions | `helm-orchestrator` provider (start/adopt/fence), `helm-installer` teardown provider (ordered delete, drain, `is_complete`) | Meaningful behavior: named executions, `ExecutionAlreadyExists` adoption, stop confirmation, Fail-state error/cause |
 | ELBv2 | `regional-api-proxy` ownership validation; `ga-registration` tag/hostname ALB discovery | Meaningful behavior: real internal ALBs, tags, fail-closed rejections |
 | ECR | `image-lookup` adopt-or-create custom resource | Meaningful behavior in CI (create/adopt/delete); local Finch hosts skip (gap 2) |
+| ACM | `tls-certificate-manager` across `gco upgrade` (`test_floci_backend_tls_upgrade.py`): released managers read from their git tags and this commit's create, upgrade, roll back, renew and delete each Region's leaf, with the root in Secrets Manager and the registry and trust bundle in SSM | Meaningful behavior: tagged imports, key-type filters, reimports into one ARN, deletes; the listing lag, the fixed key type and the in-use refusal are modeled (gap 8) |
 | EKS / Lambda / Logs / IAM / KMS / API Gateway / Tagging API | Harness inventory scanners; the baseline's Transaction Search record (Logs resource policies and the span log groups; its X-Ray read is shimmed, gap 1); the HyperPod preflight's EKS access-mode check against mock-mode clusters created in `API` and `CONFIG_MAP` mode | Control-plane list/describe only |
 | AWS PCS | `cli.pcs_login` (`stack_outputs`, `find_login_node`: the regional stack's `Pcs*` outputs, the running instance tagged `aws:pcs:compute-node-group-id`, every undeployed shape's remedy); the harness inventory's `pcs` scanner placed by the public Region parameters | The PCS API is absent (gap 6): the login-node path never calls it, the scanner's `ListClusters` is shimmed to the empty page, and `cli.pcs_preflight` / the backend's `GetCluster` stay in the unit suite |
 | SageMaker | `cli.hyperpod_preflight.run_preflight` (agent-image table, the node-AMI tree for the EKS minor, Service Quotas, zone, EKS access mode, the shimmed cluster-name check) and `cli.hyperpod_status` (`Hyperpod*` outputs, a published cluster SageMaker refuses to describe) | HyperPod and training-plan operations are not modeled (gap 4): every refusal lands on the documented path — a `could not check` warning in the preflight, a `HyperpodStatusError` naming stack, cluster and SageMaker's answer in the status. The emulator's SSM carries none of AWS's public parameters, so the `kubernetes-version` check reads an empty AMI tree and warns rather than passing |
@@ -126,14 +127,14 @@ run here; see `test_floci_traffic_dial.py`), the PCS API (`cli.pcs_preflight`,
 `PcsBackend`'s `GetCluster`, the `pcs-lookup` custom resource; gap 6), the
 HyperPod and training-plan halves of SageMaker (`cli.capacity.training_plans`,
 the `hyperpod` live-validation check; gap 4), and every
-kubeconfig-dependent Lambda path (`kubectl-applier-simple`,
-`helm-installer` worker, `tls-certificate-manager`): the layer runs EKS in
+kubeconfig-dependent Lambda path (`kubectl-applier-simple`, the
+`helm-installer` worker): the layer runs EKS in
 Floci's metadata-only mock mode, which has no Kubernetes API server, so
 in-cluster behavior cannot be exercised honestly.
 
 ## Known emulator gaps
 
-Each gap below was probed empirically, last against Floci 2.6.0 on 2026-11-30.
+Each gap below was probed empirically, last against Floci 2.6.0 on 2026-11-30 (gaps 8 and 9 on 2026-12-16).
 Gaps 1, 4, 5 and 6 have narrow, documented answers in `tests/_floci_gap_shims.py`: a botocore `before-send` handler per read-only operation, with production code untouched, which harness subprocesses receive through `tests/_floci_sitecustomize/`.
 
 Three gaps this list used to carry are closed:
@@ -168,6 +169,14 @@ Three gaps this list used to carry are closed:
 7. **PCS's system tag cannot be fabricated.** PCS stamps `aws:pcs:compute-node-group-id` on every compute node group instance, and the login-node finder filters on it.
    Floci models no PCS to do the stamping, and since 2.3 it refuses caller-set `aws:` keys the way EC2 does (`InvalidParameterValue: Tag keys starting with 'aws:' are reserved for internal use`, on `RunInstances` and `CreateTags` alike).
    No shim: `test_floci_pcs_login.py` launches its instances under a stand-in key and points the finder's filter at it, so the filter, state and newest-first logic run for real while the production key's spelling stays pinned in the unit suite (`test_pcs_login.py`).
+8. **ACM is strongly consistent, and lenient where real ACM is not.** A deleted certificate leaves `ListCertificates` at once, where real ACM went on listing one after its delete returned, which is what failed `gco upgrade` from v9.9.0 to v9.10.0 and v9.10.1.
+   A reimport into an existing ARN may change the key type, which real ACM refuses, and `InUseBy` is always empty, so `DeleteCertificate` never answers `ResourceInUseException`.
+   Floci does refuse a certificate that is not valid yet, as ACM does, and answers `ResourceNotFoundException` for every call on a deleted certificate.
+   `test_floci_backend_tls_upgrade.py` models the three behaviors with botocore event handlers on the managers' session: the listing names each deleted certificate for 30 more seconds, a key-type change is refused, and so is the delete of a certificate the test marks as in use.
+   Its first test proves the model reproduces the v9.10.1 failure, so the upgrades that pass after it mean something.
+9. **API Gateway security policies** are not modeled: `CreateRestApi` accepts any `securityPolicy` and `endpointAccessMode` and returns neither.
+   The deploy's TLS policy check (`cli/stacks/api_tls.py`) creates and deletes a REST API with the stacks' policies to learn whether a Region offers them, so against the emulator it would pass whatever it asked for.
+   It keeps its coverage in fake-client unit tests (`tests/test_api_tls_policy_check.py`).
 
 ## Where the E2E stops, and why
 

@@ -1,4 +1,4 @@
-"""Render the shields.io endpoint JSON for the README's three coverage badges.
+"""Render the shields.io endpoint JSON for the README's four coverage badges.
 
 ``pages.yml`` publishes one coverage report per test stack and, next to each,
 the badge JSON the README's ``img.shields.io/endpoint`` badges read. The three
@@ -23,11 +23,16 @@ and written in one schema:
     shipped in the ``node-inference-streaming-proxy-coverage`` artifact): lines
     and branches together (``LH+BRH`` over ``LF+BRF``), the same combination
     coverage.py reports, so the Python and Node.js badges measure alike.
+``average-coverage-badge.json``
+    the unweighted mean of the three numbers above, so each test stack
+    counts the same however many lines it has. It is the first badge of the
+    README's coverage row, and it reaches 100% only when all three do.
 
 Every badge is bright green at exactly 100% and red below it. That is the same
 floor the three test jobs enforce (``--cov-fail-under=100``, the shell gate,
 ``--test-coverage-lines=100`` and friends), so the badge never introduces a
-second threshold: green means the gate would pass on this measurement.
+second threshold: green means the gate would pass on this measurement (for
+the average, that all three gates would).
 
 Usage::
 
@@ -39,7 +44,7 @@ Usage::
 
 Exit codes::
 
-    0  the three badge files were written
+    0  the four badge files were written
     2  an input is missing, unreadable or not the document it should be
 """
 
@@ -58,6 +63,8 @@ BADGES: tuple[tuple[str, str, str], ...] = (
     ("bash", "bash coverage", "bash-coverage-badge.json"),
     ("node", "node.js coverage", "nodejs-coverage-badge.json"),
 )
+#: (badge label, output file name) of the mean of the three above.
+AVERAGE_BADGE: tuple[str, str] = ("average coverage", "average-coverage-badge.json")
 
 
 class BadgeError(Exception):
@@ -153,18 +160,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--bash", type=Path, required=True, help="bash_coverage.py's summary.json")
     parser.add_argument("--node", type=Path, required=True, help="Node's lcov.info tracefile")
     parser.add_argument(
-        "--out", type=Path, required=True, help="directory the three badge files are written to"
+        "--out", type=Path, required=True, help="directory the four badge files are written to"
     )
     args = parser.parse_args(argv)
 
     rendered: list[tuple[Path, dict[str, object]]] = []
+    percents: list[float] = []
     try:
         for option, label, name in BADGES:
             percent = READERS[option](getattr(args, option))
+            percents.append(percent)
             rendered.append((args.out / name, badge(label, percent)))
     except BadgeError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
+    average_label, average_name = AVERAGE_BADGE
+    rendered.append((args.out / average_name, badge(average_label, sum(percents) / len(percents))))
 
     # Nothing is written until every input has been read, so a broken input
     # leaves no half-rendered set behind for the deploy to publish.

@@ -122,6 +122,7 @@ from gco.slurm_config import SlurmConfigError, validate_slurm_config
 from gco.stacks.constants import (
     CONTROL_PLANE_ONLY_CONTEXT_KEY,
     DEFAULT_MAX_REQUEST_BODY_BYTES,
+    cloudformation_region_partitions,
     control_plane_only_requested,
     known_cloudformation_regions,
     validated_deployment_partition,
@@ -426,6 +427,7 @@ BLOCK_KEYS: dict[str, frozenset[str]] = {
             "spot_score_target_capacities",
             "watch_instance_types",
             "enabled_regions",
+            "additional_regions",
         }
     ),
 }
@@ -2627,8 +2629,12 @@ class ConfigLoader:
 
         - ``enabled``: bool if present.
         - ``retention_days`` / ``poll_interval_minutes``: positive ints if present.
-        - ``watch_instance_types`` / ``enabled_regions``: lists of strings if present.
-        - every region in ``enabled_regions`` must be a known AWS region.
+        - ``watch_instance_types`` / ``enabled_regions`` / ``additional_regions``:
+          lists of strings if present.
+        - every region in ``enabled_regions`` and ``additional_regions`` must
+          be a known AWS region in the global region's partition: the poller
+          runs in the global stack and reaches each region from there. An
+          ``additional_regions`` entry the poller already covers warns.
         - ``spot_score_target_capacities``: non-empty list of positive
           integers (booleans rejected), every value a member of the supported
           set exported by ``cli/capacity/history.py`` — metric fields are
@@ -2667,7 +2673,7 @@ class ConfigLoader:
                     f"integer (0 disables the long probe), got {long_value!r}"
                 )
 
-        for list_field in ("watch_instance_types", "enabled_regions"):
+        for list_field in ("watch_instance_types", "enabled_regions", "additional_regions"):
             if list_field not in historical_ctx:
                 continue
             value = historical_ctx[list_field]
@@ -2676,11 +2682,30 @@ class ConfigLoader:
                     f"historical.{list_field} must be a list of strings, got {value!r}"
                 )
 
-        for region in historical_ctx.get("enabled_regions", []) or []:
-            if region not in self.VALID_REGIONS:
-                raise ConfigValidationError(
-                    f"historical.enabled_regions contains invalid region '{region}'. "
-                    f"Valid regions: {sorted(self.VALID_REGIONS)}"
+        partitions = cloudformation_region_partitions()
+        global_region = self.get_global_region()
+        for list_field in ("enabled_regions", "additional_regions"):
+            for region in historical_ctx.get(list_field, []) or []:
+                if region not in self.VALID_REGIONS:
+                    raise ConfigValidationError(
+                        f"historical.{list_field} contains invalid region '{region}'. "
+                        f"Valid regions: {sorted(self.VALID_REGIONS)}"
+                    )
+                if partitions.get(region) != partitions.get(global_region):
+                    raise ConfigValidationError(
+                        f"historical.{list_field} contains {region}, a Region of the "
+                        f"{partitions.get(region)} partition. The capacity poller runs in "
+                        f"the global stack's Region, {global_region} "
+                        f"({partitions.get(global_region)}), and cannot reach Regions of "
+                        "another partition."
+                    )
+        polled = set(historical_ctx.get("enabled_regions") or self.get_regions())
+        for region in historical_ctx.get("additional_regions", []) or []:
+            if region in polled:
+                self._warn(
+                    f"historical.additional_regions lists {region}, which the poller "
+                    "already covers through historical.enabled_regions or, when that is "
+                    "empty, deployment_regions.regional."
                 )
 
         if "spot_score_target_capacities" in historical_ctx:
@@ -4179,6 +4204,8 @@ class ConfigLoader:
               original ``spot_score`` field and N > 1 writes ``spot_score_at_N``
             - watch_instance_types: instance types the poller snapshots
             - enabled_regions: regions to poll; empty means all deployed regions
+            - additional_regions: regions polled on top of ``enabled_regions``
+              (or of the deployed regions), such as regions with no cluster
         """
         default_config: dict[str, Any] = {
             "enabled": False,
@@ -4269,6 +4296,7 @@ class ConfigLoader:
                 "trn2.48xlarge",
             ],
             "enabled_regions": [],
+            "additional_regions": [],
         }
         historical_ctx = self.app.node.try_get_context("historical")
         historical_config = historical_ctx if isinstance(historical_ctx, dict) else {}

@@ -573,7 +573,8 @@
         "trn2.3xlarge",
         "trn2.48xlarge"
       ],
-      "enabled_regions": []
+      "enabled_regions": [],
+      "additional_regions": []
     },
     "_comment_cdk_flags": "CDK feature flags (do not modify unless upgrading CDK)",
     "@aws-cdk/aws-apigateway:authorizerChangeDeploymentLogicalId": true,

@@ -21,6 +21,7 @@ Usage:
     cdk destroy --all                   # Cleanup all resources
 """
 
+import json
 import os
 from pathlib import Path
 
@@ -182,12 +183,50 @@ class LateLambdaLogRetention:
         return []
 
 
+@jsii.implements(cdk.IAspect)
+class LambdaPermissionOrderAspect:
+    """CDK Aspect that has CloudFormation change one function's permissions one at a time.
+
+    API Gateway's ``LambdaIntegration`` adds two ``AWS::Lambda::Permission``
+    resources for each method (the stage's and the console test invoke's), so
+    the regional API bridge's control-plane function carries 14 and the API
+    Gateway stack's functions 26 between them. CloudFormation creates and
+    deletes resources that do not depend on each other in parallel, and
+    Lambda refuses a second concurrent change to one function's resource
+    policy with ``ResourceConflictException`` ("The function could not be
+    updated due to a concurrent update operation"). From December 2026 that
+    failed the first delete of every regional API stack: ``gco upgrade`` and
+    ``gco stacks destroy-all`` had to try again.
+
+    The aspect makes each permission of a function depend on the one before it
+    in the same stack, in construct order, so CloudFormation creates them, and
+    deletes them in reverse, one after another. Only ``DependsOn`` changes:
+    every permission keeps its logical ID and properties, so an in-place
+    deploy updates none of them.
+    """
+
+    def __init__(self) -> None:
+        self._previous: dict[tuple[str, str], cdk.aws_lambda.CfnPermission] = {}
+
+    def visit(self, node: IConstruct) -> None:
+        if not isinstance(node, cdk.aws_lambda.CfnPermission):
+            return
+        stack = cdk.Stack.of(node)
+        function = json.dumps(stack.resolve(node.function_name), sort_keys=True)
+        key = (stack.node.path, function)
+        previous = self._previous.get(key)
+        if previous is not None:
+            node.node.add_dependency(previous)
+        self._previous[key] = node
+
+
 def add_app_aspects(app: cdk.App, config: ConfigLoader) -> None:
-    """Register the app's Aspects: X-Ray tracing and log retention for every Lambda function.
+    """Register the app's Aspects: X-Ray tracing and log retention for every
+    Lambda function, and one-at-a-time changes to each function's permissions.
 
     ``main()`` and the test suites' full-app builder share this, so every
-    synthesis they run carries the same tracing settings and the same
-    ``LogRetention`` resources.
+    synthesis they run carries the same tracing settings, the same
+    ``LogRetention`` resources and the same permission order.
     """
     lambda_xray = config.partition_gap("lambda_xray")
     cdk.Aspects.of(app).add(
@@ -200,6 +239,7 @@ def add_app_aspects(app: cdk.App, config: ConfigLoader) -> None:
     log_retention = LambdaLogRetentionAspect(config.get_cloudwatch_logs_config()["retention_days"])
     cdk.Aspects.of(app).add(log_retention)
     app.node.add_validation(LateLambdaLogRetention(app, log_retention))
+    cdk.Aspects.of(app).add(LambdaPermissionOrderAspect())
 
 
 @cdk_asset_consumer(Path(__file__).resolve().parent)

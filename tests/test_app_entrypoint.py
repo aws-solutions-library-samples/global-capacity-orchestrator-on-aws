@@ -9,18 +9,22 @@ Gateway stack then depending on it; the `tags` context applied to every stack;
 only the global stack carrying the `SO9707` solution identifier;
 `CDK_DEFAULT_ACCOUNT` unset leaving stacks environment-agnostic and set making
 them account-specific; the X-Ray `LambdaTracingAspect`, the
-`LambdaLogRetentionAspect` with the cdk.json `cloudwatch_logs` retention and
-the five cdk-nag rule packs registered at the app scope, the configured
-retention reaching every function's default log group in every stack (the
-analytics stack's too) except the stack's LogRetention function; and a second
+`LambdaLogRetentionAspect` with the cdk.json `cloudwatch_logs` retention, the
+`LambdaPermissionOrderAspect` and the five cdk-nag rule packs registered at
+the app scope, the configured retention reaching every function's default log
+group in every stack (the analytics stack's too) except the stack's
+LogRetention function, every function's permissions chained one after another;
+and a second
 synth into the same output directory, which reuses copies the first left
 owner-only, publishing every staged copy with git's directory modes and
 removing the zips cached from them. Also unit-tests the aspects themselves
 (every `AWS::Lambda::Function` gains `TracingConfig: Active`; every function,
 `aws_lambda.CfnFunction` or plain `CfnResource` such as S3 auto-delete's
 handler, that logs to its default group gets one `LogRetention`, a function
-with a group of its own none, a second aspect instance adds nothing; other
-constructs are untouched).
+with a group of its own none, a second aspect instance adds nothing; each
+`AWS::Lambda::Permission` depends on the previous one for the same function
+in the same stack, with logical IDs and properties unchanged; other constructs
+are untouched).
 
 ``app.py::main`` is what ``cdk synth`` / ``cdk deploy`` execute: it builds the
 global, API Gateway, per-region regional and bridge, monitoring and (optional)
@@ -54,7 +58,7 @@ from unittest.mock import patch
 
 import aws_cdk as cdk
 import pytest
-from aws_cdk import assertions, aws_lambda, aws_logs, aws_s3
+from aws_cdk import assertions, aws_apigateway, aws_iam, aws_lambda, aws_logs, aws_s3
 
 import app as app_module
 from gco.stacks import log_retention
@@ -332,6 +336,134 @@ class TestLambdaLogRetentionAspect:
         assert set(handlers) == {"producer", "consumer"}
 
 
+def _permission_chains(resources: dict[str, Any]) -> dict[str, list[list[str]]]:
+    """Each function's permissions, as chains of ``DependsOn`` between them.
+
+    A chain starts at a permission that waits for none of the function's
+    others and follows the one permission that waits for it. A function whose
+    permissions CloudFormation changes one at a time has exactly one chain
+    holding every permission.
+    """
+    permissions = {
+        logical_id: resource
+        for logical_id, resource in resources.items()
+        if resource["Type"] == "AWS::Lambda::Permission"
+    }
+    by_function: dict[str, list[str]] = {}
+    for logical_id, resource in permissions.items():
+        function = json.dumps(resource["Properties"]["FunctionName"], sort_keys=True)
+        by_function.setdefault(function, []).append(logical_id)
+    chains: dict[str, list[list[str]]] = {}
+    for function, members in by_function.items():
+        waits_for = {
+            member: [d for d in permissions[member].get("DependsOn", []) if d in members]
+            for member in members
+        }
+        followers: dict[str, list[str]] = {member: [] for member in members}
+        for member, before in waits_for.items():
+            for earlier in before:
+                followers[earlier].append(member)
+        found = []
+        for head in (member for member, before in waits_for.items() if not before):
+            chain = [head]
+            while len(followers[chain[-1]]) == 1 and len(waits_for[followers[chain[-1]][0]]) == 1:
+                chain.append(followers[chain[-1]][0])
+            found.append(chain)
+        chains[function] = found
+    return chains
+
+
+class TestLambdaPermissionOrderAspect:
+    @staticmethod
+    def _api(stack: cdk.Stack, methods: dict[str, tuple[str, ...]]) -> list[aws_lambda.Function]:
+        """A REST API with one Lambda proxy integration per function, on the given methods."""
+        functions = []
+        api = aws_apigateway.RestApi(stack, "Api")
+        for name, verbs in methods.items():
+            function = aws_lambda.Function(
+                stack,
+                name,
+                code=aws_lambda.Code.from_inline("def handler(event, context): pass"),
+                handler="index.handler",
+                runtime=aws_lambda.Runtime.PYTHON_3_13,
+            )
+            resource = api.root.add_resource(name.lower()).add_resource("{proxy+}")
+            integration = aws_apigateway.LambdaIntegration(function, proxy=True)
+            for verb in verbs:
+                resource.add_method(verb, integration)
+            functions.append(function)
+        return functions
+
+    def test_each_functions_permissions_wait_for_the_one_before_in_construct_order(
+        self,
+    ) -> None:
+        """Two permissions per method (stage and test invoke), one chain per function."""
+        app = cdk.App()
+        stack = cdk.Stack(app, "s", env=cdk.Environment(region="us-east-1"))
+        control, inference = self._api(
+            stack, {"Control": ("GET", "POST", "DELETE"), "Inference": ("GET", "POST")}
+        )
+        control.add_permission(
+            "Invoker", principal=aws_iam.ServicePrincipal("events.amazonaws.com")
+        )
+        cdk.Aspects.of(app).add(app_module.LambdaPermissionOrderAspect())
+        resources = assertions.Template.from_stack(stack).to_json()["Resources"]
+
+        in_construct_order: dict[str, list[str]] = {}
+        for node in stack.node.find_all():
+            if isinstance(node, aws_lambda.CfnPermission):
+                function = json.dumps(stack.resolve(node.function_name), sort_keys=True)
+                in_construct_order.setdefault(function, []).append(stack.get_logical_id(node))
+        chains = _permission_chains(resources)
+        assert {function: len(members) for function, members in in_construct_order.items()} == {
+            json.dumps({"Fn::GetAtt": [stack.get_logical_id(fn.node.default_child), "Arn"]}): n
+            for fn, n in ((control, 7), (inference, 4))
+        }
+        for function, members in in_construct_order.items():
+            assert chains[function] == [members]
+
+    def test_permissions_of_other_functions_and_stacks_do_not_wait_for_each_other(
+        self,
+    ) -> None:
+        app = cdk.App()
+        first = cdk.Stack(app, "first", env=cdk.Environment(region="us-east-1"))
+        second = cdk.Stack(app, "second", env=cdk.Environment(region="us-east-1"))
+        self._api(first, {"A": ("GET",), "B": ("GET",)})
+        self._api(second, {"A": ("GET",)})
+        cdk.Aspects.of(app).add(app_module.LambdaPermissionOrderAspect())
+
+        for stack in (first, second):
+            resources = assertions.Template.from_stack(stack).to_json()["Resources"]
+            permissions = {
+                logical_id
+                for logical_id, resource in resources.items()
+                if resource["Type"] == "AWS::Lambda::Permission"
+            }
+            for chains in _permission_chains(resources).values():
+                assert len(chains) == 1 and len(chains[0]) == 2
+                stage, test_invoke = chains[0]
+                assert set(resources[test_invoke]["DependsOn"]) & permissions == {stage}
+
+    def test_a_lone_permission_and_other_constructs_are_left_alone(self) -> None:
+        app = cdk.App()
+        stack = cdk.Stack(app, "s", env=cdk.Environment(region="us-east-1"))
+        function = aws_lambda.Function(
+            stack,
+            "Fn",
+            code=aws_lambda.Code.from_inline("def handler(event, context): pass"),
+            handler="index.handler",
+            runtime=aws_lambda.Runtime.PYTHON_3_13,
+        )
+        function.add_permission(
+            "Invoker", principal=aws_iam.ServicePrincipal("events.amazonaws.com")
+        )
+        cdk.Aspects.of(app).add(app_module.LambdaPermissionOrderAspect())
+        resources = assertions.Template.from_stack(stack).to_json()["Resources"]
+
+        [permission] = [r for r in resources.values() if r["Type"] == "AWS::Lambda::Permission"]
+        assert "DependsOn" not in permission
+
+
 class TestMain:
     def test_default_config_builds_the_stack_graph_without_analytics(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -402,6 +534,15 @@ class TestMain:
             aspect for aspect in applied if isinstance(aspect, app_module.LambdaLogRetentionAspect)
         ]
         assert retention_aspect.retention_days == 30
+        assert any(isinstance(aspect, app_module.LambdaPermissionOrderAspect) for aspect in applied)
+        # The two API stacks give functions several permissions each (two per
+        # method): every function's permissions form one chain.
+        chained = 0
+        for artifact in assembly.stacks:
+            for chains in _permission_chains(artifact.template["Resources"]).values():
+                assert len(chains) == 1, (artifact.stack_name, chains)
+                chained += len(chains[0]) > 1
+        assert chained >= 5
 
     @pytest.mark.skipif(os.name == "nt", reason="POSIX mode bits")
     def test_staged_copies_are_published_with_git_modes_whoever_staged_them(

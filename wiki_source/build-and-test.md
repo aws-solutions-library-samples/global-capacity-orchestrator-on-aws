@@ -53,9 +53,10 @@ reports published from every `main` run are embedded in this site:
 [Bash](https://aws-solutions-library-samples.github.io/global-capacity-orchestrator-on-aws/bash-coverage/) ·
 [Node.js](https://aws-solutions-library-samples.github.io/global-capacity-orchestrator-on-aws/nodejs-coverage/)**
 
-The README's three coverage badges read JSON endpoints generated from the same
-runs, so for each stack the badge, the report, and the gate can never tell
-three different stories.
+The README's coverage badges read JSON endpoints generated from the same runs,
+so for each stack the badge, the report, and the gate can never tell three
+different stories. The first badge in that row averages the three, and it is
+green only when every stack is at 100%.
 
 ## Quality signals beyond tests
 

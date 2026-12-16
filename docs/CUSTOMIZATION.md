@@ -2012,8 +2012,15 @@ controls it:
 | `historical.capacity_block_duration_hours` | `24` | Positive integer. Length, in hours, of the soonest-available Capacity Block offerings the poller looks up |
 | `historical.capacity_block_long_duration_hours` | `1512` | Integer of at least 0. Length of a second, long Capacity Block lookup (1512 hours is 63 days); `0` skips it |
 | `historical.spot_score_target_capacities` | `[1, 10, 50]` | Non-empty subset of `1`, `10` and `50`: the target capacities each Spot placement score is requested for |
-| `historical.watch_instance_types` | 78 NVIDIA GPU and AWS Neuron types | The instance types to snapshot |
+| `historical.watch_instance_types` | 79 NVIDIA GPU and AWS Neuron types | The instance types to snapshot |
 | `historical.enabled_regions` | `[]` | AWS Regions to poll; empty means every Region in `deployment_regions.regional` |
+| `historical.additional_regions` | `[]` | AWS Regions to poll as well, such as Regions with no cluster. Each must be in the global Region's partition |
+
+The poller runs in the global stack, so a Region needs no cluster to get a
+history. List the Regions you have not deployed to, for example to compare
+them before you add one, in `historical.additional_regions` and redeploy the
+global stack with `gco stacks deploy <project>-global -y`. A control-plane-only
+deployment, with no `regional` Regions, can keep a history this way too.
 
 What a snapshot holds, the poller's permissions and its cost are in
 [`lambda/capacity-poller/README.md`](../lambda/capacity-poller/README.md).

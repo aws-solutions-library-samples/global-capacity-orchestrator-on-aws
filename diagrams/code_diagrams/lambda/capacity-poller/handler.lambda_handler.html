@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-source-digest" content="3859992cd6b6eb51fda5e23f39064946454747261afd06b042ded76fdbd88cfb">
+        <meta name="gco-source-digest" content="9385620cc8ef8e48fb5c103b990816ce576556ee52c26a33ff99249f5f60577c">
         <title>Capacity snapshot poller (Region truth, pooled scores, bounded retries, writes)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -218,65 +218,36 @@ op27=>operation: target_capacities = _parse_target_capacities(os.environ.get('SP
 op29=>operation: pools = _parse_instance_pools(os.environ.get('INSTANCE_POOLS'))
 cond32=>operation: logger.warning('WATCH_INSTANCE_TYPES is empty; nothing to poll') if  not instance_types
 cond43=>operation: logger.warning('ENABLED_REGIONS is empty; nothing to poll') if  not configured_regions
-op53=>operation: table = boto3.resource('dynamodb').Table(table_name)
-op55=>operation: now = datetime.now(UTC)
-op57=>operation: written = 0
-op59=>operation: errors = 0
-op61=>operation: regions: list[str] = []
-op63=>operation: regions_skipped_not_enabled: list[str] = []
-op65=>operation: regions_enablement_unknown: list[str] = []
-cond68=>condition: for region in configured_regions
-op72=>operation: enablement = _region_enablement_status(region)
-cond75=>condition: if enablement == 'not-enabled'
-sub79=>subroutine: regions_skipped_not_enabled.append(region)
-sub81=>subroutine: continue
-sub86=>subroutine: regions.append(region)
-cond89=>operation: regions_enablement_unknown.append(region) if  enablement == 'unknown'
-op101=>operation: watched = set(instance_types)
-op103=>operation: relevant_pools = tuple(((name, members) for name, members in pools if watched.intersection(members)))
-op105=>operation: unpooled_watch_types = sorted((itype for itype in watched if _pool_for_instance_type(pools, itype) is None))
-cond108=>operation: logger.info('%d watched instance type(s) belong to no instance pool and get no placement score (price and Capacity Block metrics are still recorded): %s', len(unpooled_watch_types), unpooled_watch_types) if  unpooled_watch_types
-op118=>operation: sps_client = boto3.client('ec2')
-op120=>operation: scores, sps_counters = _collect_spot_placement_scores(sps_client, relevant_pools, target_capacities, regions)
-op122=>operation: long_probe_enabled = long_block_duration_hours > 0
-cond125=>condition: for region in regions
-op129=>operation: ec2 = boto3.client('ec2', region_name=region)
-cond132=>condition: for instance_type in instance_types
-op137=>operation: pool = _pool_for_instance_type(pools, instance_type)
-spot_scores: dict[str, int] = {}
-spot_pool: str | None = None
-if pool is not None:
-    pool_name, _members = pool
-    spot_pool = pool_name
-    for capacity, field in target_capacities:
-        value = scores.get((pool_name, region, capacity))
-        if value is not None:
-            spot_scores[field] = value
-spot_price, az_count = _spot_price_summary(ec2, instance_type)
-blocks_available, blocks_total = _capacity_block_summary(ec2, instance_type, block_duration_hours)
-long_available: int | None = None
-long_total: int | None = None
-if long_probe_enabled:
-    if long_block_duration_hours == block_duration_hours:
-        long_available, long_total = (blocks_available, blocks_total)
-    else:
-        long_available, long_total = _capacity_block_summary(ec2, instance_type, long_block_duration_hours)
-signal_obtained = bool(spot_scores) or any((value is not None for value in (spot_price, az_count, blocks_available, blocks_total, long_available, long_total)))
-if not signal_obtained:
-    errors += 1
-    logger.warning('all capacity probes failed for %s/%s; skipping history write rather than recording false zero capacity', instance_type, region)
-    continue
-item = _build_item(instance_type, region, now, retention_days, spot_scores, spot_pool, spot_price, az_count, blocks_available, blocks_total, long_available, long_total)
-table.put_item(Item=item)
-written += 1
-cond136=>condition: exception raised?
-cond139=>condition: except Exception as exc
-op143=>operation: errors += 1
-sub145=>subroutine: logger.exception('failed to record %s/%s: %s', instance_type, region, exc)
-op154=>operation: summary: dict[str, Any] = {'written': written, 'errors': errors, 'timestamp': now.isoformat(), 'regions_polled': regions, 'regions_skipped_not_enabled': regions_skipped_not_enabled, 'regions_enablement_unknown': regions_enablement_unknown, 'sps': {**sps_counters, 'pools': len(relevant_pools), 'target_capacities': [capacity for capacity, _field in target_capacities], 'unpooled_watch_types': len(unpooled_watch_types)}}
-sub156=>subroutine: logger.info('capacity poll complete: written=%d errors=%d sps_requests=%d sps_received=%d/%d sps_missing=%d config_limit_refusals=%d regions_skipped=%d regions_enablement_unknown=%d', written, errors, summary['sps']['requests_issued'], summary['sps']['combinations_received'], summary['sps']['combinations_expected'], summary['sps']['combinations_missing_after_retry'], summary['sps']['config_limit_refusals'], len(regions_skipped_not_enabled), len(regions_enablement_unknown))
-io161=>inputoutput: output: summary
-e159=>end: end function return
+op53=>operation: now = datetime.now(UTC)
+op55=>operation: written = 0
+op57=>operation: errors = 0
+op59=>operation: regions: list[str] = []
+op61=>operation: regions_skipped_not_enabled: list[str] = []
+op63=>operation: regions_enablement_unknown: list[str] = []
+cond66=>condition: for region in configured_regions
+op70=>operation: enablement = _region_enablement_status(region)
+cond73=>condition: if enablement == 'not-enabled'
+sub77=>subroutine: regions_skipped_not_enabled.append(region)
+sub79=>subroutine: continue
+sub84=>subroutine: regions.append(region)
+cond87=>operation: regions_enablement_unknown.append(region) if  enablement == 'unknown'
+op99=>operation: watched = set(instance_types)
+op101=>operation: relevant_pools = tuple(((name, members) for name, members in pools if watched.intersection(members)))
+op103=>operation: unpooled_watch_types = sorted((itype for itype in watched if _pool_for_instance_type(pools, itype) is None))
+cond106=>operation: logger.info('%d watched instance type(s) belong to no instance pool and get no placement score (price and Capacity Block metrics are still recorded): %s', len(unpooled_watch_types), unpooled_watch_types) if  unpooled_watch_types
+op116=>operation: sps_client = boto3.client('ec2')
+op118=>operation: scores, sps_counters = _collect_spot_placement_scores(sps_client, relevant_pools, target_capacities, regions)
+op120=>operation: region_work = [(region, boto3.client('ec2', region_name=region), boto3.resource('dynamodb').Table(table_name)) for region in regions]
+op122=>operation: with ThreadPoolExecutor(max_workers=max(1, min(REGION_WORKERS, len(region_work)))) as executor:
+    futures = [executor.submit(_poll_region, region, ec2, table, instance_types=instance_types, pools=pools, scores=scores, target_capacities=target_capacities, now=now, retention_days=retention_days, block_duration_hours=block_duration_hours, long_block_duration_hours=long_block_duration_hours) for region, ec2, table in region_work]
+    for future in futures:
+        region_written, region_errors = future.result()
+        written += region_written
+        errors += region_errors
+op124=>operation: summary: dict[str, Any] = {'written': written, 'errors': errors, 'timestamp': now.isoformat(), 'regions_polled': regions, 'regions_skipped_not_enabled': regions_skipped_not_enabled, 'regions_enablement_unknown': regions_enablement_unknown, 'sps': {**sps_counters, 'pools': len(relevant_pools), 'target_capacities': [capacity for capacity, _field in target_capacities], 'unpooled_watch_types': len(unpooled_watch_types)}}
+sub126=>subroutine: logger.info('capacity poll complete: written=%d errors=%d sps_requests=%d sps_received=%d/%d sps_missing=%d config_limit_refusals=%d regions_skipped=%d regions_enablement_unknown=%d', written, errors, summary['sps']['requests_issued'], summary['sps']['combinations_received'], summary['sps']['combinations_expected'], summary['sps']['combinations_missing_after_retry'], summary['sps']['config_limit_refusals'], len(regions_skipped_not_enabled), len(regions_enablement_unknown))
+io131=>inputoutput: output: summary
+e129=>end: end function return
 
 op2->op4
 op4->cond7
@@ -295,38 +266,26 @@ op55->op57
 op57->op59
 op59->op61
 op61->op63
-op63->op65
-op65->cond68
-cond68(yes)->op72
-op72->cond75
-cond75(yes)->sub79
-sub79->sub81
-cond75(no)->sub86
-sub86->cond89
-cond89->cond68
-cond68(no)->op101
+op63->cond66
+cond66(yes)->op70
+op70->cond73
+cond73(yes)->sub77
+sub77->sub79
+cond73(no)->sub84
+sub84->cond87
+cond87->cond66
+cond66(no)->op99
+op99->op101
 op101->op103
-op103->op105
-op105->cond108
-cond108->op118
+op103->cond106
+cond106->op116
+op116->op118
 op118->op120
 op120->op122
-op122->cond125
-cond125(yes)->op129
-op129->cond132
-cond132(yes)->op137
-op137->cond136
-cond136(yes)->cond139
-cond139(yes)->op143
-op143->sub145
-sub145->cond132
-cond139(no)->cond132
-cond136(no)->cond132
-cond132(no)->cond125
-cond125(no)->op154
-op154->sub156
-sub156->io161
-io161->e159
+op122->op124
+op124->sub126
+sub126->io131
+io131->e129
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)

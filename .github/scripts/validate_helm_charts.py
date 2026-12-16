@@ -1643,9 +1643,16 @@ def crds_directory_crds(
 
 
 def fetch_pinned_bundle(installer: Any, bundle: Any) -> bytes:
-    """Download one pinned bundle through the installer's size/SHA-256 verification."""
-    with installer._verified_crd_bundle(bundle) as (manifest_path, _resources):
-        return Path(manifest_path).read_bytes()
+    """Download one pinned bundle the way the installer image's build does.
+
+    The download is retried with the build's bounded backoff (an HTTP status
+    other than 200, or a connection, TLS or read error such as the reset
+    raw.githubusercontent.com sometimes answers), and the bytes then pass the
+    installer's size, SHA-256 and inventory checks, which are not retried.
+    """
+    body = installer._download_crd_bundle_with_retries(bundle)
+    installer._verify_crd_bundle(bundle, body)
+    return bytes(body)
 
 
 def _chart_metadata(chart_dir: Path) -> dict[str, Any]:

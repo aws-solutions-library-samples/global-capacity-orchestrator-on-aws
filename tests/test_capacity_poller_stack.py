@@ -35,7 +35,23 @@ class _EnabledConfig(MockConfigLoader):
             "spot_score_target_capacities": [1, 10, 50],
             "watch_instance_types": ["g5.xlarge", "p5.48xlarge"],
             "enabled_regions": [],
+            "additional_regions": [],
         }
+
+
+class _Overridden(_EnabledConfig):
+    """``_EnabledConfig`` with some history keys, or the deployed Regions, replaced."""
+
+    def __init__(self, *, regions=None, **historical):
+        super().__init__()
+        self._regions = regions
+        self._historical = historical
+
+    def get_regions(self):
+        return super().get_regions() if self._regions is None else list(self._regions)
+
+    def get_capacity_history_config(self):
+        return {**super().get_capacity_history_config(), **self._historical}
 
 
 def _synth(cfg):
@@ -152,11 +168,44 @@ class TestCapacityPollerAddOnEnabled:
         assert capacities == ((1, "spot_score"), (10, "spot_score_at_10"), (50, "spot_score_at_50"))
         assert pools and all(len(set(members)) >= 3 for _name, members in pools)
 
+    def _polled(self, config):
+        template = _synth(config)
+        env = next(iter(_capacity_lambdas(template).values()))["Properties"]["Environment"]
+        return env["Variables"]["ENABLED_REGIONS"]
+
+    def test_polled_regions_are_the_deployed_ones_by_default(self):
+        assert self._polled(_EnabledConfig()) == "us-east-1"
+
+    def test_additional_regions_follow_the_deployed_ones(self):
+        config = _Overridden(additional_regions=["eu-west-1", "us-east-1", "ap-northeast-1"])
+        # Deployed Regions first, then each additional one not already listed.
+        assert self._polled(config) == "us-east-1,eu-west-1,ap-northeast-1"
+
+    def test_additional_regions_follow_enabled_regions_when_set(self):
+        config = _Overridden(enabled_regions=["us-west-2"], additional_regions=["eu-west-1"])
+        assert self._polled(config) == "us-west-2,eu-west-1"
+
+    def test_a_control_plane_only_deployment_polls_its_additional_regions(self):
+        # deployment_regions.regional may be empty; the history then covers
+        # exactly the Regions listed here, none of which has a cluster.
+        config = _Overridden(regions=[], additional_regions=["eu-west-1", "us-west-2"])
+        assert self._polled(config) == "eu-west-1,us-west-2"
+
+    def test_memory_grows_with_the_polled_regions(self):
+        # 128 MB, and with it CPU, per polled Region, never under 256 MB.
+        def memory(config):
+            function = next(iter(_capacity_lambdas(_synth(config)).values()))
+            return function["Properties"]["MemorySize"]
+
+        assert memory(_EnabledConfig()) == 256
+        assert memory(_Overridden(additional_regions=["us-west-2"])) == 256
+        assert memory(_Overridden(additional_regions=["us-west-2", "eu-west-1"])) == 384
+
     def test_poller_environment_fits_the_lambda_size_limit(self):
         # Lambda rejects functions whose environment exceeds 4 KB in total.
         # The serialized pool catalog and the watch list are the two big
         # values, and both grow with the accelerator catalog, so model the
-        # real deployment (full catalog watch list, several polled regions)
+        # real deployment (full catalog watch list, every Region polled)
         # rather than this test's two-type mock and fail here instead of at
         # deploy time. The 3,800-byte bound leaves headroom for longer table
         # names under a custom project_name.
@@ -169,8 +218,16 @@ class TestCapacityPollerAddOnEnabled:
             ]
         )
         env["WATCH_INSTANCE_TYPES"] = ",".join(Catalog.load().instance_types)
+        # historical.additional_regions lets an operator poll every Region of
+        # the partition, so model all of them.
+        from gco.stacks.constants import cloudformation_region_partitions
+
         env["ENABLED_REGIONS"] = ",".join(
-            ["us-east-1", "us-east-2", "us-west-2", "eu-west-1", "eu-central-1", "ap-northeast-1"]
+            sorted(
+                region
+                for region, partition in cloudformation_region_partitions().items()
+                if partition == "aws"
+            )
         )
         env["CAPACITY_HISTORY_TABLE_NAME"] = "gco-capacity-history"
         total = sum(len(key) + len(str(value)) for key, value in env.items())

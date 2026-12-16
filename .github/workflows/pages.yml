@@ -28,11 +28,12 @@
 #                          address, so links published before the split keep
 #                          resolving
 #   /python-coverage-badge.json, /bash-coverage-badge.json,
-#   /nodejs-coverage-badge.json
+#   /nodejs-coverage-badge.json, /average-coverage-badge.json
 #                        — the shields.io endpoint documents the README's
-#                          three coverage badges read, rendered by
+#                          four coverage badges read, rendered by
 #                          .github/scripts/render_coverage_badges.py from the
-#                          three reports above and kept at the site ROOT so
+#                          three reports above (the fourth is their mean)
+#                          and kept at the site ROOT so
 #                          the badges' percent-encoded shields URLs never
 #                          change
 # served at https://aws-solutions-library-samples.github.io/global-capacity-orchestrator-on-aws/.
@@ -64,7 +65,7 @@
 #   documented way to pull an artifact from another run), locates the
 #   "Inference Streaming Proxy" run for the same commit and downloads its
 #   `node-inference-streaming-proxy-coverage` artifact, builds the wiki from
-#   the same commit, renders the three badges, merges everything into one
+#   the same commit, renders the four badges, merges everything into one
 #   site tree, and uploads it; pages:deploy deploys it. Every report describes
 #   the one commit.
 #
@@ -276,7 +277,8 @@ jobs:
         # One badge per report, from the number each gate enforces: coverage.py's
         # totals.percent_covered, the shell summary.json (the lines kcov counts
         # in the tracked scripts) and Node's lcov.info (lines and branches
-        # together). Bright green at exactly 100% — the floor every test job
+        # together), plus their unweighted mean, the README row's first badge.
+        # Bright green at exactly 100% — the floor every test job
         # enforces — and red below it, so the badges never introduce a second
         # threshold. The files stay at the SITE ROOT: the README
         # badges percent-encode those exact root URLs, so keeping them there
@@ -297,7 +299,7 @@ jobs:
         with:
           # site/ holds the built wiki at the root, the three reports under
           # python-coverage/, bash-coverage/ and nodejs-coverage/, the
-          # /coverage/ redirect, and the three badge JSONs at the root — the
+          # /coverage/ redirect, and the four badge JSONs at the root — the
           # single deployment GitHub Pages serves.
           path: site
           # One artifact name per attempt. Artifacts outlive a re-run of this

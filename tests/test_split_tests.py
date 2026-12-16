@@ -1,13 +1,14 @@
 """Tests for `scripts/split_tests.py`, which shards the core pytest suite
 across parallel CI jobs. The headline case asserts that a partition never loses
-or duplicates a test file, for shard counts from 1 to 6 — a splitter that
+or duplicates a test file, for shard counts from 1 to 10 — a splitter that
 silently dropped files would leave every shard green while part of the suite
 stopped running. Also pins determinism (a rerun of a commit reproduces the same
 split), rough balance, that the excluded modules are exactly the ones owned by
-dedicated jobs, and the workflow contract for exactly five dynamic shards:
-`matrix.shard` is the contiguous range `[1, 2, 3, 4, 5]`, `--of` comes from
+dedicated jobs, and the workflow contract for exactly ten dynamic shards:
+`matrix.shard` is the contiguous range `[1, 2, ..., 10]`, `--of` comes from
 `strategy.job-total` rather than a second literal, shard-one owns
-whole-repository policy checks, artifact names are matrix-derived, shards pass
+whole-repository policy checks, artifact names are matrix-derived (and the
+aggregate zero-pads them so the shards list in number order), shards pass
 `--cov-fail-under=0`, and the stable `unit:pytest:core` aggregate — scheduled
 with `always()`, narrowed only by the draft-PR clause — explicitly rejects any
 non-success matrix result before combining coverage and enforcing pyproject's
@@ -17,7 +18,7 @@ The property that matters is that sharding neither loses nor duplicates a test.
 A bug there would not fail CI loudly — it would quietly stop running part of the
 suite while every job still reported green, which is the worst possible failure
 mode for a test splitter. ``test_partition_covers_every_file_exactly_once``
-pins it for shard counts from 1 to 6.
+pins it for shard counts from 1 to 10.
 
 The rest guard the parts that a future change to the shard count would touch:
 that the workflow matrix and the script agree, that ``--of`` is derived from the
@@ -53,6 +54,10 @@ _SAMPLE_COUNTS = {
     "tests/test_f.py": 7,
     "tests/test_g.py": 3,
     "tests/test_h.py": 1,
+    "tests/test_i.py": 60,
+    "tests/test_j.py": 30,
+    "tests/test_k.py": 15,
+    "tests/test_l.py": 2,
 }
 
 
@@ -75,7 +80,7 @@ def workflow() -> dict[str, Any]:
     return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
 
 
-@pytest.mark.parametrize("shards", [1, 2, 3, 4, 5, 6])
+@pytest.mark.parametrize("shards", range(1, 11))
 def test_partition_covers_every_file_exactly_once(split: Any, shards: int) -> None:
     """Sharding must not lose or duplicate a single test file.
 
@@ -90,7 +95,7 @@ def test_partition_covers_every_file_exactly_once(split: Any, shards: int) -> No
     assert len(flattened) == len(set(flattened)), "a file landed in more than one shard"
 
 
-@pytest.mark.parametrize("shards", [2, 3, 4, 5])
+@pytest.mark.parametrize("shards", range(2, 11))
 def test_shards_are_reasonably_balanced(split: Any, shards: int) -> None:
     """No shard carries wildly more tests than the lightest one.
 
@@ -160,20 +165,23 @@ def test_workflow_shard_matrix_is_a_contiguous_range(workflow: dict[str, Any]) -
     )
 
 
-def test_workflow_uses_five_nonempty_shards(workflow: dict[str, Any]) -> None:
-    """The matrix has exactly five dynamic cells.
+def test_workflow_uses_ten_nonempty_shards(workflow: dict[str, Any]) -> None:
+    """The matrix has exactly ten dynamic cells.
 
     Three shards ran about eight minutes each once the suite passed 5,400
     tests; four held every cell under the runner's twenty-minute budget until
     the suite passed 19,000 tests and the slices took 8.6 to 9.5 minutes
     (13 for shard one, which also runs the whole-repository policy checks, on
-    2026-10-31). Five brings each slice back to about seven minutes, at the
-    cost of one more setup. Changing this number is the whole change —
-    ``--of`` and the artifact glob follow the matrix.
+    2026-10-31). Five brought each slice back to about seven minutes, at the
+    cost of one more setup, but by December 2026 the five slices took 6 to
+    11.6 minutes. Ten halve the tests in each slice for five more setups; on
+    their first run the jobs took 5.2 to 9.8 minutes, which leaves room for
+    the suite to grow. Changing this number is the whole change: ``--of`` and
+    the artifact glob follow the matrix.
     """
     job = _shard_job(workflow)
     assert job["strategy"]["fail-fast"] is False
-    assert job["strategy"]["matrix"]["shard"] == [1, 2, 3, 4, 5]
+    assert job["strategy"]["matrix"]["shard"] == list(range(1, 11))
 
 
 def test_shard_one_owns_whole_repository_policy_checks(
@@ -228,6 +236,39 @@ def test_shard_artifacts_are_dynamic_and_aggregate_uses_a_glob(
     )
     assert download["with"]["pattern"] == "pytest-coverage-shard-*"
     assert download["with"]["merge-multiple"] is True
+
+
+def test_the_aggregate_numbers_the_shard_files_in_order(
+    workflow: dict[str, Any], tmp_path: Path
+) -> None:
+    """Shard 10 lists after shard 9, in ``ls`` and in ``coverage combine``'s output.
+
+    Both sort file names as text, so the step zero-pads each shard number
+    between the download and the combine.
+    """
+    steps = workflow["jobs"]["unit-pytest-core"]["steps"]
+    names = [step.get("name") for step in steps]
+    step = steps[names.index("Number the shard files in order")]
+    assert (
+        names.index("Download shard coverage data")
+        < names.index(step["name"])
+        < names.index("Combine coverage and enforce the floor")
+    )
+    artifacts = tmp_path / "shard-artifacts"
+    artifacts.mkdir()
+    for shard in range(1, 11):
+        (artifacts / f"coverage-data-shard-{shard}").write_text(str(shard))
+        (artifacts / f"report-shard-{shard}.xml").write_text(str(shard))
+
+    subprocess.run(["bash", "-c", step["run"]], cwd=tmp_path, check=True)
+
+    assert sorted(path.name for path in artifacts.iterdir()) == [
+        *(f"coverage-data-shard-{shard:02d}" for shard in range(1, 11)),
+        *(f"report-shard-{shard:02d}.xml" for shard in range(1, 11)),
+    ]
+    for shard in range(1, 11):
+        assert (artifacts / f"coverage-data-shard-{shard:02d}").read_text() == str(shard)
+        assert (artifacts / f"report-shard-{shard:02d}.xml").read_text() == str(shard)
 
 
 def test_workflow_derives_shard_total_from_the_matrix(workflow: dict[str, Any]) -> None:

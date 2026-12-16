@@ -965,7 +965,8 @@ requires **exact 100%** lines, functions, and branches over
 coverage (V8 reports no statement metric, so none is claimed). After each
 `main` run, `pages.yml` publishes the three HTML reports to GitHub Pages at
 `/python-coverage/`, `/bash-coverage/` and `/nodejs-coverage/`, with the
-README's three coverage badges rendered from the same runs.
+README's coverage badges rendered from the same runs: one per report, led by
+their average.
 
 The shell that stays shell (`scripts/install-cli-container.sh`, the client
 examples under `docs/client-examples/`, and the PCS and HyperPod node scripts
