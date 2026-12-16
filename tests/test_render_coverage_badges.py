@@ -1,5 +1,5 @@
 """The badge renderer (`.github/scripts/render_coverage_badges.py`) that
-`pages.yml` runs to write the README's three shields.io endpoint files. Each
+`pages.yml` runs to write the README's four shields.io endpoint files. Each
 reader is checked against the document its gate produces and against documents
 that are not it: coverage.py's `totals.percent_covered` (missing totals,
 non-numeric or boolean values, unparseable or non-object JSON, a missing file),
@@ -8,13 +8,15 @@ at all, is refused rather than badged; a missing percent), and an lcov
 tracefile (lines and branches summed across every `SF:` record; exact at the
 floor; no records, nothing to measure, or a malformed count rejected). The
 colour rule is the floor and nothing else (99.96% displays as 100.0% but stays
-red); `main()` writes exactly the three files with the labels the README uses,
-writes nothing when any input is broken, and requires every input. A
-repo-facing test pins the three file names to what `pages.yml` publishes and
-the README reads.
+red); `main()` writes exactly the four files with the labels the README uses,
+the fourth the unweighted mean of the other three, green only when all three
+are at the floor; it writes nothing when any input is broken, and requires
+every input. A repo-facing test pins the four file names to what `pages.yml`
+publishes and the README reads, with the average first in the README's row.
 
 The renderer turns three differently shaped coverage documents into three
-shields.io endpoint files for the README. What matters is that each reader
+shields.io endpoint files for the README, plus a fourth with their average.
+What matters is that each reader
 extracts the number its gate enforces (and refuses a document that is not
 that), that the colour rule is the floor and nothing else, and that a broken
 input leaves no partial set behind for ``pages.yml`` to publish.
@@ -214,14 +216,21 @@ def test_badge_is_green_only_at_the_floor() -> None:
 # --------------------------------------------------------------------------
 
 
-def _inputs(tmp_path: Path, *, lcov: str = LCOV, bash_ok: bool = True) -> list[str]:
-    python = _write(tmp_path, "coverage.json", {"totals": {"percent_covered": 100.0}})
-    bash = _write(tmp_path, "summary.json", {"ok": bash_ok, "percent": 100.0})
+def _inputs(
+    tmp_path: Path,
+    *,
+    lcov: str = LCOV,
+    bash_ok: bool = True,
+    python_percent: float = 100.0,
+    bash_percent: float = 100.0,
+) -> list[str]:
+    python = _write(tmp_path, "coverage.json", {"totals": {"percent_covered": python_percent}})
+    bash = _write(tmp_path, "summary.json", {"ok": bash_ok, "percent": bash_percent})
     node = _write(tmp_path, "lcov.info", lcov)
     return ["--python", str(python), "--bash", str(bash), "--node", str(node)]
 
 
-def test_main_writes_the_three_badges(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_main_writes_the_four_badges(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     out = tmp_path / "site"
     assert renderer.main([*_inputs(tmp_path), "--out", str(out)]) == 0
     written = {path.name: json.loads(path.read_text(encoding="utf-8")) for path in out.iterdir()}
@@ -229,6 +238,7 @@ def test_main_writes_the_three_badges(tmp_path: Path, capsys: pytest.CaptureFixt
         "python-coverage-badge.json",
         "bash-coverage-badge.json",
         "nodejs-coverage-badge.json",
+        "average-coverage-badge.json",
     }
     assert written["python-coverage-badge.json"] == {
         "schemaVersion": 1,
@@ -248,12 +258,39 @@ def test_main_writes_the_three_badges(tmp_path: Path, capsys: pytest.CaptureFixt
         "message": "66.7%",
         "color": "red",
     }
+    # (100 + 100 + 66.67) / 3: one stack below the floor turns the average red.
+    assert written["average-coverage-badge.json"] == {
+        "schemaVersion": 1,
+        "label": "average coverage",
+        "message": "88.9%",
+        "color": "red",
+    }
     out_lines = capsys.readouterr().out.splitlines()
     assert out_lines == [
         "python-coverage-badge.json: python coverage 100.0% (brightgreen)",
         "bash-coverage-badge.json: bash coverage 100.0% (brightgreen)",
         "nodejs-coverage-badge.json: node.js coverage 66.7% (red)",
+        "average-coverage-badge.json: average coverage 88.9% (red)",
     ]
+
+
+_FULL_LCOV = LCOV.replace("BRH:1", "BRH:2").replace("LH:3", "LH:4")
+
+
+def test_the_average_is_green_when_every_stack_is_at_the_floor(tmp_path: Path) -> None:
+    out = tmp_path / "site"
+    assert renderer.main([*_inputs(tmp_path, lcov=_FULL_LCOV), "--out", str(out)]) == 0
+    average = json.loads((out / "average-coverage-badge.json").read_text(encoding="utf-8"))
+    assert (average["message"], average["color"]) == ("100.0%", "brightgreen")
+
+
+def test_the_average_is_the_mean_of_the_three_percentages(tmp_path: Path) -> None:
+    """Each stack counts the same, however many lines it has: (97 + 94 + 100) / 3."""
+    out = tmp_path / "site"
+    inputs = _inputs(tmp_path, lcov=_FULL_LCOV, python_percent=97.0, bash_percent=94.0)
+    assert renderer.main([*inputs, "--out", str(out)]) == 0
+    average = json.loads((out / "average-coverage-badge.json").read_text(encoding="utf-8"))
+    assert (average["message"], average["color"]) == ("97.0%", "red")
 
 
 def test_main_writes_nothing_when_an_input_is_broken(
@@ -290,6 +327,10 @@ def test_badge_table_names_the_files_pages_yml_publishes() -> None:
     """The workflow and the README both spell these names; keep them in one place."""
     pages = (REPO_ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-    for _option, _label, name in renderer.BADGES:
+    average_name = renderer.AVERAGE_BADGE[1]
+    names = [average_name, *(name for _option, _label, name in renderer.BADGES)]
+    for name in names:
         assert name in pages, f"pages.yml does not mention {name}"
         assert name in readme, f"the README badge row does not read {name}"
+    # The average leads the coverage row, left of the three it summarizes.
+    assert readme.index(average_name) < min(readme.index(name) for name in names[1:])
