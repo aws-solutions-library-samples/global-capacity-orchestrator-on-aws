@@ -916,7 +916,7 @@ def ai_recommend(
 
     Without --instance-type, one representative type per current GPU
     generation is scanned (T4, L4, A10G, L40S, RTX PRO 4500/6000 Blackwell,
-    A100, H100, H200, B200, B300).
+    A100, H100, H200, B200, B300, Rubin).
 
     --min-gpus, --min-memory-gb (GPU memory) and --max-cost are totals for
     the whole workload: 16 GPUs on an 8-GPU type is two instances, and the
@@ -1388,8 +1388,10 @@ def find_blocks(
     AWS allows Capacity Block durations in 1-day increments up to 14 days, then
     7-day increments up to 182 days; a duration range is expanded to those
     discrete values automatically. Friendly names are normalized (p6-b200 ->
-    p6-b200.48xlarge, p6-b300 -> p6-b300.48xlarge); the Grace-Blackwell GB200/
-    GB300 UltraServer families (P6e-GB200/P6e-GB300) are flagged as not standalone.
+    p6-b200.48xlarge, p6-b300 -> p6-b300.48xlarge, p7-rubin ->
+    p7-rubin.48xlarge); the GB200/GB300 and Vera Rubin UltraServer families
+    (P6e-GB200/P6e-GB300, P7-VeraRubin/P7n-VeraRubin) are flagged as not
+    standalone.
 
     \b
     Examples:

@@ -3,9 +3,9 @@ over the production-shaped capacity-history table (`pk`/`sk`, `by-timestamp`
 GSI, TTL) — a float-metric snapshot round-tripping as plain numbers with absent
 metrics never stored, windowed trend queries through real sort-key comparisons
 oldest first, statistics and temporal patterns computed over what DynamoDB
-returned, and cross-Region discovery through the GSI; the unit suite keeps
-these against a MagicMock table that cannot validate key conditions or index
-schemas.
+returned, and cross-Region discovery through the GSI, which leaves the
+poller's Capacity Block refusal record out; the unit suite keeps these against
+a MagicMock table that cannot validate key conditions or index schemas.
 
 ``cli/capacity/history.py`` is the read side of the capacity time series the
 ``capacity-poller`` Lambda writes (its writes already run on the emulator in
@@ -220,3 +220,25 @@ class TestCrossRegionDiscovery:
             "us-west-2",
         ]
         assert store.get_regions_with_data(unique_name("never-polled"), hours_back=24) == []
+
+
+class TestPollerRefusalRecord:
+    def test_the_refusal_record_round_trips_and_stays_out_of_the_index(self, history_table):
+        # The poller keeps each Region's Capacity Block refusals in one item of
+        # this table. The item has no instance_type attribute, so DynamoDB
+        # leaves it out of the by-timestamp index the store reads by type.
+        from cli.capacity.history import GSI_BY_TIMESTAMP
+        from tests._lambda_imports import load_lambda_module
+
+        poller = load_lambda_module("capacity-poller")
+        table = boto3.resource("dynamodb", region_name=REGION).Table(history_table)
+        now = datetime.now(UTC).replace(microsecond=0)
+        region = unique_name("xx-refusals-1")
+        refused = {"g5.xlarge#24": now.isoformat(), "*": now.isoformat()}
+        poller._save_refusals(table, region, refused, now, 30)
+
+        assert poller._load_refusals(table, region) == refused
+        indexed = boto3.client("dynamodb", region_name=REGION).scan(
+            TableName=history_table, IndexName=GSI_BY_TIMESTAMP
+        )["Items"]
+        assert poller._refusals_pk(region) not in {item["pk"]["S"] for item in indexed}

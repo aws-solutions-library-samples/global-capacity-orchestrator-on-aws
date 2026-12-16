@@ -49,6 +49,7 @@ EC2_INSTANCE_TYPES: dict[str, dict[str, Any]] = {
         _record("p4d.24xlarge", 96, gpu=("NVIDIA", "A100", 8)),
         _record("p5.48xlarge", 192, gpu=("NVIDIA", "H100", 8)),
         _record("p6-b200.48xlarge", 192, gpu=("NVIDIA", "B200", 8)),
+        _record("p7-rubin.48xlarge", 192, gpu=("NVIDIA", "Rubin", 8)),
         _record("g4dn.xlarge", 4, gpu=("NVIDIA", "T4", 1)),
         _record("g5.xlarge", 4, gpu=("NVIDIA", "A10G", 1)),
         _record("g5.8xlarge", 32, gpu=("NVIDIA", "A10G", 1)),
@@ -58,6 +59,9 @@ EC2_INSTANCE_TYPES: dict[str, dict[str, Any]] = {
         # An AMD GPU: a GPU, but not one the nvidia.com/gpu taint is for.
         _record("g4ad.xlarge", 4, gpu=("AMD", "Radeon Pro V520", 1)),
         _record("trn2.3xlarge", 16, neuron=("Trainium2", 1)),
+        # trn3 lists its Trainium3 devices under GpuInfo, made by "Annapurna",
+        # and has no NeuronInfo (December 2026).
+        _record("trn3.48xlarge", 192, gpu=("Annapurna", "Trainium3", 16)),
         _record("inf2.xlarge", 4, neuron=("Inferentia2", 1)),
         _record("m5.xlarge", 4),
         _record("m5.2xlarge", 8),

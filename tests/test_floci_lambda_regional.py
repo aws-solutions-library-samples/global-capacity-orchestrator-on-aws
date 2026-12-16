@@ -18,7 +18,8 @@ environment pointing boto3 at the emulator:
   DynamoDB table. The emulator's EC2 rejects the three capacity probes with
   ``ClientError`` (probed; documented in docs/FLOCI_TESTING.md), which proves
   the poller reports one error and writes no false zero-capacity snapshot,
-  and its parallel workers write every (type, Region) pair exactly once.
+  and that with three Regions probed in parallel every (type, Region) pair
+  lands exactly once.
 * ``lambda/image-lookup`` — adopt-or-create against real ECR repositories.
   ``CreateRepository`` fails under a finch-hosted emulator (documented
   docker-socket gap) but works on the GitHub runners; the fixture skips
@@ -111,9 +112,12 @@ class TestCapacityPoller:
         assert not {key for key in item if key.startswith(("spot_", "capacity_blocks_", "sps_"))}
 
     def test_regions_polled_in_parallel_all_land_in_the_one_table(self, history_table, monkeypatch):
-        # Phase 3 gives every Region its own worker, EC2 client and table
-        # resource, and all of them write to the same real table: one snapshot
-        # per (type, Region) pair, none lost or duplicated by the threads.
+        # Phase 3 probes every Region at once on workers and an EC2 client of
+        # its own, and the handler's thread writes every result to the one
+        # real table: one snapshot per (type, Region) pair, none lost or
+        # duplicated by the threads. The emulator's Capacity Block answer
+        # (UnsupportedOperation) is a failure, not a refusal, so no refusal
+        # record joins the snapshots.
         regions = ("us-east-1", "us-west-2", "eu-west-1")
         types = ("g4dn.xlarge", "g5.xlarge")
         monkeypatch.setenv("CAPACITY_HISTORY_TABLE_NAME", history_table)

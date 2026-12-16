@@ -302,7 +302,7 @@ class EksClusterMixin(RegionalStackBase):
         # - 40-nodepool-gpu-x86.yaml: active x86_64 general GPU instances (g4dn, g5, g6/g6e/g6f/gr6/gr6f, g7/g7e; deprecated p3/p3dn excluded)
         # - 41-nodepool-gpu-arm.yaml: ARM64 GPU instances (g5g)
         # - 42-nodepool-inference.yaml: inference-optimized GPU instances
-        # - 43-nodepool-efa.yaml: EFA-enabled instances (p4d, p4de, p5/p5e/p5en, p6-b200/p6-b300/p6e-gb200)
+        # - 43-nodepool-efa.yaml: EFA-enabled instances (p4d, p4de, p5/p5e/p5en, p6-b200/p6-b300, p7-rubin)
         # - 44-nodepool-neuron.yaml: Trainium/Inferentia instances
         # - 47-nodepool-gpu-keep-warm.yaml: the 40 families for --keep-warm Jobs, whose
         #   empty nodes stay for cdk.json gpu_keep_warm.window

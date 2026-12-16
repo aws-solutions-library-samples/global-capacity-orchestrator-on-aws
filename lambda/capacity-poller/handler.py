@@ -33,9 +33,18 @@ Control flow is phased because the signals have different shapes:
         for at most ``SPS_MAX_ATTEMPTS`` total passes so a persistent refusal
         can never run the function toward its timeout.
     Phase 3 — per-region metrics and write. Spot price, AZ count, and
-        Capacity Block offerings are inherently per-region, so up to
-        ``REGION_WORKERS`` Regions are probed at once, each by its own
-        worker with its own EC2 client and table resource. Failed probes stay
+        Capacity Block offerings are inherently per-region, and every Region
+        is probed at once through an EC2 client of its own. Spot price history
+        is read ``PROBES_PER_REGION`` watched types at a time. Capacity Block
+        offerings are asked one (type, duration) pair at a time, paced under
+        the Region's EC2 request rate for that API, and stop in time for the
+        writes. The API refuses some pairs outright: a Region that does not
+        offer Capacity Blocks answers ``InvalidAction``, and a type the Region
+        does not offer as Capacity Blocks, or a duration it does not offer for
+        the type, answers ``InvalidParameterValue``. The refusals are kept in
+        one record per Region in the history table and asked again after
+        ``CAPACITY_BLOCK_REFUSAL_RECHECK``. The handler's thread writes every
+        pair's snapshot, in Region then watch-list order. Failed probes stay
         absent rather than becoming zero; when every signal for a pair fails,
         no history item is written and the summary records an error.
 
@@ -51,9 +60,12 @@ Environment variables:
     CAPACITY_HISTORY_RETENTION_DAYS  TTL window in days (default 90)
     CAPACITY_BLOCK_DURATION_HOURS    short Capacity Block probe duration (default 24h = 1 day)
     CAPACITY_BLOCK_LONG_DURATION_HOURS
-        long Capacity Block probe duration in hours (default 1512h = 63 days).
-        Set to 0 to skip the long probe. AWS allows durations in 1-day
-        increments up to 14 days, then 7-day increments up to 182 days.
+        long Capacity Block probe duration in hours (default 168h = 7 days).
+        Set to 0 to skip the long probe. AWS documents durations in 1-day
+        increments up to 14 days, then 7-day increments up to 182 days, but
+        the API takes fewer: in December 2026 it answered 168h for every type
+        us-west-2 offered and refused each longer duration tried (336h, 672h
+        and 1512h).
     SPOT_SCORE_TARGET_CAPACITIES
         JSON array of {"target_capacity": int, "metric_field": str} objects,
         e.g. [{"target_capacity": 1, "metric_field": "spot_score"}, ...].
@@ -78,17 +90,21 @@ store treats a missing metric as absent, so omitting it is safe.
 The poller records two Capacity Block availability tiers per snapshot: the short
 duration (``capacity_blocks_available`` / ``capacity_blocks_total``) and the long
 duration (``capacity_blocks_long_available`` / ``capacity_blocks_long_total``), so
-history captures whether *extended-term* blocks (e.g. a 63-day P6 block) are
+history captures whether *extended-term* blocks (e.g. a week-long P5 block) are
 available, not just the soonest 1-day block.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
 import statistics
-from concurrent.futures import ThreadPoolExecutor
+import time
+from collections import deque
+from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from itertools import batched
@@ -111,12 +127,16 @@ DEFAULT_RETENTION_DAYS = 90
 SPOT_PRICE_LOOKBACK_DAYS = 7
 
 # Short Capacity Block probe: the smallest valid block (1 day), captures
-# soonest-available capacity. Long probe: an extended-term block (default 63
-# days = 9 weeks) so the history surface can answer "is a multi-week block
-# available?" for alerting and trend analysis. Both are configurable via the
-# CAPACITY_BLOCK_DURATION_HOURS / CAPACITY_BLOCK_LONG_DURATION_HOURS env vars.
+# soonest-available capacity. Long probe: a week-long block, so the history
+# surface can answer "is a block longer than a day available?" for alerting
+# and trend analysis. In December 2026 the API took a week for every type it
+# offered in us-west-2 and refused every duration of two weeks or more tried,
+# the earlier 63-day default included; the poller never recorded a long-tier
+# value with that default.
+# Both are configurable via the CAPACITY_BLOCK_DURATION_HOURS /
+# CAPACITY_BLOCK_LONG_DURATION_HOURS env vars.
 DEFAULT_BLOCK_DURATION_HOURS = 24
-DEFAULT_LONG_BLOCK_DURATION_HOURS = 63 * 24  # 1512h = 63 days = 9 weeks (a valid CB duration)
+DEFAULT_LONG_BLOCK_DURATION_HOURS = 7 * 24  # 168h = 7 days
 
 # GetSpotPlacementScores returns the top 10 scored regions. Requesting more
 # regions than the response can name would let a region drop out silently, so
@@ -129,14 +149,54 @@ SPS_REGION_BATCH_SIZE = 10
 # 14-minute function timeout, and a combination still missing afterwards is
 # reported in the return payload rather than chased indefinitely.
 SPS_MAX_ATTEMPTS = 3
-# Regions whose Phase 3 probes run at once. Each Region's EC2 calls draw on
-# that Region's own API rate limits, so the Regions do not slow one another.
-# One Region's watched types take about two minutes, so one Region after
-# another would fit only about six in the 14-minute function timeout. The
-# stack gives the function 128 MB of memory, and so CPU, per Region it
-# polls, so with this bound even every Region of a partition (about 34 in
-# the commercial one) finishes in three rounds.
-REGION_WORKERS = 16
+# Spot price probes in flight against one Region's EC2 API. A call takes about
+# 1.8 s, and the poller that made one call at a time spent 425 s on one
+# Region's 79 watched types (three calls each; December 2026). Four at a time
+# keep a Region near two calls a second, far below EC2's rate for describe
+# calls, and every Region gets a pool of its own, so Regions do not wait for
+# one another.
+PROBES_PER_REGION = 4
+
+# EC2 meters DescribeCapacityBlockOfferings with a bucket of its own per
+# account and Region: 10 requests, refilled at 0.15 a second, one every 6.7 s
+# (https://docs.aws.amazon.com/ec2/latest/devguide/ec2-api-throttling.html).
+# The poller that sent its calls unpaced made 158 a run in one Region and was
+# throttled. Each Region's calls are now paced under that bucket, client-side.
+# Other callers in the account share the bucket, and EC2 refills it in steps
+# rather than smoothly, so a call can still be throttled: the pacer then
+# empties its copy of the bucket, and the pair is asked once more at the end
+# of the pass.
+CAPACITY_BLOCK_BURST = 10
+CAPACITY_BLOCK_REFILL_PER_SECOND = 0.15
+
+# A refusal is asked again after this long, so a type or Region that starts
+# offering Capacity Blocks is picked up within a day.
+CAPACITY_BLOCK_REFUSAL_RECHECK = timedelta(days=1)
+
+# The refusal record's sort key, and the refusal key that stands for the whole
+# Region (no instance type is named "*").
+REFUSALS_SK = "capacity-block-refusals"
+REGION_REFUSAL_KEY = "*"
+
+# The Capacity Block passes stop asking this long before the function's
+# timeout, which leaves time to write every snapshot.
+CAPACITY_BLOCK_DEADLINE_MARGIN_SECONDS = 60
+# The time budget assumed when no Lambda context is passed (a local run): the
+# function's 14-minute timeout.
+DEFAULT_RUN_SECONDS = 14 * 60
+
+# The error codes AWS throttles a call with. EC2's is RequestLimitExceeded.
+THROTTLING_CODES = frozenset({"RequestLimitExceeded", "Throttling", "ThrottlingException"})
+
+# The Capacity Block pass's counters, reported in the summary.
+CAPACITY_BLOCK_COUNTERS = (
+    "calls",
+    "refused",
+    "skipped_refused",
+    "throttled",
+    "deferred",
+    "failed",
+)
 
 # Fallback capacity->field mapping when SPOT_SCORE_TARGET_CAPACITIES is not
 # set: the pre-pool behavior of a single implicit target capacity of 1,
@@ -459,35 +519,240 @@ def _spot_price_summary(ec2: Any, instance_type: str) -> tuple[float | None, int
     return round(statistics.fmean(latest_by_az.values()), 6), len(latest_by_az)
 
 
-def _capacity_block_summary(
-    ec2: Any, instance_type: str, duration_hours: int = DEFAULT_BLOCK_DURATION_HOURS
-) -> tuple[int | None, int | None]:
-    """Return offering/instance counts, or ``(None, None)`` on probe failure.
+def _capacity_block_offerings(ec2: Any, instance_type: str, duration_hours: int) -> tuple[int, int]:
+    """Count one (type, duration) pair's Capacity Block offerings and their instances.
 
-    ``duration_hours`` is the Capacity Block duration to probe; the poller calls
-    this once for the short tier and once for the long tier. Every page of
-    offerings is counted. A successful empty response is ``(0, 0)``; a failure
-    on any page stays absent so it cannot become false zero-capacity history.
+    Every page is read. A failure on any page raises, so the caller can tell a
+    refusal from an outage and never records a partial count. A successful
+    empty response is ``(0, 0)``, a real zero.
+    """
+    pages = ec2.get_paginator("describe_capacity_block_offerings").paginate(
+        InstanceType=instance_type,
+        InstanceCount=1,
+        CapacityDurationHours=duration_hours,
+    )
+    offerings = [offer for page in pages for offer in page.get("CapacityBlockOfferings", [])]
+    return len(offerings), sum(int(offer.get("InstanceCount", 0)) for offer in offerings)
+
+
+class _Pacer:
+    """A client-side copy of one Region's DescribeCapacityBlockOfferings bucket.
+
+    The bucket starts full. ``acquire`` takes a token, sleeping first until one
+    has refilled when the bucket is empty, and returns ``False`` without
+    sleeping when that token would come after ``deadline``, so a Region's
+    calls stop in time for the run's writes. A (type, duration) pair takes one
+    token: every probe answered with a single page in December 2026.
+    """
+
+    def __init__(
+        self,
+        deadline: float,
+        *,
+        burst: float,
+        refill_per_second: float,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._deadline = deadline
+        self._burst = burst
+        self._refill_per_second = refill_per_second
+        self._clock = clock
+        self._sleep = sleep
+        self._tokens = burst
+        self._updated = clock()
+
+    def _refill(self) -> float:
+        now = self._clock()
+        refilled = (now - self._updated) * self._refill_per_second
+        self._tokens = min(self._burst, self._tokens + refilled)
+        self._updated = now
+        return now
+
+    def acquire(self) -> bool:
+        now = self._refill()
+        wait = max(0.0, (1 - self._tokens) / self._refill_per_second)
+        if now + wait > self._deadline:
+            return False
+        if wait:
+            self._sleep(wait)
+            self._refill()
+        self._tokens -= 1
+        return True
+
+    def drain(self) -> None:
+        """Empty the bucket: EC2 throttled a call, so its own bucket is empty."""
+        self._refill()
+        self._tokens = 0.0
+
+
+def _refusal_key(instance_type: str, duration_hours: int) -> str:
+    return f"{instance_type}#{duration_hours}"
+
+
+def _refusals_pk(region: str) -> str:
+    """The partition key of ``region``'s refusal record.
+
+    A snapshot's key is ``<instance type>#<Region>``, and no instance type
+    starts with ``_``. The record has no ``instance_type`` attribute, so the
+    ``by-timestamp`` index, which readers query by instance type, leaves it out.
+    """
+    return f"_capacity-block-refusals#{region}"
+
+
+def _recently_refused(refused: dict[str, str], key: str, now: datetime) -> bool:
+    """Whether ``key`` was refused less than ``CAPACITY_BLOCK_REFUSAL_RECHECK`` before ``now``.
+
+    A refusal time that does not parse, or lies in the future, is not recent,
+    so its pair is asked again.
+    """
+    refused_at = refused.get(key)
+    if refused_at is None:
+        return False
+    try:
+        age = now - datetime.fromisoformat(refused_at)
+    except TypeError, ValueError:
+        return False
+    return timedelta(0) <= age < CAPACITY_BLOCK_REFUSAL_RECHECK
+
+
+def _load_refusals(table: Any, region: str) -> dict[str, str]:
+    """``region``'s recorded refusals: each refusal key and the ISO time of its refusal.
+
+    A read failure, or a record that is not the expected shape, reads as no
+    refusals: the Region's pairs are asked again, which costs calls but no
+    data.
     """
     try:
-        pages = list(
-            ec2.get_paginator("describe_capacity_block_offerings").paginate(
-                InstanceType=instance_type,
-                InstanceCount=1,
-                CapacityDurationHours=duration_hours,
-            )
-        )
+        response = table.get_item(Key={"pk": _refusals_pk(region), "sk": REFUSALS_SK})
     except Exception as exc:
-        logger.debug(
-            "capacity block offerings unavailable for %s (%sh): %s",
-            instance_type,
-            duration_hours,
-            exc,
-        )
-        return None, None
-    offerings = [offer for page in pages for offer in page.get("CapacityBlockOfferings", [])]
-    total = sum(int(o.get("InstanceCount", 0)) for o in offerings)
-    return len(offerings), total
+        logger.warning("could not read the Capacity Block refusals for %s: %s", region, exc)
+        return {}
+    item = response.get("Item") if isinstance(response, dict) else None
+    refused = item.get("refused") if isinstance(item, dict) else None
+    if not isinstance(refused, dict):
+        return {}
+    return {str(key): value for key, value in refused.items() if isinstance(value, str)}
+
+
+def _save_refusals(
+    table: Any, region: str, refused: dict[str, str], now: datetime, retention_days: int
+) -> None:
+    """Record ``region``'s refusals; the record expires like the snapshots beside it."""
+    table.put_item(
+        Item={
+            "pk": _refusals_pk(region),
+            "sk": REFUSALS_SK,
+            "refused": refused,
+            "updated_at": now.isoformat(),
+            "ttl": int((now + timedelta(days=retention_days)).timestamp()),
+        }
+    )
+
+
+#: One Region's Capacity Block pass: the ``(offerings, instances)`` of every
+#: (type, duration) pair the API answered, the Region's refusals after the
+#: pass, and the pass's counters (``CAPACITY_BLOCK_COUNTERS``).
+_CapacityBlockPass = tuple[dict[tuple[str, int], tuple[int, int]], dict[str, str], dict[str, int]]
+
+
+def _capacity_block_pass(
+    ec2: Any,
+    region: str,
+    instance_types: list[str],
+    durations: tuple[int, ...],
+    refused: dict[str, str],
+    now: datetime,
+    pacer: _Pacer,
+) -> _CapacityBlockPass:
+    """Ask one Region for every pair's Capacity Block offerings, one call at a time.
+
+    The API refuses three kinds of request. ``InvalidAction`` means the Region
+    offers no Capacity Blocks, and its other pairs are skipped. An
+    ``InvalidParameterValue`` saying the type "is not supported for Capacity
+    Blocks" refuses the type at every duration, and any other
+    ``InvalidParameterValue`` ("The duration is not valid") refuses the pair.
+    A refusal is skipped until ``CAPACITY_BLOCK_REFUSAL_RECHECK`` has passed,
+    and an answer clears it. A throttled pair empties the pacer's bucket and
+    is asked once more after the others. Any other failure, or a second
+    throttle, leaves the pair absent for this run only, and so does a pair the
+    pacer has no time left for (deferred). Pairs with no refusal on record go
+    first, so the daily rechecks never take the time of the pairs asked every
+    run. Refusals of pairs no longer polled are dropped.
+    """
+    pairs = [(instance_type, hours) for instance_type in instance_types for hours in durations]
+    polled = {REGION_REFUSAL_KEY, *(_refusal_key(*pair) for pair in pairs)}
+    refused = {key: value for key, value in refused.items() if key in polled}
+    results: dict[tuple[str, int], tuple[int, int]] = {}
+    counters = dict.fromkeys(CAPACITY_BLOCK_COUNTERS, 0)
+    queue = deque(sorted(pairs, key=lambda pair: _refusal_key(*pair) in refused))
+    throttled_once: set[tuple[str, int]] = set()
+    while queue:
+        instance_type, hours = pair = queue.popleft()
+        key = _refusal_key(instance_type, hours)
+        if _recently_refused(refused, REGION_REFUSAL_KEY, now) or _recently_refused(
+            refused, key, now
+        ):
+            counters["skipped_refused"] += 1
+            continue
+        if not pacer.acquire():
+            counters["deferred"] += 1
+            continue
+        counters["calls"] += 1
+        try:
+            results[pair] = _capacity_block_offerings(ec2, instance_type, hours)
+        except Exception as exc:
+            code = _error_code(exc)
+            if code in THROTTLING_CODES:
+                counters["throttled"] += 1
+                pacer.drain()
+                if pair not in throttled_once:
+                    throttled_once.add(pair)
+                    queue.append(pair)
+                    continue
+            if code == "InvalidAction":
+                refused_keys = [REGION_REFUSAL_KEY]
+            elif code == "InvalidParameterValue":
+                type_wide = "not supported for Capacity Blocks" in str(exc)
+                refused_keys = [
+                    _refusal_key(instance_type, refused_hours)
+                    for refused_hours in (durations if type_wide else (hours,))
+                ]
+            else:
+                counters["failed"] += 1
+                logger.warning(
+                    "capacity block offerings failed for %s in %s (%sh): %s",
+                    instance_type,
+                    region,
+                    hours,
+                    exc,
+                )
+                continue
+            counters["refused"] += 1
+            for refused_key in refused_keys:
+                refused[refused_key] = now.isoformat()
+            logger.debug(
+                "capacity blocks refused for %s in %s (%sh): %s", instance_type, region, hours, exc
+            )
+        else:
+            refused.pop(key, None)
+            refused.pop(REGION_REFUSAL_KEY, None)
+    return results, refused, counters
+
+
+def _capacity_block_deadline(context: Any) -> float:
+    """The ``time.monotonic()`` reading at which the Capacity Block passes stop asking.
+
+    The remaining time comes from the Lambda context; a local run without one
+    assumes ``DEFAULT_RUN_SECONDS``.
+    """
+    remaining_ms = getattr(context, "get_remaining_time_in_millis", lambda: None)()
+    remaining = (
+        remaining_ms / 1000
+        if isinstance(remaining_ms, int | float) and not isinstance(remaining_ms, bool)
+        else DEFAULT_RUN_SECONDS
+    )
+    return time.monotonic() + max(0.0, remaining - CAPACITY_BLOCK_DEADLINE_MARGIN_SECONDS)
 
 
 def _build_item(
@@ -543,99 +808,6 @@ def _build_item(
     if long_blocks_total is not None:
         item["capacity_blocks_long_total"] = long_blocks_total
     return item
-
-
-def _poll_region(
-    region: str,
-    ec2: Any,
-    table: Any,
-    *,
-    instance_types: list[str],
-    pools: tuple[tuple[str, tuple[str, ...]], ...],
-    scores: dict[tuple[str, str, int], int],
-    target_capacities: tuple[tuple[int, str], ...],
-    now: datetime,
-    retention_days: int,
-    block_duration_hours: int,
-    long_block_duration_hours: int,
-) -> tuple[int, int]:
-    """Snapshot every watched type in one Region; returns ``(written, errors)``.
-
-    ``ec2`` and ``table`` belong to this Region's worker alone. Each type's
-    probes and write are isolated: a failure is logged and counted, and the
-    next type is still recorded.
-    """
-    written = 0
-    errors = 0
-    # The long probe is enabled when its duration is positive and differs from
-    # the short probe; when equal we reuse the short result to avoid a redundant
-    # API call, and when <= 0 we skip it entirely (long fields stay absent).
-    long_probe_enabled = long_block_duration_hours > 0
-    for instance_type in instance_types:
-        try:
-            pool = _pool_for_instance_type(pools, instance_type)
-            spot_scores: dict[str, int] = {}
-            spot_pool: str | None = None
-            if pool is not None:
-                pool_name, _members = pool
-                spot_pool = pool_name
-                for capacity, field in target_capacities:
-                    value = scores.get((pool_name, region, capacity))
-                    if value is not None:
-                        spot_scores[field] = value
-            spot_price, az_count = _spot_price_summary(ec2, instance_type)
-            blocks_available, blocks_total = _capacity_block_summary(
-                ec2, instance_type, block_duration_hours
-            )
-            long_available: int | None = None
-            long_total: int | None = None
-            if long_probe_enabled:
-                if long_block_duration_hours == block_duration_hours:
-                    long_available, long_total = blocks_available, blocks_total
-                else:
-                    long_available, long_total = _capacity_block_summary(
-                        ec2, instance_type, long_block_duration_hours
-                    )
-            signal_obtained = bool(spot_scores) or any(
-                value is not None
-                for value in (
-                    spot_price,
-                    az_count,
-                    blocks_available,
-                    blocks_total,
-                    long_available,
-                    long_total,
-                )
-            )
-            if not signal_obtained:
-                errors += 1
-                logger.warning(
-                    "all capacity probes failed for %s/%s; skipping history write "
-                    "rather than recording false zero capacity",
-                    instance_type,
-                    region,
-                )
-                continue
-            item = _build_item(
-                instance_type,
-                region,
-                now,
-                retention_days,
-                spot_scores,
-                spot_pool,
-                spot_price,
-                az_count,
-                blocks_available,
-                blocks_total,
-                long_available,
-                long_total,
-            )
-            table.put_item(Item=item)
-            written += 1
-        except Exception as exc:
-            errors += 1
-            logger.exception("failed to record %s/%s: %s", instance_type, region, exc)
-    return written, errors
 
 
 def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
@@ -708,41 +880,139 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     )
 
     # Phase 3 — per-region price and Capacity Block metrics, then assemble and
-    # write, up to REGION_WORKERS Regions at once. Every client and table
-    # resource is created here, one of each per Region, before a worker starts:
-    # a boto3 client is thread-safe once created, but creating one from the
-    # shared default session is not, and a resource must not be shared between
-    # threads.
-    region_work = [
-        (
-            region,
-            boto3.client("ec2", region_name=region),
-            boto3.resource("dynamodb").Table(table_name),
+    # write. Every Region gets its own EC2 client, created here before any
+    # probe runs (a boto3 client is thread-safe once created, but creating one
+    # from the shared default session is not), a pool of PROBES_PER_REGION
+    # spot price workers, and a Capacity Block worker in a pool the Regions
+    # share. Only this thread uses the table resource (boto3 resources are not
+    # thread-safe): it reads a Region's refusals before the Region's pass
+    # starts, and afterwards records them if they changed and writes the
+    # Region's snapshots, in Region then watch-list order. The long tier is
+    # asked only when it is on and differs from the short tier; when the two
+    # are equal, the long fields repeat the short tier's answer.
+    table = boto3.resource("dynamodb").Table(table_name)
+    durations: tuple[int, ...] = (block_duration_hours,)
+    if long_block_duration_hours > 0 and long_block_duration_hours != block_duration_hours:
+        durations += (long_block_duration_hours,)
+    deadline = _capacity_block_deadline(context)
+    block_counters = dict.fromkeys(CAPACITY_BLOCK_COUNTERS, 0)
+    regions_not_offered: list[str] = []
+    with contextlib.ExitStack() as running:
+        block_pool = running.enter_context(
+            ThreadPoolExecutor(max_workers=max(1, len(regions)), thread_name_prefix="blocks")
         )
-        for region in regions
-    ]
-    with ThreadPoolExecutor(max_workers=max(1, min(REGION_WORKERS, len(region_work)))) as executor:
-        futures = [
-            executor.submit(
-                _poll_region,
-                region,
-                ec2,
-                table,
-                instance_types=instance_types,
-                pools=pools,
-                scores=scores,
-                target_capacities=target_capacities,
-                now=now,
-                retention_days=retention_days,
-                block_duration_hours=block_duration_hours,
-                long_block_duration_hours=long_block_duration_hours,
+        recorded: dict[str, dict[str, str]] = {}
+        block_passes: dict[str, Future[_CapacityBlockPass]] = {}
+        prices: dict[tuple[str, str], Future[tuple[float | None, int | None]]] = {}
+        for region in regions:
+            ec2 = boto3.client("ec2", region_name=region)
+            price_pool = running.enter_context(
+                ThreadPoolExecutor(max_workers=PROBES_PER_REGION, thread_name_prefix=region)
             )
-            for region, ec2, table in region_work
-        ]
-        for future in futures:
-            region_written, region_errors = future.result()
-            written += region_written
-            errors += region_errors
+            recorded[region] = _load_refusals(table, region)
+            pacer = _Pacer(
+                deadline,
+                burst=CAPACITY_BLOCK_BURST,
+                refill_per_second=CAPACITY_BLOCK_REFILL_PER_SECOND,
+            )
+            block_passes[region] = block_pool.submit(
+                _capacity_block_pass,
+                ec2,
+                region,
+                instance_types,
+                durations,
+                recorded[region],
+                now,
+                pacer,
+            )
+            for instance_type in instance_types:
+                prices[(region, instance_type)] = price_pool.submit(
+                    _spot_price_summary, ec2, instance_type
+                )
+        for region in regions:
+            block_results: dict[tuple[str, int], tuple[int, int]] = {}
+            refused = recorded[region]
+            region_counters: dict[str, int] = {}
+            try:
+                block_results, refused, region_counters = block_passes[region].result()
+            except Exception as exc:
+                logger.exception("the Capacity Block pass for %s failed: %s", region, exc)
+            for name, count in region_counters.items():
+                block_counters[name] += count
+            if _recently_refused(refused, REGION_REFUSAL_KEY, now):
+                regions_not_offered.append(region)
+            if refused != recorded[region]:
+                try:
+                    _save_refusals(table, region, refused, now, retention_days)
+                except Exception as exc:
+                    logger.warning(
+                        "could not record the Capacity Block refusals for %s: %s", region, exc
+                    )
+            logger.info(
+                "capacity blocks in %s: %s",
+                region,
+                " ".join(f"{name}={count}" for name, count in region_counters.items()),
+            )
+            for instance_type in instance_types:
+                try:
+                    spot_price, az_count = prices[(region, instance_type)].result()
+                    blocks_available, blocks_total = block_results.get(
+                        (instance_type, block_duration_hours), (None, None)
+                    )
+                    long_available, long_total = (
+                        block_results.get((instance_type, long_block_duration_hours), (None, None))
+                        if long_block_duration_hours > 0
+                        else (None, None)
+                    )
+                    pool = _pool_for_instance_type(pools, instance_type)
+                    spot_scores: dict[str, int] = {}
+                    spot_pool: str | None = None
+                    if pool is not None:
+                        pool_name, _members = pool
+                        spot_pool = pool_name
+                        for capacity, field in target_capacities:
+                            value = scores.get((pool_name, region, capacity))
+                            if value is not None:
+                                spot_scores[field] = value
+                    signal_obtained = bool(spot_scores) or any(
+                        value is not None
+                        for value in (
+                            spot_price,
+                            az_count,
+                            blocks_available,
+                            blocks_total,
+                            long_available,
+                            long_total,
+                        )
+                    )
+                    if not signal_obtained:
+                        errors += 1
+                        logger.warning(
+                            "all capacity probes failed for %s/%s; skipping history write "
+                            "rather than recording false zero capacity",
+                            instance_type,
+                            region,
+                        )
+                        continue
+                    item = _build_item(
+                        instance_type,
+                        region,
+                        now,
+                        retention_days,
+                        spot_scores,
+                        spot_pool,
+                        spot_price,
+                        az_count,
+                        blocks_available,
+                        blocks_total,
+                        long_available,
+                        long_total,
+                    )
+                    table.put_item(Item=item)
+                    written += 1
+                except Exception as exc:
+                    errors += 1
+                    logger.exception("failed to record %s/%s: %s", instance_type, region, exc)
 
     summary: dict[str, Any] = {
         "written": written,
@@ -757,11 +1027,16 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             "target_capacities": [capacity for capacity, _field in target_capacities],
             "unpooled_watch_types": len(unpooled_watch_types),
         },
+        "capacity_blocks": {
+            **block_counters,
+            "durations_hours": list(durations),
+            "regions_not_offered": regions_not_offered,
+        },
     }
     logger.info(
         "capacity poll complete: written=%d errors=%d sps_requests=%d sps_received=%d/%d "
         "sps_missing=%d config_limit_refusals=%d regions_skipped=%d "
-        "regions_enablement_unknown=%d",
+        "regions_enablement_unknown=%d %s cb_regions_not_offered=%d",
         written,
         errors,
         summary["sps"]["requests_issued"],
@@ -771,5 +1046,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         summary["sps"]["config_limit_refusals"],
         len(regions_skipped_not_enabled),
         len(regions_enablement_unknown),
+        " ".join(f"cb_{name}={block_counters[name]}" for name in CAPACITY_BLOCK_COUNTERS),
+        len(regions_not_offered),
     )
     return summary

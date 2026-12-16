@@ -856,11 +856,12 @@ INSTANCE_POOLS: tuple[InstancePool, ...] = (
             "p5en.48xlarge",
             "p6-b200.48xlarge",
             "p6-b300.48xlarge",
+            "p7-rubin.48xlarge",
         ),
         description=(
             "Eight EFA-attached NVIDIA training GPUs per instance (A100, H100, "
-            "H200, B200, B300). Per-GPU memory spans 40 GB upward across members, "
-            "so confirm model fit before substituting within the pool."
+            "H200, B200, B300, Rubin). Per-GPU memory spans 40 GB upward across "
+            "members, so confirm model fit before substituting within the pool."
         ),
     ),
     InstancePool(
@@ -896,8 +897,12 @@ INSTANCE_POOLS: tuple[InstancePool, ...] = (
             "trn1.32xlarge",
             "trn1n.32xlarge",
             "trn2.48xlarge",
+            "trn3.48xlarge",
         ),
-        description="Sixteen-accelerator Trainium (trn1, trn1n) and Trainium2 training instances.",
+        description=(
+            "Sixteen-accelerator Trainium (trn1, trn1n), Trainium2 and Trainium3 "
+            "training instances."
+        ),
     ),
 )
 
@@ -1116,7 +1121,15 @@ class Discovery:
         }
 
 
+#: The ``GpuInfo.Gpus[].Manufacturer`` values EC2 gives AWS's own accelerators.
+#: Earlier Trainium and Inferentia types report their devices in ``NeuronInfo``;
+#: trn3 is the first to report them in ``GpuInfo``, as 16 "Trainium3" GPUs made by
+#: "Annapurna" (December 2026). The same set is in cli/capacity/models.py.
+AWS_ACCELERATOR_MANUFACTURERS = frozenset({"annapurna", "aws"})
+
+
 def _detect_accelerator(instance: dict[str, object]) -> Accelerator | None:
+    manufacturers: set[str] = set()
     gpu_info_value = instance.get("GpuInfo")
     if isinstance(gpu_info_value, dict):
         gpu_info = _mapping(gpu_info_value, "DescribeInstanceTypes.GpuInfo")
@@ -1126,8 +1139,13 @@ def _detect_accelerator(instance: dict[str, object]) -> Accelerator | None:
                 if isinstance(gpu_value, dict):
                     gpu = _mapping(gpu_value, "DescribeInstanceTypes.GpuInfo.Gpus[]")
                     manufacturer = gpu.get("Manufacturer")
-                    if isinstance(manufacturer, str) and manufacturer.casefold() == "nvidia":
-                        return "nvidia"
+                    if isinstance(manufacturer, str):
+                        manufacturers.add(manufacturer.casefold())
+    # An NVIDIA GPU wins over a Neuron device.
+    if "nvidia" in manufacturers:
+        return "nvidia"
+    if manufacturers & AWS_ACCELERATOR_MANUFACTURERS:
+        return "neuron"
     neuron_info_value = instance.get("NeuronInfo")
     if isinstance(neuron_info_value, dict):
         neuron_info = _mapping(neuron_info_value, "DescribeInstanceTypes.NeuronInfo")

@@ -26,7 +26,7 @@ ttl (epoch seconds for DynamoDB auto-expiry, default 90 days). The
 target capacity (see SUPPORTED_SPOT_SCORE_TARGET_CAPACITIES); ``spot_score``
 is target capacity 1, keeping every pre-existing snapshot readable without
 migration. The ``*_long_*`` fields track availability of extended-term blocks
-(the poller's long-duration probe, default 63 days) separately from the
+(the poller's long-duration probe, default 7 days) separately from the
 soonest short block.
 
 Numbers are stored as DynamoDB Decimal (the resource API rejects float) and
@@ -93,7 +93,7 @@ def metric_field_for_target_capacity(target_capacity: int) -> str:
 # Score target capacity (via the naming rule above); ``spot_score`` keeps its
 # leading position so existing column ordering stays readable. The
 # ``capacity_blocks_long_*`` pair mirrors the short-duration block metrics
-# but for the poller's long-duration probe (default 63 days), so trend/alerting
+# but for the poller's long-duration probe (default 7 days), so trend/alerting
 # queries can distinguish soonest-available blocks from extended-term ones.
 METRIC_FIELDS: tuple[str, ...] = (
     "spot_score",

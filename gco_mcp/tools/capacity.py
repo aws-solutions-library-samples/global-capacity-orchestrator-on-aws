@@ -371,9 +371,10 @@ def find_capacity_blocks(
     AWS allows durations in 1-day increments up to 14 days, then 7-day increments
     up to 182 days; a duration range is expanded to those discrete values
     automatically. Friendly names are normalized (p6-b200 -> p6-b200.48xlarge,
-    p6-b300 -> p6-b300.48xlarge), and UltraServer-only families (the Grace-
-    Blackwell GB200/GB300 superchips / P6e-GB UltraServers) are flagged rather
-    than silently returning nothing.
+    p6-b300 -> p6-b300.48xlarge, p7-rubin -> p7-rubin.48xlarge), and
+    UltraServer-only families (the GB200/GB300 and Vera Rubin NVL72 systems,
+    sold as P6e-GB and P7-VeraRubin UltraServers) are flagged rather than
+    silently returning nothing.
 
     Args:
         instance_type: GPU instance type or alias (e.g. p6-b200, p5.48xlarge).

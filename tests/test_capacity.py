@@ -351,6 +351,82 @@ class TestInstanceTypeInfoFromEc2:
         assert info.is_gpu is False
         assert info.is_accelerated is True
 
+    def test_maps_trn3s_gpu_info_entries_to_neuron_devices(self):
+        """trn3 lists its Trainium3 devices under GpuInfo, made by Annapurna.
+
+        The record is EC2's (December 2026), trimmed: 16 devices of 144 GiB
+        and no NeuronInfo. Read as GPUs, a trn3.48xlarge would be a 16-GPU
+        node with 2,304 GiB of GPU memory.
+        """
+        from cli.capacity import instance_type_info_from_ec2
+
+        info = instance_type_info_from_ec2(
+            {
+                "InstanceType": "trn3.48xlarge",
+                "VCpuInfo": {"DefaultVCpus": 192},
+                "MemoryInfo": {"SizeInMiB": 2097152},
+                "ProcessorInfo": {"SupportedArchitectures": ["x86_64"]},
+                "GpuInfo": {
+                    "Gpus": [
+                        {
+                            "Name": "Trainium3",
+                            "Manufacturer": "Annapurna",
+                            "Count": 16,
+                            "MemoryInfo": {"SizeInMiB": 147456},
+                        }
+                    ],
+                    "TotalGpuMemoryInMiB": 2359296,
+                },
+            }
+        )
+
+        assert (info.gpu_count, info.gpu_type, info.gpu_manufacturer) == (0, None, None)
+        assert info.gpu_memory_gib == 0.0
+        assert info.gpu_devices == []
+        assert info.neuron_count == 16
+        assert info.neuron_memory_gib == 2304.0
+        assert info.neuron_devices == [
+            {
+                "name": "Trainium3",
+                "count": 16,
+                "core_count": None,
+                "core_version": None,
+                "memory_gib": 144.0,
+            }
+        ]
+        assert info.is_gpu is False
+        assert info.is_accelerated is True
+
+    def test_a_gpu_beside_an_aws_device_keeps_only_its_own_memory(self):
+        """EC2's GpuInfo total covers every entry, so it is not the GPUs' alone."""
+        from cli.capacity import instance_type_info_from_ec2
+
+        info = instance_type_info_from_ec2(
+            {
+                "InstanceType": "x1.mixed",
+                "GpuInfo": {
+                    "Gpus": [
+                        {
+                            "Name": "H100",
+                            "Manufacturer": "NVIDIA",
+                            "Count": 2,
+                            "MemoryInfo": {"SizeInMiB": 81920},
+                        },
+                        {
+                            "Name": "Trainium3",
+                            "Manufacturer": "Annapurna",
+                            "Count": 1,
+                            "MemoryInfo": {"SizeInMiB": 147456},
+                        },
+                    ],
+                    "TotalGpuMemoryInMiB": 311296,
+                },
+            }
+        )
+
+        assert (info.gpu_count, info.gpu_memory_gib) == (2, 160.0)
+        assert (info.neuron_count, info.neuron_memory_gib) == (1, 144.0)
+
 
 class TestCapacityChecker:
     """Tests for CapacityChecker class."""

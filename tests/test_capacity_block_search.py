@@ -289,6 +289,32 @@ class TestNormalizeInstanceType:
         assert canonical == "p6e-gb300"
         assert note and "UltraServer" in note
 
+    @pytest.mark.parametrize(
+        ("alias", "canonical"),
+        [
+            ("p7-rubin", "p7-rubin.48xlarge"),
+            ("rubin", "p7-rubin.48xlarge"),
+            ("trn3", "trn3.48xlarge"),
+        ],
+    )
+    def test_the_december_2026_types_have_aliases(self, alias, canonical):
+        assert blocks.normalize_instance_type(alias)[0] == canonical
+
+    @pytest.mark.parametrize(
+        ("family", "ultraserver"),
+        [
+            ("p7-verarubin", "u-p7-verarubinx72"),
+            ("p7n-verarubin", "u-p7n-verarubinx72"),
+            ("verarubin", "p7-rubin.48xlarge"),
+        ],
+    )
+    def test_vera_rubin_is_ultraserver_only(self, family, ultraserver):
+        # Vera Rubin NVL72 ships only as UltraServers; the note names the
+        # UltraServer type to search, or the standalone Rubin type.
+        canonical, note = blocks.normalize_instance_type(family)
+        assert canonical == family
+        assert note and ultraserver in note
+
     def test_unknown_passthrough(self):
         assert blocks.normalize_instance_type("zz9.fake") == ("zz9.fake", None)
 
@@ -509,6 +535,23 @@ class TestValidateInstanceType:
         assert result["valid"] is True
         assert result["known"] is True
         assert result["gpu_count"] == 4
+
+    def test_trn3s_trainium3_devices_are_not_gpus(self):
+        """trn3 lists 16 Trainium3 devices under GpuInfo, made by Annapurna."""
+        checker = _make_checker()
+        mock_ec2 = MagicMock()
+        mock_ec2.describe_instance_types.return_value = {
+            "InstanceTypes": [
+                {
+                    "GpuInfo": {
+                        "Gpus": [{"Count": 16, "Name": "Trainium3", "Manufacturer": "Annapurna"}]
+                    }
+                }
+            ]
+        }
+        checker._session.client = MagicMock(return_value=mock_ec2)
+        result = checker.validate_instance_type("trn3.48xlarge")
+        assert (result["known"], result["gpu_count"]) == (True, 0)
 
     def test_gpu_count_sums_across_accelerator_models(self):
         """A heterogeneous Gpus[] list must not be read as Gpus[0]."""

@@ -1039,7 +1039,7 @@ skip the two block searches.
 
 Without `--instance-type`, one representative type per current GPU generation
 is scanned (T4, L4, A10G, L40S, RTX PRO 4500/6000 Blackwell, A100, H100, H200,
-B200, B300).
+B200, B300, Rubin).
 
 `--min-gpus`, `--min-memory-gb` and `--max-cost` are totals for the whole
 workload, and `--min-memory-gb` is GPU memory (compared with EC2's GiB figures),
@@ -1262,9 +1262,9 @@ Because the `DescribeCapacityBlockOfferings` API requires an exact duration per 
 All Capacity Blocks end at 11:30 UTC, so a returned block's actual duration is the closest valid match to your request and is reported per offering.
 
 **Instance-type notes.**
-Friendly names are normalized (`p6-b200` → `p6-b200.48xlarge`, `p6-b300` → `p6-b300.48xlarge`).
-Both B200 and B300 (Blackwell Ultra) are standalone EC2 instance types and resolve normally.
-The Grace-Blackwell **GB200/GB300** NVL72 *superchips* ship only as **P6e-GB200 / P6e-GB300 UltraServers** (never as a standalone `InstanceType`), so those names are flagged with guidance toward the UltraServer flow rather than silently returning nothing.
+Friendly names are normalized (`p6-b200` → `p6-b200.48xlarge`, `p6-b300` → `p6-b300.48xlarge`, `p7-rubin` → `p7-rubin.48xlarge`, `trn3` → `trn3.48xlarge`).
+B200, B300 (Blackwell Ultra) and Rubin are standalone EC2 instance types and resolve normally.
+The Grace-Blackwell **GB200/GB300** NVL72 *superchips* ship only as **P6e-GB200 / P6e-GB300 UltraServers**, and Vera Rubin NVL72 only as **P7-VeraRubin / P7n-VeraRubin UltraServers** (never as a standalone `InstanceType`), so those names are flagged with guidance toward the UltraServer flow rather than silently returning nothing.
 Unknown/typo'd types are reported as invalid (distinct from a valid type that simply has zero offerings).
 
 **Rejected probes.**
@@ -6699,7 +6699,7 @@ gco nodepools create-odcr [OPTIONS]
 | `--name` | `-n` | NodePool name. Required. |
 | `--region` | `-r` | AWS region. Required. |
 | `--capacity-reservation-id` | `-c` | EC2 Capacity Reservation ID (cr-xxx). Required. |
-| `--instance-type` | `-i` | Instance types (can specify multiple; without one, any amd64 type the reservation offers). Repeatable. |
+| `--instance-type` | `-i` | Instance types (can specify multiple; without one, the reservation's own type, read from EC2, or any amd64 type when that read fails). Repeatable. |
 | `--max-nodes` |  | Maximum nodes in pool. Default: `100`. |
 | `--fallback-on-demand` |  | Fall back to on-demand if ODCR exhausted. |
 | `--efa` |  | Enable EFA support (adds EFA taint and labels for p4d/p5 instances). |
@@ -6738,7 +6738,7 @@ gco nodepools create-capacity-block [OPTIONS]
 | `--name` | `-n` | NodePool name. Required. |
 | `--region` | `-r` | AWS region. Required. |
 | `--capacity-reservation-id` | `-c` | Capacity Reservation ID (cr-xxx) of the purchased Capacity Block. Required. |
-| `--instance-type` | `-i` | Instance types (can specify multiple; without one, any amd64 type the reservation offers). Repeatable. |
+| `--instance-type` | `-i` | Instance types (can specify multiple; without one, the reservation's own type, read from EC2, or any amd64 type when that read fails). Repeatable. |
 | `--max-nodes` |  | Maximum nodes in pool. Default: `100`. |
 | `--fallback-on-demand` |  | Fall back to on-demand when the block is exhausted/expired. |
 | `--efa` |  | Enable EFA support (adds EFA taint and labels for p4d/p5 instances). |

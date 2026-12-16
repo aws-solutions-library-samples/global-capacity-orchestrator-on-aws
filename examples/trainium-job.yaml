@@ -21,6 +21,7 @@
 #       trn1.32xlarge  — 16 Trainium  chips, 32 NeuronCores, 512 GB (800 Gbps EFA)
 #       trn2.3xlarge   — 1  Trainium2 chip,   8 NeuronCores,  96 GB
 #       trn2.48xlarge  — 16 Trainium2 chips, 128 NeuronCores, 1.5 TB (3.2 Tbps EFA)
+#       trn3.48xlarge  — 16 Trainium3 chips, 2.3 TB (3.2 Tbps EFA)
 #   - Trainium uses the Neuron SDK, not CUDA. Your container images must
 #     include the Neuron runtime. Use images from public.ecr.aws/neuron/.
 #   - For distributed training across multiple nodes, use EFA with the

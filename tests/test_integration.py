@@ -1357,6 +1357,33 @@ class TestDocumentation:
             "README.md should introduce the GCO acronym"
         )
 
+    def test_readme_badges_sit_on_three_ordered_rows(self):
+        """Project links (docs, license, release), then workflow status, then coverage.
+
+        The second and third rows are alphabetical; .github/CI.md's "README
+        badges" section describes each badge.
+        """
+        content = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+        table = content[
+            content.index("<!-- BEGIN BADGE TABLE -->") : content.index("<!-- END BADGE TABLE -->")
+        ]
+        rows = [
+            re.findall(r'alt="([^"]+)"', row) for row in re.findall(r"<p>(.*?)</p>", table, re.S)
+        ]
+        assert rows == [
+            ["Wiki", "License: MIT-0", "Latest Release"],
+            ["Integration Tests", "Linting", "Security", "Unit Tests"],
+            ["Average coverage", "Bash coverage", "Node.js coverage", "Python coverage"],
+        ]
+
+    def test_readme_navigation_links_are_alphabetical(self):
+        content = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+        after_badges = content[content.index("<!-- END BADGE TABLE -->") :]
+        navigation = after_badges[after_badges.index("<p>") : after_badges.index("</p>")]
+        labels = re.findall(r"<b>([^<]+)</b></a>", navigation)
+        assert len(labels) == 9, labels
+        assert labels == sorted(labels, key=str.casefold)
+
     def test_architecture_doc_exists(self):
         """Test that architecture documentation exists."""
         arch_doc = PROJECT_ROOT / "docs" / "ARCHITECTURE.md"

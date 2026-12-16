@@ -795,8 +795,8 @@ provisioning itself is done by EKS Auto Mode. Two consequences follow:
   list tells you whether Auto Mode will provision it.
 - **GCO lists reviewed families ahead of Auto Mode support on purpose.** The
   shipped pools already name the newest generations (for example `g7` and
-  `g7e` in the GPU and inference pools, `p6-b300` and `p6e-gb200` in the EFA
-  pools). The moment AWS adds one of them to the supported list, existing
+  `g7e` in the GPU and inference pools, `p7-rubin` in the EFA pools and `trn3`
+  in the Neuron pool). The moment AWS adds one of them to the supported list, existing
   deployments start scheduling onto it — no GCO release, redeploy, or NodePool
   edit is needed. See [Adding a new instance type or family](MAINTENANCE.md#adding-a-new-instance-type-or-family)
   for how a family is reviewed into the catalog.
@@ -2010,9 +2010,9 @@ controls it:
 | `historical.retention_days` | `90` | Positive integer. Days until DynamoDB expires a snapshot |
 | `historical.poll_interval_minutes` | `15` | Positive integer. Minutes between polls |
 | `historical.capacity_block_duration_hours` | `24` | Positive integer. Length, in hours, of the soonest-available Capacity Block offerings the poller looks up |
-| `historical.capacity_block_long_duration_hours` | `1512` | Integer of at least 0. Length of a second, long Capacity Block lookup (1512 hours is 63 days); `0` skips it |
+| `historical.capacity_block_long_duration_hours` | `168` | Integer of at least 0. Length of a second, long Capacity Block lookup (168 hours is 7 days; EC2 refused every duration of two weeks or more tried in December 2026); `0` skips it |
 | `historical.spot_score_target_capacities` | `[1, 10, 50]` | Non-empty subset of `1`, `10` and `50`: the target capacities each Spot placement score is requested for |
-| `historical.watch_instance_types` | 79 NVIDIA GPU and AWS Neuron types | The instance types to snapshot |
+| `historical.watch_instance_types` | 81 NVIDIA GPU and AWS Neuron types | The instance types to snapshot |
 | `historical.enabled_regions` | `[]` | AWS Regions to poll; empty means every Region in `deployment_regions.regional` |
 | `historical.additional_regions` | `[]` | AWS Regions to poll as well, such as Regions with no cluster. Each must be in the global Region's partition |
 
@@ -3328,7 +3328,7 @@ gco stacks deploy-all -y
 ## EFA (Elastic Fabric Adapter) Configuration
 
 EFA enables high-performance inter-node communication for distributed training and high-performance LLM inference.
-GCO installs the EFA device plugin by default, and creates an EFA-optimized nodepool for instances like `p4d.24xlarge`, `p5.48xlarge`, and `p6` (B200/B300).
+GCO installs the EFA device plugin by default, and creates an EFA-optimized nodepool for instances like `p4d.24xlarge`, `p5.48xlarge`, `p6` (B200/B300) and `p7-rubin.48xlarge` (Rubin).
 On EKS Auto Mode the GPU AMI already ships the EFA and NVIDIA kernel drivers, so no separate networking operator is required.
 
 ### Disable EFA
@@ -3354,10 +3354,10 @@ gco stacks deploy-all -y
 When enabled, this provides:
 
 - AWS EFA Kubernetes Device Plugin (advertises `vpc.amazonaws.com/efa` resources)
-- EFA-optimized nodepool (`gpu-efa-pool`) for distributed training on p4d/p5/p6 instances
+- EFA-optimized nodepool (`gpu-efa-pool`) for distributed training on p4d/p5/p6/p7-rubin instances
 - Dedicated Mooncake EFA nodepool (`mooncake-efa-pool`) for disaggregated/store
   inference. It is curated to GPUs with >=80GB of memory and FP8 support
-  (p5/p5e/p5en, p6-b200/p6-b300/p6e-gb200) and deliberately excludes the
+  (p5/p5e/p5en, p6-b200/p6-b300, p7-rubin) and deliberately excludes the
   A100-40GB `p4d` family, which OOMs on many models and cannot run FP8 KV-cache
   configs. Mooncake role pods select its `mooncake-efa=true` label automatically,
   so they never land on `p4d`. See [docs/INFERENCE.md](INFERENCE.md).
@@ -3443,7 +3443,13 @@ See `examples/efa-distributed-training.yaml` for a complete example.
 | `p5en.48xlarge` | 3,200 Gbps (32x EFA) | 8x H200 (1,128 GB HBM3e) | Large-scale training, high-performance inference |
 | `p6-b200.48xlarge` | 3.2 Tbps (8x EFAv4) | 8x B200 (1,432 GB HBM3e) | Large-scale training and inference |
 | `p6-b300.48xlarge` | 6.4 Tbps EFAv4 | 8x B300 Ultra (2,144 GB HBM3e) | Large-scale training and inference |
+| `p7-rubin.48xlarge` | 6.4 Tbps (18x EFA) | 8x Rubin (2,016 GB) | Large-scale training and inference |
 | `p6e-gb200` | 28.8 Tbps (EFAv4 UltraServer) | GB200 NVL72 | Largest-scale training and inference |
+| `p7-verarubin` | 115.2 Tbps (EFAv5 UltraServer) | Vera Rubin NVL72 (72x Rubin) | Largest-scale training and inference |
+
+The `p6e-gb200`, `p7-verarubin` and `p7n-verarubin` UltraServers run on arm64 NVIDIA Grace and Vera CPUs, and EC2 sells them only as UltraServer Capacity Blocks.
+They are not in `gpu-efa-pool`, whose nodes are amd64 on-demand or Spot.
+Buy the UltraServer Capacity Block in the EC2 console or with `aws ec2 purchase-capacity-block`, then generate a NodePool for its reservation with `gco nodepools create-capacity-block --efa`, which pins the reservation's instance type.
 
 ### NIXL Support
 
@@ -3456,13 +3462,13 @@ Requires EFA installer v1.47.0+ which is included in EKS-optimized AMIs — EKS 
 
 GCO includes built-in support for AWS Trainium and [Inferentia](https://aws.amazon.com/ai/machine-learning/inferentia/) accelerators.
 These are purpose-built ML chips designed by AWS that use the Neuron SDK instead of CUDA.
-GCO installs the Neuron device plugin by default and creates a dedicated Neuron nodepool for trn1, trn1n, trn2, and inf2 instances.
-(Trainium3/Trn3 currently ships only as Trn3 UltraServers — reserved via EC2 Capacity Blocks rather than provisioned as standalone Karpenter nodes — so it is not part of this NodePool.)
+GCO installs the Neuron device plugin by default and creates a dedicated Neuron nodepool for trn1, trn1n, trn2, trn3, and inf2 instances.
+EC2 offers `trn3.48xlarge` as a standalone instance as well as in Trn3 UltraServers, which are reserved through Capacity Blocks.
 
 ### How It Works
 
 - The Neuron device plugin (installed via Helm chart) advertises `aws.amazon.com/neuron` resources on Neuron-capable nodes
-- The Neuron nodepool (`lambda/kubectl-applier-simple/manifests/44-nodepool-neuron.yaml`) provisions trn1, trn1n, trn2, and inf2 instances
+- The Neuron nodepool (`lambda/kubectl-applier-simple/manifests/44-nodepool-neuron.yaml`) provisions trn1, trn1n, trn2, trn3, and inf2 instances
 - A `aws.amazon.com/neuron` taint prevents non-Neuron workloads from scheduling on these nodes
 - Pods must explicitly tolerate the taint and request `aws.amazon.com/neuron` resources
 
@@ -3477,6 +3483,7 @@ GCO installs the Neuron device plugin by default and creates a dedicated Neuron 
 | `trn1.32xlarge` | 16 (Trainium) | 32 | 512 GB | Distributed training (1,600 Gbps EFA) |
 | `trn2.3xlarge` | 1 (Trainium2) | 8 | 96 GB | Medium-scale training |
 | `trn2.48xlarge` | 16 (Trainium2) | 128 | 1.5 TB | Large-scale training (3.2 Tbps EFA) |
+| `trn3.48xlarge` | 16 (Trainium3) | Not reported by EC2 | 2,304 GiB | Large-scale training (3.2 Tbps EFA) |
 
 ### Using Neuron in Jobs
 

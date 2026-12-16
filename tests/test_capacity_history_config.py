@@ -35,7 +35,7 @@ class TestDefaults:
         assert cfg["retention_days"] == 90
         assert cfg["poll_interval_minutes"] == 15
         assert cfg["capacity_block_duration_hours"] == 24
-        assert cfg["capacity_block_long_duration_hours"] == 1512
+        assert cfg["capacity_block_long_duration_hours"] == 168
         expected_types = list(Catalog.load().instance_types)
         assert cfg["watch_instance_types"] == expected_types
         assert cfg["enabled_regions"] == []

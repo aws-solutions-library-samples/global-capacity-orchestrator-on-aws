@@ -75,15 +75,15 @@ def test_deprecated_p3_reference_names_manifest_and_replacements(tmp_path: Path)
     assert "p4d, p5, p5e, p5en" in output
 
 
-def test_unreferenced_p7_names_nodepools_that_need_updates() -> None:
+def test_unreferenced_p8_names_nodepools_that_need_updates() -> None:
     """A newly cataloged P generation points to both compatible EFA pools."""
     catalog = Catalog.load()
-    p7 = FamilyPolicy(
-        name="p7",
+    p8 = FamilyPolicy(
+        name="p8",
         accelerator="nvidia",
         architectures=("amd64",),
         track="nvidia-accelerated-x86",
-        generation=7,
+        generation=8,
         lifecycle="active",
         manifest_allowed=True,
         reason=None,
@@ -93,20 +93,29 @@ def test_unreferenced_p7_names_nodepools_that_need_updates() -> None:
         schema_version=catalog.schema_version,
         last_refreshed_at=catalog.last_refreshed_at,
         source=catalog.source,
-        families={**catalog.families, "p7": p7},
-        instance_types=tuple(sorted((*catalog.instance_types, "p7.48xlarge"))),
+        families={**catalog.families, "p8": p8},
+        instance_types=tuple(sorted((*catalog.instance_types, "p8.48xlarge"))),
     )
 
     findings = validate_nodepools(synthetic, load_nodepools())
     finding = next(item for item in findings if item.code == "newer-generation-unreferenced")
     output = ValidationReport((finding,)).to_text()
 
-    assert "generation 7 family/families [p7]" in output
+    assert "generation 8 family/families [p8]" in output
     assert "43-nodepool-efa.yaml" in output
     assert "NodePool gpu-efa-pool" in output
     assert "46-nodepool-mooncake-efa.yaml" in output
     assert "NodePool mooncake-efa-pool" in output
-    assert "add a reviewed family from [p7]" in output
+    assert "add a reviewed family from [p8]" in output
+
+
+def test_the_newest_generations_are_scheduled() -> None:
+    """p7-rubin and trn3, December 2026's new generations, are in the shipped pools."""
+    pools = {pool.name: set(pool.families) for pool in load_nodepools()}
+
+    assert "p7-rubin" in pools["gpu-efa-pool"]
+    assert "p7-rubin" in pools["mooncake-efa-pool"]
+    assert "trn3" in pools["neuron-pool"]
 
 
 def test_incomplete_watch_list_names_every_missing_type(tmp_path: Path) -> None:
@@ -179,14 +188,25 @@ def test_announced_family_requires_explicit_manifest_override() -> None:
         )
 
 
-def test_announced_p6e_override_is_explicit_and_not_observed() -> None:
-    """Preview scheduling is reviewed explicitly and never invents exact sizes."""
+@pytest.mark.parametrize("family", ["p6e-gb200", "p7-verarubin", "p7n-verarubin"])
+def test_ultraserver_families_are_arm64_and_left_to_reservation_pools(family: str) -> None:
+    """The Grace and Vera UltraServer families are reviewed but in no shipped pool.
+
+    EC2 sells them only as UltraServer Capacity Blocks, on arm64 hosts, so the
+    shipped amd64 on-demand/Spot pools could never launch them (p6e-gb200 sat
+    in two of them, cataloged as amd64, until December 2026). The catalog still
+    knows their accelerator class, which a reservation NodePool's taint falls
+    back to when EC2 cannot describe the type, and it never invents sizes.
+    """
     catalog = Catalog.load()
-    policy = catalog.families["p6e-gb200"]
+    policy = catalog.families[family]
 
     assert policy.lifecycle == "announced"
-    assert policy.manifest_allowed is True
-    assert "p6e-gb200" not in catalog.live_families
+    assert policy.manifest_allowed is False
+    assert policy.architectures == ("arm64",)
+    assert policy.accelerator == "nvidia"
+    assert family not in catalog.live_families
+    assert all(family not in pool.families for pool in load_nodepools())
 
 
 # ---------------------------------------------------------------------------
@@ -797,6 +817,17 @@ def test_duplicate_pool_names_are_reported_once() -> None:
         ({"GpuInfo": {}}, None),
         ({"GpuInfo": "nope"}, None),
         ({"NeuronInfo": {"NeuronDevices": [{"Name": "Inferentia2", "Count": 1}]}}, "neuron"),
+        # trn3 reports its Trainium3 devices under GpuInfo, made by "Annapurna",
+        # and has no NeuronInfo (December 2026).
+        (
+            {"GpuInfo": {"Gpus": [{"Manufacturer": "Annapurna", "Name": "Trainium3"}]}},
+            "neuron",
+        ),
+        ({"GpuInfo": {"Gpus": [{"Manufacturer": "AWS", "Name": "Trainium9"}]}}, "neuron"),
+        (
+            {"GpuInfo": {"Gpus": [{"Manufacturer": "Annapurna"}, {"Manufacturer": "NVIDIA"}]}},
+            "nvidia",
+        ),
         ({"NeuronInfo": {"NeuronDevices": []}}, None),
         ({"NeuronInfo": {"NeuronDevices": "x"}}, None),
         ({"NeuronInfo": "x"}, None),

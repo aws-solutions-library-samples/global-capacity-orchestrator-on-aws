@@ -39,9 +39,9 @@ logger = logging.getLogger(__name__)
 #: through frontier training, so workload questions about any generation get
 #: real telemetry. Sibling sizes of the same GPU (g5.2xlarge, g5.4xlarge) are
 #: left out because each type costs a full set of AWS API calls per Region.
-#: GB200/GB300 NVL72 are UltraServer families, not standalone EC2 instance
-#: types (see cli/capacity/blocks.py NON_STANDALONE_INSTANCE_NOTES), so the
-#: standalone Blackwell types represent that generation.
+#: GB200/GB300 and Vera Rubin NVL72 are UltraServer families, not standalone
+#: EC2 instance types (see cli/capacity/blocks.py NON_STANDALONE_INSTANCE_NOTES),
+#: so the standalone Blackwell and Rubin types represent those generations.
 DEFAULT_INSTANCE_TYPES = (
     "g4dn.xlarge",  # T4 — budget inference
     "g6.xlarge",  # L4 — budget inference
@@ -54,6 +54,7 @@ DEFAULT_INSTANCE_TYPES = (
     "p5en.48xlarge",  # 8x H200 — large-scale training
     "p6-b200.48xlarge",  # 8x B200 (Blackwell) — frontier training
     "p6-b300.48xlarge",  # 8x B300 (Blackwell Ultra) — frontier training
+    "p7-rubin.48xlarge",  # 8x Rubin — frontier training and inference
 )
 
 #: The capacity types a recommendation may name, spelled as the prompt asks.

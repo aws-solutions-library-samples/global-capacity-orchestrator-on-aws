@@ -20,6 +20,7 @@ read back.
 - [Configuration](#configuration)
 - [Regions without a cluster](#regions-without-a-cluster)
 - [What it records](#what-it-records)
+- [Capacity Block pacing and refusals](#capacity-block-pacing-and-refusals)
 - [Spot Placement Score collection](#spot-placement-score-collection)
 - [History discontinuity](#history-discontinuity)
 - [IAM permissions](#iam-permissions)
@@ -46,9 +47,9 @@ All knobs live under the `historical` block in `cdk.json`:
 | `retention_days` | `90` | DynamoDB TTL window for snapshots. |
 | `poll_interval_minutes` | `15` | EventBridge schedule cadence. |
 | `capacity_block_duration_hours` | `24` | Short [Capacity Block](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-capacity-blocks.html) probe duration (soonest-available, 1-day block). |
-| `capacity_block_long_duration_hours` | `1512` | Long Capacity Block probe duration in hours (63 days). Tracks extended-term block availability; set `0` to disable the long probe. |
+| `capacity_block_long_duration_hours` | `168` | Long Capacity Block probe duration in hours (7 days). Tracks the availability of blocks longer than a day; set `0` to disable the long probe. |
 | `spot_score_target_capacities` | `[1, 10, 50]` | Spot Placement Score target capacities snapshotted per instance pool. A subset selector over the supported set in `cli/capacity/history.py`: capacity `1` writes the original `spot_score` field, `N > 1` writes `spot_score_at_N`. |
-| `watch_instance_types` | 79 NVIDIA GPU / AWS Neuron types | Instance types to snapshot. Must exactly match `gco/config/accelerator_catalog.json`; offline validation guards both `cdk.json` and the `ConfigLoader` fallback. |
+| `watch_instance_types` | 81 NVIDIA GPU / AWS Neuron types | Instance types to snapshot. Must exactly match `gco/config/accelerator_catalog.json`; offline validation guards both `cdk.json` and the `ConfigLoader` fallback. |
 | `enabled_regions` | `[]` (all deployed) | Regions to poll; when set, they replace the deployed Regions. |
 | `additional_regions` | `[]` | Regions polled after the ones above, such as Regions with no cluster. Each must be in the global stack's partition. |
 
@@ -59,9 +60,13 @@ two values the stack serializes at synth time so their sources of truth stay
 single: `SPOT_SCORE_TARGET_CAPACITIES` (the configured capacities paired with
 their metric field names from `cli/capacity/history.py`) and `INSTANCE_POOLS`
 (the Spot Placement Score pool catalog from `scripts/accelerator_catalog.py`,
-in priority order). AWS accepts Capacity Block durations in 1-day increments up
-to 14 days, then 7-day increments up to 182 days, so the long duration default
-of 1512h (63 days = 9 weeks) is a valid block length.
+in priority order). AWS documents Capacity Block durations in 1-day increments
+up to 14 days, then 7-day increments up to 182 days, but the API takes fewer:
+in December 2026 it answered 168h for every type us-west-2 offered and refused
+every duration of two weeks or more tried. The earlier default, 1512h (63
+days), was among them, so no long-tier value was ever recorded with it. A
+refused duration is asked again once a day (see
+[Capacity Block pacing and refusals](#capacity-block-pacing-and-refusals)).
 
 ## Regions without a cluster
 
@@ -86,13 +91,17 @@ A Region the account has not opted in to is skipped at run time and counted in
 the run's summary. `gco capacity history`, `gco capacity predict --all-regions`
 and the advisor read these Regions like any other.
 
-Each run probes up to 16 Regions at once (`REGION_WORKERS` in `handler.py`),
-each with its own EC2 client, because every Region has its own EC2 API rate
-limits. CPU for request signing and parsing is about half of a Region's two
-minutes at 256 MB, and Lambda scales CPU with memory, so the stack gives the
-function 128 MB per polled Region (256 MB for one or two). A run then takes
-a few minutes even when it polls every Region of the partition, well inside
-its 14-minute timeout.
+Each run probes every Region at once, each through an EC2 client of its own,
+because every Region has its own EC2 API rate limits: four spot price lookups
+and one Capacity Block search at a time per Region (see
+[Capacity Block pacing and refusals](#capacity-block-pacing-and-refusals)). A
+run lasts as long as its slowest Region's Capacity Block searches, about a
+minute however many Regions it polls. The first run after a deploy, and one
+run a day, ask the recorded refusals again and take about nine minutes, inside
+the 14-minute timeout. A run needs little CPU (15 Regions took 6 seconds of it
+in a 72-second run), and Lambda scales CPU with memory, so the stack gives the
+function 32 MB per polled Region, from 256 MB up to 1,769 MB, the memory
+Lambda pairs with one vCPU.
 
 ## What it records
 
@@ -102,13 +111,63 @@ and `spot_score_at_50` by default), the `spot_pool` name those scores were
 requested for, `spot_price`, `az_count`,
 `capacity_blocks_available` / `capacity_blocks_total` (the short, soonest-available
 block tier), and `capacity_blocks_long_available` / `capacity_blocks_long_total`
-(the long-duration tier — e.g. a 63-day block — so history and alerting can tell
-whether *extended-term* capacity exists, not just the soonest 1-day block).
+(the long-duration tier, a 7-day block by default, so history and alerting can
+tell whether capacity for longer than a day exists, not just the soonest 1-day
+block).
 (`queue_depth` is a cluster-level signal this EC2-only poller does not collect;
 the store treats a missing metric as absent rather than zero. The long tier is
 likewise omitted when `capacity_block_long_duration_hours` is `0`, and the
 score fields and `spot_pool` are omitted when no score was obtained — a
-refused, throttled, or unpooled snapshot never records a value.)
+refused, throttled, or unpooled snapshot never records a value. The Capacity
+Block fields are likewise absent for a pair EC2 refuses, such as a type the
+Region does not offer as Capacity Blocks.)
+
+## Capacity Block pacing and refusals
+
+EC2 meters `DescribeCapacityBlockOfferings` with a bucket of its own for each
+account and Region: 10 requests, refilled at 0.15 a second, one every 6.7
+seconds ([request throttling](https://docs.aws.amazon.com/ec2/latest/devguide/ec2-api-throttling.html)).
+Each (instance type, duration) pair takes one request, so 81 watched types at
+two durations need 162 in a Region, which that bucket takes 17 minutes to
+serve. The poller asks a Region's pairs one at a time, paced under the
+bucket, and stops a minute before the function's 14-minute timeout; a pair it
+has no time for is asked on the next run. A throttled call, such as one that
+met another caller's use of the bucket, empties the poller's copy of the
+bucket, and the pair is asked once more after the others.
+
+Most pairs are refused, and a refusal does not change from one run to the
+next:
+
+| EC2 answer | Meaning | Refusal recorded for |
+|------------|---------|----------------------|
+| `InvalidAction` | The Region offers no Capacity Blocks. | The Region |
+| `InvalidParameterValue`, "The instance type ... is not supported for Capacity Blocks" | The Region offers no Capacity Blocks of the type. | The type, at every duration |
+| `InvalidParameterValue`, "The duration is not valid" | The type has no blocks of that length. | The (type, duration) pair |
+
+The poller keeps each Region's refusals in one item of the history table,
+under the partition key `_capacity-block-refusals#<region>`, and skips a
+refused pair until a day has passed. It then asks again, so a type or Region
+that starts offering Capacity Blocks appears within a day. Pairs with no
+refusal on record are asked first, so the day's rechecks cannot take time from
+them. The item has no `instance_type` attribute, which keeps it out of the
+`by-timestamp` index the history store reads. Throttling and other failures
+are not recorded; the pair is absent from that run's snapshot only.
+
+Each run's return payload counts the pass under `capacity_blocks`: `calls`,
+`refused`, `skipped_refused` (pairs skipped for a refusal younger than a day),
+`throttled`, `deferred` (pairs left for the next run) and `failed`, with the
+durations asked and `regions_not_offered`.
+
+In December 2026, polling the 81 default types in 15 commercial Regions from
+one account:
+
+- Five Regions answered `InvalidAction`: ap-northeast-3, ap-southeast-1,
+  ca-central-1, eu-central-1 and eu-west-1.
+- The other ten refused 71 to 80 of the 81 types, and answered at both
+  durations for the rest: 46 (type, Region) pairs in all.
+- The first run, with no refusals on record, made 870 calls in 555 seconds.
+  The next made 92 in 72 seconds, paced by us-west-2, which offers ten of the
+  types (20 calls).
 
 ## Spot Placement Score collection
 
@@ -138,11 +197,12 @@ Collection runs in phases:
 3. **Completeness.** Expected (pool, region, capacity) combinations are
    diffed against those received; only the gaps are re-requested, bounded to
    three total passes.
-4. **Per-region metrics.** Spot price and Capacity Block collection is
-   unchanged from the pre-pool poller, except that both read every page
-   through botocore's paginators: the AZ count and mean price cover AZs
-   whose only entry is on a later page, and every offering is counted. A
-   failure on any page omits that metric instead of recording a partial one.
+4. **Per-region metrics.** Spot price and Capacity Block offerings, read
+   page by page through botocore's paginators: the AZ count and mean price
+   cover AZs whose only entry is on a later page, and every offering is
+   counted. A failure on any page omits that metric instead of recording a
+   partial one. Capacity Block calls are paced and their refusals recorded
+   (see [Capacity Block pacing and refusals](#capacity-block-pacing-and-refusals)).
 
 The API also enforces an account-level limit on **distinct score
 configurations** in a rolling 24-hour window, refused with
@@ -178,41 +238,44 @@ scores flow.
 
 ## IAM permissions
 
-A least-privilege role: [CloudWatch Logs](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/WhatIsCloudWatchLogs.html) (basic execution), `dynamodb:PutItem` /
-`dynamodb:BatchWriteItem` on the history table only, and the read-only [EC2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/concepts.html)
+A least-privilege role: [CloudWatch Logs](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/WhatIsCloudWatchLogs.html) (basic execution), `dynamodb:GetItem` /
+`dynamodb:PutItem` / `dynamodb:BatchWriteItem` on the history table only
+(`GetItem` reads the Capacity Block refusal records), and the read-only
+[EC2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/concepts.html)
 capacity APIs `DescribeSpotPriceHistory`, `GetSpotPlacementScores`,
-`DescribeCapacityBlockOfferings`, `DescribeCapacityReservations`, and
-`DescribeAvailabilityZones`.
+`DescribeCapacityBlockOfferings`, `DescribeCapacityReservations`,
+`DescribeAvailabilityZones`, and `DescribeRegions`.
 
 ## Cost model
 
 The poller is intentionally cheap. The dominant inputs are the schedule cadence
 and the number of `watch_instance_types` x polled Region pairs each run.
 
-Worked example - default cadence (15 min, ~2,920 runs/month), 79 instance types
-x 1 region (the default `regional` deployment) = 79 pairs/run and 230,680
+Worked example - default cadence (15 min, ~2,920 runs/month), 81 instance types
+x 1 region (the default `regional` deployment) = 81 pairs/run and 236,520
 pair snapshots:
 
 | Component | Basis | Est. monthly cost |
 |-----------|-------|-------------------|
-| Lambda compute | ~2,920 runs x ~125 s x 256 MB ~= 91,000 GB-s | $0 within the 400,000 GB-s free tier (~23% of it); ~$1.52 beyond it |
+| Lambda compute | ~2,890 runs x ~60 s, plus ~30 daily recheck runs x ~540 s, at 256 MB ~= 47,400 GB-s | $0 within the 400,000 GB-s free tier (~12% of it); ~$0.79 beyond it |
 | Lambda requests | ~2,920 requests | < $0.01 |
-| DynamoDB writes | ~230,680 on-demand writes (<= 1 KB) | ~$0.29 |
+| DynamoDB writes | ~236,520 on-demand writes (<= 1 KB), plus a refusal record when it changes | ~$0.30 |
+| DynamoDB reads | ~2,920 refusal-record reads (one per Region per run) | < $0.01 |
 | DynamoDB storage | ~150 MB steady state (90-day TTL) + PITR | < $0.05 |
 | EC2 describe/score APIs | DescribeSpotPriceHistory, GetSpotPlacementScores, etc. | $0 (no per-call charge) |
 | EventBridge schedule | scheduled rule on the default bus | $0 |
 | [CloudWatch](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/WhatIsCloudWatch.html) Logs | a few MB/month | < $0.05 (mostly free tier) |
 | [SQS](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html) DLQ | only on delivery failure | ~$0 |
 
-**Total: effectively $0/month within free-tier allowances, and well under
-$1/month otherwise.** Cost scales roughly linearly with `watch_instance_types`
-x polled Regions and inversely with `poll_interval_minutes`. Polled Regions run
-in parallel, each on 128 MB of the function's memory (see
-[Regions without a cluster](#regions-without-a-cluster)), so a run stays near
-two minutes and each Region beyond the second adds about 46,000 GB-s of Lambda
-compute a month, plus 230,680 DynamoDB writes (about $0.29). At 79 types x 10
-Regions that is about 456,000 GB-s (about $1/month beyond the free tier) and
-2.3 million writes (about $2.90/month).
+**Total: under $0.50/month while the function stays within the Lambda free
+tier, and about $1.20/month beyond it.** DynamoDB cost scales roughly linearly
+with `watch_instance_types` x polled Regions, and every cost inversely with
+`poll_interval_minutes`. Polled Regions run in parallel and a run stays near a
+minute (see [Regions without a cluster](#regions-without-a-cluster)), so
+Lambda compute grows only with the function's memory: 32 MB for each Region
+beyond the eighth. At 81 types x 15 Regions (480 MB) that is about 105,000
+GB-s (about $1.75/month beyond the free tier) and 3.5 million writes (about
+$4.43/month).
 
 Figures use us-east-1 on-demand pricing and are estimates; validate against AWS
 Pricing / [Cost Explorer](https://docs.aws.amazon.com/cost-management/latest/userguide/ce-what-is.html) for your account and regions.

@@ -330,7 +330,7 @@ Critical for large-scale distributed training.
 gco jobs submit-direct examples/efa-distributed-training.yaml -r us-east-1
 ```
 
-**Requirements:** EFA-capable instances (p4d.24xlarge, p5.48xlarge, p5e.48xlarge, p6-b200.48xlarge, p6-b300.48xlarge, p6e-gb200.*, trn1.32xlarge, trn2.48xlarge).
+**Requirements:** EFA-capable instances (p4d.24xlarge, p5.48xlarge, p5e.48xlarge, p6-b200.48xlarge, p6-b300.48xlarge, p7-rubin.48xlarge, trn1.32xlarge, trn2.48xlarge, trn3.48xlarge).
 EFA is enabled by default via the AWS EFA Kubernetes device plugin.
 
 **When to use:** Large-scale distributed training requiring high inter-node bandwidth, NCCL-based multi-node GPU communication.
@@ -893,7 +893,7 @@ gco jobs logs trainium-test -r us-east-1
 
 **Requirements:** Neuron device plugin (installed by default), Neuron nodepool (applied by default), container images built with the Neuron SDK (not CUDA).
 
-**When to use:** Cost-optimized model training, distributed training with EFA on trn1.32xlarge or trn2.48xlarge.
+**When to use:** Cost-optimized model training, distributed training with EFA on trn1.32xlarge, trn2.48xlarge or trn3.48xlarge.
 
 ---
 

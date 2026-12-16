@@ -33,9 +33,11 @@ from typing import Any
 
 import boto3
 import yaml
+from botocore.exceptions import BotoCoreError, ClientError
 from kubernetes.client import CustomObjectsApi
 
 import gco
+from gco.ec2_accelerators import gpu_entries, neuron_entries_in_gpu_info
 from gco.eks_bearer_token import eks_bearer_token
 from gco.k8s_objects import json_object
 from gco.local_zones import LOCAL_ZONE_LABEL, is_local_zone, local_zone_taint
@@ -104,15 +106,17 @@ class InstanceTypeFacts:
 def accelerator_from_ec2_record(record: Mapping[str, Any]) -> str | None:
     """Classify one ``DescribeInstanceTypes`` record the way the accelerator catalog does.
 
-    An NVIDIA GPU (``GpuInfo.Gpus[].Manufacturer``) wins over Neuron devices;
-    AMD GPUs, FPGAs and media accelerators are not accelerators GCO schedules.
+    An NVIDIA GPU (``GpuInfo.Gpus[].Manufacturer``) wins over Neuron devices,
+    which EC2 lists under ``NeuronInfo`` or, for trn3, as ``GpuInfo`` entries
+    made by AWS (see :mod:`gco.ec2_accelerators`); AMD GPUs, FPGAs and media
+    accelerators are not accelerators GCO schedules.
     """
-    gpu_info = record.get("GpuInfo")
-    gpus = gpu_info.get("Gpus") if isinstance(gpu_info, Mapping) else None
-    for gpu in gpus if isinstance(gpus, list) else []:
-        manufacturer = gpu.get("Manufacturer") if isinstance(gpu, Mapping) else None
+    for gpu in gpu_entries(record):
+        manufacturer = gpu.get("Manufacturer")
         if isinstance(manufacturer, str) and manufacturer.casefold() == "nvidia":
             return "nvidia"
+    if neuron_entries_in_gpu_info(record):
+        return "neuron"
     neuron_info = record.get("NeuronInfo")
     devices = neuron_info.get("NeuronDevices") if isinstance(neuron_info, Mapping) else None
     if isinstance(devices, list) and devices:
@@ -324,6 +328,31 @@ def reservation_zone(capacity_reservation_id: str, region: str) -> str | None:
     ).get("CapacityReservations", [])
     zone = reservations[0].get("AvailabilityZone") if reservations else None
     return zone if isinstance(zone, str) and zone else None
+
+
+def reservation_instance_type(capacity_reservation_id: str, region: str) -> str | None:
+    """The instance type a capacity reservation holds, or ``None`` when EC2 cannot say.
+
+    A reservation is for one instance type. A NodePool generated without
+    ``--instance-type`` pins it, so the pool requires the type's own
+    architecture (arm64 for a Grace or Vera UltraServer, or a g5g) rather than
+    amd64, and gets the taint for its accelerator. A failed lookup returns
+    ``None``, and the pool falls back to any amd64 type, untainted.
+    """
+    try:
+        ec2 = boto3.client("ec2", region_name=region)
+        reservations = ec2.describe_capacity_reservations(
+            CapacityReservationIds=[capacity_reservation_id]
+        ).get("CapacityReservations", [])
+    except (BotoCoreError, ClientError) as exc:
+        logger.warning(
+            "Could not read the instance type of %s (%s); the NodePool admits any amd64 type",
+            capacity_reservation_id,
+            exc,
+        )
+        return None
+    instance_type = reservations[0].get("InstanceType") if reservations else None
+    return instance_type if isinstance(instance_type, str) and instance_type else None
 
 
 def reservation_local_zone(

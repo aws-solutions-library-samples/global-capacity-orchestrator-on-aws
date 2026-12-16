@@ -132,10 +132,10 @@ no candidate instance types (see
 | `40-nodepool-gpu-x86.yaml` | x86_64 GPU pool (g4dn, g5, g6, g6e, g6f, gr6, gr6f, g7, g7e) — on-demand + spot; deprecated V100 p3/p3dn families are observation-only and excluded from new scheduling |
 | `41-nodepool-gpu-arm.yaml` | ARM64 GPU pool (g5g) — on-demand + spot |
 | `42-nodepool-inference.yaml` | Inference GPU pool (g4dn, g5, g6, g6e, g6f, gr6, gr6f, g7, g7e) — on-demand + spot, WhenEmpty consolidation |
-| `43-nodepool-efa.yaml` | EFA pool (p4d, p4de, p5/p5e/p5en, p6-b200/p6-b300/p6e-gb200) — high-performance distributed training (keeps p4d) |
-| `44-nodepool-neuron.yaml` | Neuron pool (trn1, trn1n, trn2, inf1, inf2) — AWS Trainium/Inferentia |
+| `43-nodepool-efa.yaml` | EFA pool (p4d, p4de, p5/p5e/p5en, p6-b200/p6-b300, p7-rubin) — high-performance distributed training (keeps p4d); the arm64 UltraServer families (p6e-gb200, p7-verarubin) run on reservation NodePools instead |
+| `44-nodepool-neuron.yaml` | Neuron pool (trn1, trn1n, trn2, trn3, inf1, inf2) — AWS Trainium/Inferentia |
 | `45-nodepool-cpu-general.yaml` | General CPU pool (c/m/r families) — spot-preferred, no GPUs |
-| `46-nodepool-mooncake-efa.yaml` | Mooncake EFA pool (p5/p5e/p5en, p6-b200/p6-b300/p6e-gb200) — disaggregated/store/both inference over RoCE; excludes A100-40GB p4d |
+| `46-nodepool-mooncake-efa.yaml` | Mooncake EFA pool (p5/p5e/p5en, p6-b200/p6-b300, p7-rubin) — disaggregated/store/both inference over RoCE; excludes A100-40GB p4d |
 | `47-nodepool-gpu-keep-warm.yaml` | Keep-warm GPU pool (`gpu-x86-pool`'s families) for `--keep-warm` Jobs: its own `gco.aws/keep-warm` taint and label, and an empty node kept for `{{GPU_KEEP_WARM_WINDOW}}` (cdk.json `gpu_keep_warm.window`) instead of 30 seconds, with every node past its window reclaimed at once ([GPU_KEEP_WARM.md](../../../docs/GPU_KEEP_WARM.md)) |
 | `48-nodepool-local-zones.yaml` | Local Zone pools (cdk.json `local_zones`): `{{LOCAL_ZONE_NODE_POOLS}}` renders, per zone of the Region, an Auto Mode NodeClass on the zone's subnet and a CPU and an NVIDIA GPU NodePool on it, every node tainted and labelled `gco.aws/local-zone=<zone>` for `--local-zone` and `--allow-local-zones` work; skipped in a Region without a zone ([LOCAL_ZONES.md](../../../docs/LOCAL_ZONES.md)) |
 

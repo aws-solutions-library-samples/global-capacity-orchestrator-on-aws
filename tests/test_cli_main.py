@@ -2434,11 +2434,15 @@ class TestNodepoolsCommands:
             subnet_ids=("subnet-0123456789abcdef0",),
             security_group_ids=("sg-0123456789abcdef0",),
         )
-        with patch(
-            "cli.nodepools.resolve_auto_mode_node_class_inputs", return_value=inputs
-        ) as resolver:
+        with (
+            patch(
+                "cli.nodepools.resolve_auto_mode_node_class_inputs", return_value=inputs
+            ) as resolver,
+            patch("cli.nodepools.reservation_instance_type", return_value=None) as reserved,
+        ):
             self.node_class_inputs = inputs
             self.resolver = resolver
+            self.reserved_type = reserved
             yield
 
     @pytest.fixture(autouse=True)
@@ -2518,6 +2522,52 @@ class TestNodepoolsCommands:
         assert result.exit_code == 0, result.output
         self.resolver.assert_called_once_with("acme-us-west-2", "us-west-2")
         assert mock_gen.call_args.kwargs["node_class"] is self.node_class_inputs
+
+    @pytest.mark.parametrize(
+        ("command", "generator"),
+        [
+            ("create-odcr", "generate_odcr_nodepool_manifest"),
+            ("create-capacity-block", "generate_capacity_block_nodepool_manifest"),
+        ],
+    )
+    def test_without_an_instance_type_the_reservations_own_is_used(self, command, generator):
+        """An arm64 UltraServer block without -i still gets a pool that can launch it."""
+        from cli.commands.nodepools_cmd import nodepools
+        from cli.config import GCOConfig
+
+        self.reserved_type.return_value = "p6e-gb200.36xlarge"
+        with patch(f"cli.nodepools.{generator}", return_value="kind: NodePool\n") as mock_gen:
+            result = CliRunner().invoke(
+                nodepools,
+                [command, "-n", "pool", "-r", "us-east-1", "-c", "cr-0123456789abcdef0"],
+                obj=GCOConfig(project_name="acme", default_region="us-east-1"),
+            )
+
+        assert result.exit_code == 0, result.output
+        self.reserved_type.assert_called_once_with("cr-0123456789abcdef0", "us-east-1")
+        assert mock_gen.call_args.kwargs["instance_types"] == ["p6e-gb200.36xlarge"]
+
+    @pytest.mark.parametrize(
+        ("command", "generator"),
+        [
+            ("create-odcr", "generate_odcr_nodepool_manifest"),
+            ("create-capacity-block", "generate_capacity_block_nodepool_manifest"),
+        ],
+    )
+    def test_named_instance_types_win_over_the_reservations(self, command, generator):
+        from cli.commands.nodepools_cmd import nodepools
+        from cli.config import GCOConfig
+
+        with patch(f"cli.nodepools.{generator}", return_value="kind: NodePool\n") as mock_gen:
+            result = CliRunner().invoke(
+                nodepools,
+                [command, "-n", "pool", "-r", "us-east-1", "-c", "cr-1", "-i", "p5.48xlarge"],
+                obj=GCOConfig(project_name="acme", default_region="us-east-1"),
+            )
+
+        assert result.exit_code == 0, result.output
+        self.reserved_type.assert_not_called()
+        assert mock_gen.call_args.kwargs["instance_types"] == ["p5.48xlarge"]
 
     @pytest.mark.parametrize(
         ("command", "generator"),

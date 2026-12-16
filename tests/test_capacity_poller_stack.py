@@ -31,7 +31,7 @@ class _EnabledConfig(MockConfigLoader):
             "retention_days": 90,
             "poll_interval_minutes": 15,
             "capacity_block_duration_hours": 24,
-            "capacity_block_long_duration_hours": 1512,
+            "capacity_block_long_duration_hours": 168,
             "spot_score_target_capacities": [1, 10, 50],
             "watch_instance_types": ["g5.xlarge", "p5.48xlarge"],
             "enabled_regions": [],
@@ -78,6 +78,21 @@ def _capacity_lambdas(template):
     return out
 
 
+def _poller_role_actions(template):
+    """Every IAM action granted by the policies attached to the poller's role."""
+    (function,) = _capacity_lambdas(template).values()
+    role = function["Properties"]["Role"]["Fn::GetAtt"][0]
+    return {
+        action
+        for policy in template.find_resources("AWS::IAM::Policy").values()
+        if {"Ref": role} in policy["Properties"]["Roles"]
+        for statement in policy["Properties"]["PolicyDocument"]["Statement"]
+        for action in (
+            statement["Action"] if isinstance(statement["Action"], list) else [statement["Action"]]
+        )
+    }
+
+
 class TestCapacityPollerAddOnEnabled:
     def test_history_table_present_with_ttl_and_gsi(self):
         template = _synth(_EnabledConfig())
@@ -99,26 +114,25 @@ class TestCapacityPollerAddOnEnabled:
         lambdas = _capacity_lambdas(template)
         env = next(iter(lambdas.values()))["Properties"]["Environment"]["Variables"]
         assert env["CAPACITY_BLOCK_DURATION_HOURS"] == "24"
-        assert env["CAPACITY_BLOCK_LONG_DURATION_HOURS"] == "1512"
+        assert env["CAPACITY_BLOCK_LONG_DURATION_HOURS"] == "168"
 
     def test_poller_role_can_probe_region_enablement(self):
         # Discovered live: the region pre-check needs ec2:DescribeRegions or
         # every probe fails UnauthorizedOperation. Pin the grant so an IAM
         # regression cannot silently disable the pre-check again.
-        template = _synth(_EnabledConfig())
-        policies = template.find_resources("AWS::IAM::Policy")
-        actions = [
-            action
-            for policy in policies.values()
-            for statement in policy["Properties"]["PolicyDocument"]["Statement"]
-            for action in (
-                statement["Action"]
-                if isinstance(statement["Action"], list)
-                else [statement["Action"]]
-            )
-        ]
+        actions = _poller_role_actions(_synth(_EnabledConfig()))
         assert "ec2:DescribeRegions" in actions
         assert "ec2:GetSpotPlacementScores" in actions
+
+    def test_poller_role_can_read_and_write_its_refusal_records(self):
+        # Each Region's Capacity Block refusals live in one item of the
+        # history table: read with GetItem, written with PutItem like the
+        # snapshots. Without GetItem every read fails and every refused pair
+        # is asked again on every run.
+        actions = _poller_role_actions(_synth(_EnabledConfig()))
+        assert {"dynamodb:GetItem", "dynamodb:PutItem", "ec2:DescribeCapacityBlockOfferings"} <= (
+            actions
+        )
 
     def test_target_capacities_env_derives_from_the_history_exports(self):
         # The env value is the configured capacities paired with field names
@@ -192,14 +206,18 @@ class TestCapacityPollerAddOnEnabled:
         assert self._polled(config) == "eu-west-1,us-west-2"
 
     def test_memory_grows_with_the_polled_regions(self):
-        # 128 MB, and with it CPU, per polled Region, never under 256 MB.
+        # 32 MB, and with it CPU, per polled Region, from 256 MB to 1,769 MB.
         def memory(config):
             function = next(iter(_capacity_lambdas(_synth(config)).values()))
             return function["Properties"]["MemorySize"]
 
         assert memory(_EnabledConfig()) == 256
-        assert memory(_Overridden(additional_regions=["us-west-2"])) == 256
-        assert memory(_Overridden(additional_regions=["us-west-2", "eu-west-1"])) == 384
+        assert memory(_Overridden(additional_regions=["us-west-2", "eu-west-1"])) == 256
+        nine = [f"us-test-{n}" for n in range(1, 9)]
+        assert memory(_Overridden(additional_regions=nine)) == 9 * 32
+        # Past one vCPU's 1,769 MB the interpreter lock leaves the extra unused.
+        many = [f"us-test-{n}" for n in range(1, 60)]
+        assert memory(_Overridden(additional_regions=many)) == 1769
 
     def test_poller_environment_fits_the_lambda_size_limit(self):
         # Lambda rejects functions whose environment exceeds 4 KB in total.
