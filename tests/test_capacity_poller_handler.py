@@ -9,12 +9,14 @@ Tests for lambda/capacity-poller/handler.py -- Historical Capacity Surface
 poller. Drives the env parsing, the pooled/batched/multi-capacity SPS collector
 with its bounded completeness retry and throttle visibility, the
 region-enablement pre-check, and lambda_handler (write path, env guard,
-isolation).
+isolation, and Regions probed in parallel on a bounded pool, each through its
+own EC2 client and table resource).
 """
 
 import json
 import logging
 import re
+import threading
 from datetime import UTC, datetime
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
@@ -924,3 +926,123 @@ class TestLambdaHandler:
             result = handler.lambda_handler({}, None)
         assert result["errors"] == 1
         assert result["written"] == 0
+
+
+# ---------------------------------------------------------------------------
+# Phase 3 across Regions
+# ---------------------------------------------------------------------------
+
+
+class TestParallelRegions:
+    """Phase 3 probes up to ``REGION_WORKERS`` Regions at once, each on its own client and table."""
+
+    REGIONS = ("us-east-1", "us-west-2", "eu-west-1")
+    TYPES = ("g5.xlarge", "g6.xlarge")
+
+    def _env(self, monkeypatch, regions=REGIONS):
+        _set_env(monkeypatch)
+        monkeypatch.setenv("ENABLED_REGIONS", ",".join(regions))
+        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(self.TYPES))
+
+    @staticmethod
+    def _boto3(regions):
+        """A boto3 whose EC2 client and table resource are new for every Region, as in AWS.
+
+        Returns the fake plus the per-Region clients and the tables in the
+        order the handler created them.
+        """
+        default = _fake_ec2()
+        default.describe_regions.side_effect = lambda **kwargs: {
+            "Regions": [{"RegionName": kwargs["RegionNames"][0], "OptInStatus": "opted-in"}]
+        }
+        clients = {region: _fake_ec2() for region in regions}
+        tables: list[MagicMock] = []
+
+        def resource(_service):
+            table = MagicMock()
+            tables.append(table)
+            return MagicMock(**{"Table.return_value": table})
+
+        fake = MagicMock()
+        fake.client.side_effect = lambda _service, region_name=None: clients.get(
+            region_name, default
+        )
+        fake.resource.side_effect = resource
+        return fake, clients, tables
+
+    def test_each_region_writes_its_pairs_through_its_own_client_and_table(
+        self, handler, monkeypatch
+    ):
+        self._env(monkeypatch)
+        fake, clients, tables = self._boto3(self.REGIONS)
+        with patch.object(handler, "boto3", fake):
+            result = handler.lambda_handler({}, None)
+
+        assert (result["written"], result["errors"]) == (6, 0)
+        assert result["regions_polled"] == list(self.REGIONS)
+        assert len(tables) == len(self.REGIONS)
+        for region, table in zip(self.REGIONS, tables, strict=True):
+            pks = {call.kwargs["Item"]["pk"] for call in table.put_item.call_args_list}
+            assert pks == {f"{itype}#{region}" for itype in self.TYPES}
+            assert clients[region].describe_spot_price_history.call_count == len(self.TYPES)
+
+    def test_regions_are_probed_at_the_same_time(self, handler, monkeypatch):
+        # Each Region's first price probe waits until every Region has reached
+        # its own. Polled one after another, the first would wait alone until
+        # the barrier timed out and broke.
+        self._env(monkeypatch)
+        fake, clients, _tables = self._boto3(self.REGIONS)
+        barrier = threading.Barrier(len(self.REGIONS), timeout=10)
+        response = _fake_ec2().describe_spot_price_history.return_value
+        for client in clients.values():
+            waited = []
+
+            def first_waits(waited=waited, **_kwargs):
+                if not waited:
+                    waited.append(True)
+                    barrier.wait()
+                return response
+
+            client.describe_spot_price_history.side_effect = first_waits
+        with patch.object(handler, "boto3", fake):
+            result = handler.lambda_handler({}, None)
+
+        assert not barrier.broken
+        assert (result["written"], result["errors"]) == (6, 0)
+
+    def test_the_pool_never_exceeds_region_workers(self, handler, monkeypatch):
+        regions = tuple(f"us-test-{index}" for index in range(1, 6))
+        self._env(monkeypatch, regions)
+        fake, _clients, _tables = self._boto3(regions)
+        real_pool = handler.ThreadPoolExecutor
+        sizes = []
+
+        def recording_pool(max_workers):
+            sizes.append(max_workers)
+            return real_pool(max_workers=max_workers)
+
+        monkeypatch.setattr(handler, "REGION_WORKERS", 2)
+        monkeypatch.setattr(handler, "ThreadPoolExecutor", recording_pool)
+        with patch.object(handler, "boto3", fake):
+            result = handler.lambda_handler({}, None)
+
+        assert sizes == [2]
+        assert result["written"] == len(regions) * len(self.TYPES)
+
+    def test_a_failing_region_leaves_the_others_written(self, handler, monkeypatch):
+        self._env(monkeypatch)
+        fake, clients, tables = self._boto3(self.REGIONS)
+        broken = clients["us-west-2"]
+        for operation in ("describe_spot_price_history", "describe_capacity_block_offerings"):
+            getattr(broken, operation).side_effect = Exception("endpoint unreachable")
+        with patch.object(handler, "boto3", fake):
+            result = handler.lambda_handler({}, None)
+
+        # Every probe of us-west-2 failed, so its pairs are errors, not zeros.
+        assert (result["written"], result["errors"]) == (4, 2)
+        written = {
+            call.kwargs["Item"]["pk"] for table in tables for call in table.put_item.call_args_list
+        }
+        assert written == {
+            f"{itype}#{region}" for itype in self.TYPES for region in ("us-east-1", "eu-west-1")
+        }

@@ -7,7 +7,9 @@ that flag to `false` to opt out. A `cdk.json` without a `historical` block, or
 whose block leaves out `enabled`, deploys without it.
 
 On a fixed [EventBridge](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-what-is.html) schedule (every 15 minutes by default) it snapshots
-capacity signals for a watched set of instance types across the enabled regions
+capacity signals for a watched set of instance types across the polled Regions
+(the deployed ones, or `enabled_regions`, plus any `additional_regions`, which
+need no cluster)
 and writes them to the `{project}-capacity-history` [DynamoDB](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Introduction.html) table, which the
 `gco capacity history` / `gco capacity predict` commands and the [Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/what-is-bedrock.html) advisor
 read back.
@@ -16,6 +18,7 @@ read back.
 
 - [How it fits in](#how-it-fits-in)
 - [Configuration](#configuration)
+- [Regions without a cluster](#regions-without-a-cluster)
 - [What it records](#what-it-records)
 - [Spot Placement Score collection](#spot-placement-score-collection)
 - [History discontinuity](#history-discontinuity)
@@ -45,8 +48,9 @@ All knobs live under the `historical` block in `cdk.json`:
 | `capacity_block_duration_hours` | `24` | Short [Capacity Block](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-capacity-blocks.html) probe duration (soonest-available, 1-day block). |
 | `capacity_block_long_duration_hours` | `1512` | Long Capacity Block probe duration in hours (63 days). Tracks extended-term block availability; set `0` to disable the long probe. |
 | `spot_score_target_capacities` | `[1, 10, 50]` | Spot Placement Score target capacities snapshotted per instance pool. A subset selector over the supported set in `cli/capacity/history.py`: capacity `1` writes the original `spot_score` field, `N > 1` writes `spot_score_at_N`. |
-| `watch_instance_types` | 78 NVIDIA GPU / AWS Neuron types | Instance types to snapshot. Must exactly match `gco/config/accelerator_catalog.json`; offline validation guards both `cdk.json` and the `ConfigLoader` fallback. |
-| `enabled_regions` | `[]` (all deployed) | Regions to poll. |
+| `watch_instance_types` | 79 NVIDIA GPU / AWS Neuron types | Instance types to snapshot. Must exactly match `gco/config/accelerator_catalog.json`; offline validation guards both `cdk.json` and the `ConfigLoader` fallback. |
+| `enabled_regions` | `[]` (all deployed) | Regions to poll; when set, they replace the deployed Regions. |
+| `additional_regions` | `[]` | Regions polled after the ones above, such as Regions with no cluster. Each must be in the global stack's partition. |
 
 The Lambda reads these via environment variables `CAPACITY_HISTORY_TABLE_NAME`,
 `WATCH_INSTANCE_TYPES`, `ENABLED_REGIONS`, `CAPACITY_HISTORY_RETENTION_DAYS`,
@@ -58,6 +62,37 @@ their metric field names from `cli/capacity/history.py`) and `INSTANCE_POOLS`
 in priority order). AWS accepts Capacity Block durations in 1-day increments up
 to 14 days, then 7-day increments up to 182 days, so the long duration default
 of 1512h (63 days = 9 weeks) is a valid block length.
+
+## Regions without a cluster
+
+The poller needs no cluster in a Region: it runs in the global stack and calls
+each Region's EC2 API from there. To keep a history for Regions you have not
+deployed to, for example to compare them before you add one, or for a
+control-plane-only deployment with no `regional` Regions at all, list them in
+`historical.additional_regions` and redeploy the global stack
+(`gco stacks deploy <project>-global -y`):
+
+```json
+"historical": {
+  "enabled": true,
+  "additional_regions": ["eu-west-1", "ap-northeast-1"]
+}
+```
+
+The poller covers the deployed Regions (or `enabled_regions`) first, then each
+additional Region not already listed; `cdk synth` warns about a duplicate and
+refuses a Region of another partition, which the poller could not reach.
+A Region the account has not opted in to is skipped at run time and counted in
+the run's summary. `gco capacity history`, `gco capacity predict --all-regions`
+and the advisor read these Regions like any other.
+
+Each run probes up to 16 Regions at once (`REGION_WORKERS` in `handler.py`),
+each with its own EC2 client, because every Region has its own EC2 API rate
+limits. CPU for request signing and parsing is about half of a Region's two
+minutes at 256 MB, and Lambda scales CPU with memory, so the stack gives the
+function 128 MB per polled Region (256 MB for one or two). A run then takes
+a few minutes even when it polls every Region of the partition, well inside
+its 14-minute timeout.
 
 ## What it records
 
@@ -152,18 +187,17 @@ capacity APIs `DescribeSpotPriceHistory`, `GetSpotPlacementScores`,
 ## Cost model
 
 The poller is intentionally cheap. The dominant inputs are the schedule cadence
-and the number of `watch_instance_types` x `enabled_regions` pairs polled each
-run.
+and the number of `watch_instance_types` x polled Region pairs each run.
 
-Worked example - default cadence (15 min, ~2,920 runs/month), 78 instance types
-x 1 region (the default `regional` deployment) = 78 pairs/run and 227,760
+Worked example - default cadence (15 min, ~2,920 runs/month), 79 instance types
+x 1 region (the default `regional` deployment) = 79 pairs/run and 230,680
 pair snapshots:
 
 | Component | Basis | Est. monthly cost |
 |-----------|-------|-------------------|
 | Lambda compute | ~2,920 runs x ~125 s x 256 MB ~= 91,000 GB-s | $0 within the 400,000 GB-s free tier (~23% of it); ~$1.52 beyond it |
 | Lambda requests | ~2,920 requests | < $0.01 |
-| DynamoDB writes | ~227,760 on-demand writes (<= 1 KB) | ~$0.28 |
+| DynamoDB writes | ~230,680 on-demand writes (<= 1 KB) | ~$0.29 |
 | DynamoDB storage | ~150 MB steady state (90-day TTL) + PITR | < $0.05 |
 | EC2 describe/score APIs | DescribeSpotPriceHistory, GetSpotPlacementScores, etc. | $0 (no per-call charge) |
 | EventBridge schedule | scheduled rule on the default bus | $0 |
@@ -172,9 +206,13 @@ pair snapshots:
 
 **Total: effectively $0/month within free-tier allowances, and well under
 $1/month otherwise.** Cost scales roughly linearly with `watch_instance_types`
-x `enabled_regions` and inversely with `poll_interval_minutes`. Even at 78 types
-x 2 regions = 156 pairs/run, Lambda compute (~182,000 GB-s) stays within the
-free tier and 455,520 DynamoDB writes are about $0.57/month.
+x polled Regions and inversely with `poll_interval_minutes`. Polled Regions run
+in parallel, each on 128 MB of the function's memory (see
+[Regions without a cluster](#regions-without-a-cluster)), so a run stays near
+two minutes and each Region beyond the second adds about 46,000 GB-s of Lambda
+compute a month, plus 230,680 DynamoDB writes (about $0.29). At 79 types x 10
+Regions that is about 456,000 GB-s (about $1/month beyond the free tier) and
+2.3 million writes (about $2.90/month).
 
 Figures use us-east-1 on-demand pricing and are estimates; validate against AWS
 Pricing / [Cost Explorer](https://docs.aws.amazon.com/cost-management/latest/userguide/ce-what-is.html) for your account and regions.

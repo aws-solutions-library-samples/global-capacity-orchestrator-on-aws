@@ -544,7 +544,17 @@ class GCOGlobalStack(Stack):
         retention_days = int(historical["retention_days"])
         poll_interval_minutes = int(historical["poll_interval_minutes"])
         watch_instance_types = list(historical["watch_instance_types"])
-        enabled_regions = list(historical["enabled_regions"]) or self.config.get_regions()
+        # enabled_regions, or every deployed Region when it is empty, then each
+        # additional_regions entry the list does not hold yet, such as a Region
+        # with no cluster.
+        enabled_regions = list(
+            dict.fromkeys(
+                [
+                    *(historical["enabled_regions"] or self.config.get_regions()),
+                    *historical["additional_regions"],
+                ]
+            )
+        )
         # Capacity Block probe durations. ``get_capacity_history_config`` always
         # supplies both keys (defaults merged in), so index directly like the
         # sibling fields above.
@@ -640,7 +650,13 @@ class GCOGlobalStack(Stack):
             handler="handler.lambda_handler",
             code=lambda_source_code("lambda/capacity-poller"),
             timeout=Duration.minutes(14),
-            memory_size=256,
+            # The poller probes its Regions in parallel, and CPU (request
+            # signing and parsing) is about half of each Region's ~2 minutes
+            # at 256 MB, which Lambda gives about 0.15 of a vCPU. Lambda
+            # scales CPU with memory, so 128 MB per Region keeps a run near
+            # two minutes however many Regions it polls; one or two Regions
+            # keep the original 256 MB.
+            memory_size=max(256, 128 * len(enabled_regions)),
             role=poller_role,
             environment={
                 "CAPACITY_HISTORY_TABLE_NAME": self.capacity_history_table.table_name,

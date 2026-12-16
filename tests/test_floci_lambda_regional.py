@@ -2,7 +2,8 @@
 Floci emulator layer: regional data-plane Lambda handlers — `capacity-poller`
 recording only the signal the emulator answers (an empty spot price history,
 `az_count` 0) and nothing for the rejected placement-score and Capacity Block
-probes (plus long-tier omission and config validation); `image-lookup` ECR
+probes (plus long-tier omission, config validation, and three Regions polled
+in parallel into one table); `image-lookup` ECR
 adopt-or-create/retain/destroy (runs fully on the CI emulator; local Finch
 hosts skip with the documented `CreateRepository` gap); `regional-api-proxy`
 registry-driven ALB resolution against a real internal ALB (SSM parameter → DNS
@@ -16,7 +17,8 @@ environment pointing boto3 at the emulator:
 * ``lambda/capacity-poller`` — a full ``lambda_handler`` run against a real
   DynamoDB table. The emulator's EC2 rejects the three capacity probes with
   ``ClientError`` (probed; documented in docs/FLOCI_TESTING.md), which proves
-  the poller reports one error and writes no false zero-capacity snapshot.
+  the poller reports one error and writes no false zero-capacity snapshot,
+  and its parallel workers write every (type, Region) pair exactly once.
 * ``lambda/image-lookup`` — adopt-or-create against real ECR repositories.
   ``CreateRepository`` fails under a finch-hosted emulator (documented
   docker-socket gap) but works on the GitHub runners; the fixture skips
@@ -107,6 +109,25 @@ class TestCapacityPoller:
         assert item["pk"] == "g4dn.xlarge#us-east-1"
         assert item["az_count"] == 0
         assert not {key for key in item if key.startswith(("spot_", "capacity_blocks_", "sps_"))}
+
+    def test_regions_polled_in_parallel_all_land_in_the_one_table(self, history_table, monkeypatch):
+        # Phase 3 gives every Region its own worker, EC2 client and table
+        # resource, and all of them write to the same real table: one snapshot
+        # per (type, Region) pair, none lost or duplicated by the threads.
+        regions = ("us-east-1", "us-west-2", "eu-west-1")
+        types = ("g4dn.xlarge", "g5.xlarge")
+        monkeypatch.setenv("CAPACITY_HISTORY_TABLE_NAME", history_table)
+        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(types))
+        monkeypatch.setenv("ENABLED_REGIONS", ",".join(regions))
+        handler = load_lambda_module("capacity-poller")
+        result = handler.lambda_handler({}, None)
+
+        assert (result["written"], result["errors"]) == (6, 0)
+        assert result["regions_polled"] == list(regions)
+        items = boto3.resource("dynamodb").Table(history_table).scan()["Items"]
+        assert sorted(item["pk"] for item in items) == sorted(
+            f"{itype}#{region}" for itype in types for region in regions
+        )
 
     def test_disabling_the_long_probe_omits_the_long_tier(self, history_table, monkeypatch):
         monkeypatch.setenv("CAPACITY_HISTORY_TABLE_NAME", history_table)

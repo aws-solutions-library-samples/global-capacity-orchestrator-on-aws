@@ -33,7 +33,9 @@ Control flow is phased because the signals have different shapes:
         for at most ``SPS_MAX_ATTEMPTS`` total passes so a persistent refusal
         can never run the function toward its timeout.
     Phase 3 — per-region metrics and write. Spot price, AZ count, and
-        Capacity Block offerings are inherently per-region. Failed probes stay
+        Capacity Block offerings are inherently per-region, so up to
+        ``REGION_WORKERS`` Regions are probed at once, each by its own
+        worker with its own EC2 client and table resource. Failed probes stay
         absent rather than becoming zero; when every signal for a pair fails,
         no history item is written and the summary records an error.
 
@@ -86,6 +88,7 @@ import json
 import logging
 import os
 import statistics
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from itertools import batched
@@ -126,6 +129,14 @@ SPS_REGION_BATCH_SIZE = 10
 # 14-minute function timeout, and a combination still missing afterwards is
 # reported in the return payload rather than chased indefinitely.
 SPS_MAX_ATTEMPTS = 3
+# Regions whose Phase 3 probes run at once. Each Region's EC2 calls draw on
+# that Region's own API rate limits, so the Regions do not slow one another.
+# One Region's watched types take about two minutes, so one Region after
+# another would fit only about six in the 14-minute function timeout. The
+# stack gives the function 128 MB of memory, and so CPU, per Region it
+# polls, so with this bound even every Region of a partition (about 34 in
+# the commercial one) finishes in three rounds.
+REGION_WORKERS = 16
 
 # Fallback capacity->field mapping when SPOT_SCORE_TARGET_CAPACITIES is not
 # set: the pre-pool behavior of a single implicit target capacity of 1,
@@ -534,6 +545,99 @@ def _build_item(
     return item
 
 
+def _poll_region(
+    region: str,
+    ec2: Any,
+    table: Any,
+    *,
+    instance_types: list[str],
+    pools: tuple[tuple[str, tuple[str, ...]], ...],
+    scores: dict[tuple[str, str, int], int],
+    target_capacities: tuple[tuple[int, str], ...],
+    now: datetime,
+    retention_days: int,
+    block_duration_hours: int,
+    long_block_duration_hours: int,
+) -> tuple[int, int]:
+    """Snapshot every watched type in one Region; returns ``(written, errors)``.
+
+    ``ec2`` and ``table`` belong to this Region's worker alone. Each type's
+    probes and write are isolated: a failure is logged and counted, and the
+    next type is still recorded.
+    """
+    written = 0
+    errors = 0
+    # The long probe is enabled when its duration is positive and differs from
+    # the short probe; when equal we reuse the short result to avoid a redundant
+    # API call, and when <= 0 we skip it entirely (long fields stay absent).
+    long_probe_enabled = long_block_duration_hours > 0
+    for instance_type in instance_types:
+        try:
+            pool = _pool_for_instance_type(pools, instance_type)
+            spot_scores: dict[str, int] = {}
+            spot_pool: str | None = None
+            if pool is not None:
+                pool_name, _members = pool
+                spot_pool = pool_name
+                for capacity, field in target_capacities:
+                    value = scores.get((pool_name, region, capacity))
+                    if value is not None:
+                        spot_scores[field] = value
+            spot_price, az_count = _spot_price_summary(ec2, instance_type)
+            blocks_available, blocks_total = _capacity_block_summary(
+                ec2, instance_type, block_duration_hours
+            )
+            long_available: int | None = None
+            long_total: int | None = None
+            if long_probe_enabled:
+                if long_block_duration_hours == block_duration_hours:
+                    long_available, long_total = blocks_available, blocks_total
+                else:
+                    long_available, long_total = _capacity_block_summary(
+                        ec2, instance_type, long_block_duration_hours
+                    )
+            signal_obtained = bool(spot_scores) or any(
+                value is not None
+                for value in (
+                    spot_price,
+                    az_count,
+                    blocks_available,
+                    blocks_total,
+                    long_available,
+                    long_total,
+                )
+            )
+            if not signal_obtained:
+                errors += 1
+                logger.warning(
+                    "all capacity probes failed for %s/%s; skipping history write "
+                    "rather than recording false zero capacity",
+                    instance_type,
+                    region,
+                )
+                continue
+            item = _build_item(
+                instance_type,
+                region,
+                now,
+                retention_days,
+                spot_scores,
+                spot_pool,
+                spot_price,
+                az_count,
+                blocks_available,
+                blocks_total,
+                long_available,
+                long_total,
+            )
+            table.put_item(Item=item)
+            written += 1
+        except Exception as exc:
+            errors += 1
+            logger.exception("failed to record %s/%s: %s", instance_type, region, exc)
+    return written, errors
+
+
 def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     """Snapshot capacity signals for every watched (instance_type, region) pair."""
     table_name = os.environ.get("CAPACITY_HISTORY_TABLE_NAME")
@@ -559,7 +663,6 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     if not configured_regions:
         logger.warning("ENABLED_REGIONS is empty; nothing to poll")
 
-    table = boto3.resource("dynamodb").Table(table_name)
     now = datetime.now(UTC)
     written = 0
     errors = 0
@@ -604,80 +707,42 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         sps_client, relevant_pools, target_capacities, regions
     )
 
-    # The long probe is enabled when its duration is positive and differs from
-    # the short probe; when equal we reuse the short result to avoid a redundant
-    # API call, and when <= 0 we skip it entirely (long fields stay absent).
-    long_probe_enabled = long_block_duration_hours > 0
-
     # Phase 3 — per-region price and Capacity Block metrics, then assemble and
-    # write. This loop is unchanged in shape from the pre-pool poller; only
-    # the score fields now come from the phase-1 pool collection.
-    for region in regions:
-        ec2 = boto3.client("ec2", region_name=region)
-        for instance_type in instance_types:
-            try:
-                pool = _pool_for_instance_type(pools, instance_type)
-                spot_scores: dict[str, int] = {}
-                spot_pool: str | None = None
-                if pool is not None:
-                    pool_name, _members = pool
-                    spot_pool = pool_name
-                    for capacity, field in target_capacities:
-                        value = scores.get((pool_name, region, capacity))
-                        if value is not None:
-                            spot_scores[field] = value
-                spot_price, az_count = _spot_price_summary(ec2, instance_type)
-                blocks_available, blocks_total = _capacity_block_summary(
-                    ec2, instance_type, block_duration_hours
-                )
-                long_available: int | None = None
-                long_total: int | None = None
-                if long_probe_enabled:
-                    if long_block_duration_hours == block_duration_hours:
-                        long_available, long_total = blocks_available, blocks_total
-                    else:
-                        long_available, long_total = _capacity_block_summary(
-                            ec2, instance_type, long_block_duration_hours
-                        )
-                signal_obtained = bool(spot_scores) or any(
-                    value is not None
-                    for value in (
-                        spot_price,
-                        az_count,
-                        blocks_available,
-                        blocks_total,
-                        long_available,
-                        long_total,
-                    )
-                )
-                if not signal_obtained:
-                    errors += 1
-                    logger.warning(
-                        "all capacity probes failed for %s/%s; skipping history write "
-                        "rather than recording false zero capacity",
-                        instance_type,
-                        region,
-                    )
-                    continue
-                item = _build_item(
-                    instance_type,
-                    region,
-                    now,
-                    retention_days,
-                    spot_scores,
-                    spot_pool,
-                    spot_price,
-                    az_count,
-                    blocks_available,
-                    blocks_total,
-                    long_available,
-                    long_total,
-                )
-                table.put_item(Item=item)
-                written += 1
-            except Exception as exc:
-                errors += 1
-                logger.exception("failed to record %s/%s: %s", instance_type, region, exc)
+    # write, up to REGION_WORKERS Regions at once. Every client and table
+    # resource is created here, one of each per Region, before a worker starts:
+    # a boto3 client is thread-safe once created, but creating one from the
+    # shared default session is not, and a resource must not be shared between
+    # threads.
+    region_work = [
+        (
+            region,
+            boto3.client("ec2", region_name=region),
+            boto3.resource("dynamodb").Table(table_name),
+        )
+        for region in regions
+    ]
+    with ThreadPoolExecutor(max_workers=max(1, min(REGION_WORKERS, len(region_work)))) as executor:
+        futures = [
+            executor.submit(
+                _poll_region,
+                region,
+                ec2,
+                table,
+                instance_types=instance_types,
+                pools=pools,
+                scores=scores,
+                target_capacities=target_capacities,
+                now=now,
+                retention_days=retention_days,
+                block_duration_hours=block_duration_hours,
+                long_block_duration_hours=long_block_duration_hours,
+            )
+            for region, ec2, table in region_work
+        ]
+        for future in futures:
+            region_written, region_errors = future.result()
+            written += region_written
+            errors += region_errors
 
     summary: dict[str, Any] = {
         "written": written,
