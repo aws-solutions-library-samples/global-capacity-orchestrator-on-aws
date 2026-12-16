@@ -2590,7 +2590,7 @@ The MCP tool `setup_cluster_access` already ran it, and the live demo's prefligh
 
 ### `gco upgrade` to v9.10.0 or v9.10.1 stops after the teardown
 
-Since the release after v9.10.1.
+Since v9.10.2.
 
 - **What happened.** On a deployment first created before v9.10.0, whose load balancer certificates are still P-256, `gco upgrade` to v9.10.0 or v9.10.1 destroyed the regional stacks and then failed to update `gco-api-gateway`:
   `Backend TLS reconciliation failed in 1 of 1 region(s): <region>: An error occurred (ResourceNotFoundException) when calling the ListTagsForCertificate operation`.
