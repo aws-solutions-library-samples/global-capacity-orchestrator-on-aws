@@ -1324,7 +1324,7 @@ def _dev_outputs() -> dict[tuple[str, ...], str]:
         ("npm", "--version"): "12.2.3",
         ("cdk", "--version"): "2.1149.0 (build abc123)",
         ("aws", "--version"): "aws-cli/2.42.7 Python/3.13.11 Linux/6.11",
-        ("docker", "--version"): "Docker version 29.10.1, build deadbeef",
+        ("docker", "--version"): "Docker version 29.10.2, build deadbeef",
         ("docker", "buildx", "version"): "github.com/docker/buildx v0.39.1 abc123",
         ("uv", "--version"): "uv 0.13.10 (abc123 2026-10-27)",
         ("uvx", "--version"): "uvx 0.13.10 (abc123 2026-10-27)",
@@ -1334,7 +1334,7 @@ def _dev_outputs() -> dict[tuple[str, ...], str]:
             "version",
             "--client=true",
             "--output=json",
-        ): json.dumps({"clientVersion": {"gitVersion": "v1.37.3"}}),
+        ): json.dumps({"clientVersion": {"gitVersion": "v1.37.4"}}),
     }
 
 
@@ -1358,12 +1358,12 @@ def test_dev_verifier_accepts_only_matching_runtime_versions(container_verifier:
         "npm": "12.2.3",
         "CDK": "2.1149.0",
         "AWS CLI": "2.42.7",
-        "Docker CLI": "29.10.1",
+        "Docker CLI": "29.10.2",
         "Buildx": "v0.39.1",
         "uv": "0.13.10",
         "uvx": "0.13.10",
         "Session Manager plugin": "1.2.896.0",
-        "kubectl": "v1.37.3",
+        "kubectl": "v1.37.4",
     }
 
 
@@ -1381,7 +1381,7 @@ def test_dev_verifier_rejects_a_valid_but_wrong_runtime_version(
         )
 
 
-def _helm_runner(*, kubectl_version: str = "v1.37.3"):
+def _helm_runner(*, kubectl_version: str = "v1.37.4"):
     outputs = {
         (
             "docker",
@@ -1421,7 +1421,7 @@ def test_helm_installer_verifier_accepts_matching_runtime_versions(
         runner=_helm_runner(),
     )
 
-    assert actual == {"Helm": "v4.3.2", "kubectl": "v1.37.3"}
+    assert actual == {"Helm": "v4.3.2", "kubectl": "v1.37.4"}
 
 
 def test_helm_installer_verifier_rejects_a_mismatched_runtime_version(

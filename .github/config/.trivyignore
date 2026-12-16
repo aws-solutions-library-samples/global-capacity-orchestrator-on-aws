@@ -30,12 +30,12 @@
 # Security workflow was green on main at eeeab67 (2026-08-18T20:50Z), 27
 # minutes before publication, so this appeared on an unchanged buildx binary.
 #
-# Not clearable by a pin bump, re-checked 2026-12-01: Buildx v0.39.1
+# Not clearable by a pin bump, re-checked 2026-12-16: Buildx v0.39.1
 # (2026-11-19) is the newest Buildx release and the BUILDX_VERSION this
 # repository pins. It still links go-archive v0.2.0: the CI-pinned Trivy
-# v0.76.2 with the CI flags reports this id, and nothing else, on
-# usr/local/lib/docker/cli-plugins/docker-buildx in a local build of the CLI
-# image. Upstream published go-archive v0.3.0 on 2026-07-30 (v0.3.3 by
+# v0.76.2 with the CI flags reports this id on the checksum-verified
+# linux/amd64 binary, beside the five ids of the Go 1.26.12 / 1.27.5 entry
+# at the end of this file. Upstream published go-archive v0.3.0 on 2026-07-30 (v0.3.3 by
 # 2026-08-05), and no Buildx release has adopted it since. The advisory range
 # is `< 0.3.0`, so no Buildx bump so far has cleared or worsened the finding.
 #
@@ -183,119 +183,69 @@ CVE-2026-140250 exp:2027-01-15
 CVE-2026-140251 exp:2027-01-15
 CVE-2026-140252 exp:2027-01-15
 # -----------------------------------------------------------------------------
-# CVE-2026-78669 (GO-2026-6611): an HTTP/2 peer that opens many streams and
-# then sends many small SETTINGS frames carrying SETTINGS_INITIAL_WINDOW_SIZE
-# can drive a client or a server to excessive CPU use. Fixed in Go 1.26.9 and
-# 1.27.2 (net/http) and in golang.org/x/net 0.60.0 (x/net/http2, 2026-10-08).
-# Trivy reports the x/net copy under the gobinary target of kubectl v1.37.3,
-# which links x/net v0.57.0, in Dockerfile.cli and lambda/helm-installer.
-# kubectl v1.37.3 is built with go1.26.11, so the stdlib half is fixed, and
-# the docker-buildx plugin v0.39.1 this entry also used to cover now links
-# x/net v0.62.0.
+# Go's 2026-12-08 security release: five advisories fixed in Go 1.26.12 and
+# 1.27.5, the two marked "x/net" also in golang.org/x/net 0.64.0:
+#   CVE-2026-97044  GO-2026-7051  GHSA-h87h-c7mg-j78c  IDNA conversion of a long, invalid hostname burns CPU (x/net)
+#   CVE-2026-97047  GO-2026-7052  GHSA-2r57-3jv8-m8j5  many trailers from a backend burn CPU in ReverseProxy (x/net)
+#   CVE-2026-97048  GO-2026-7037  GHSA-hg65-mx7r-fc77  unused RFC 2231 parameters in a media type allocate excessively
+#   CVE-2026-97049  GO-2026-7039  GHSA-xrc2-rmr6-rf67  a long Content-Disposition header stays pinned in memory
+#   CVE-2026-97053  GO-2026-7049  GHSA-cqvg-7mcp-4gwj  an https:// proxy connection is pooled under the target host
+# security:trivy:container-scan reports all five on the stdlib, and the two
+# x/net ones on the x/net module, of three release binaries:
+#   kubectl v1.37.4 (go1.26.11, x/net v0.62.0)  Dockerfile.cli, lambda/helm-installer
+#   helm v4.3.2 (go1.27.4, x/net v0.62.0)  lambda/helm-installer
+#   docker-buildx v0.39.1 (go1.27.4, x/net v0.62.0)  Dockerfile.cli
+# The Docker CLI 29.10.2 that Dockerfile.cli pins is built with go1.27.5 and
+# scans clean; 29.10.1 (go1.27.4) carried the five stdlib findings.
 #
-# Not introduced by any change of ours: the Go advisory was published
-# 2026-10-08T22:31Z and reached the Trivy DB hours after its two siblings;
-# PR #451's Security runs scanned the same images clean of it as late as
-# 2026-10-09T14:14Z (b6686e5c) with the kubectl pin of that day.
+# Not introduced by any change of ours: the Go advisories were published
+# 2026-12-08T23:02Z and their GHSA copies 2026-12-11T00:33Z. The Security
+# run on main at 83fd57e4 scanned the CLI and helm-installer images clean of
+# them between 02:01Z and 02:05Z on 2026-12-16, with the helm and Buildx pins
+# above, kubectl v1.37.3 and Docker 29.10.1. The next run, on 82bd8b64 at
+# 14:44Z the same day, reported them, and that commit changes only the TLS
+# certificate manager Lambda, its tests and its docs.
 #
-# Not clearable by a pin bump, re-checked 2026-12-01: Kubernetes v1.37.3 is
-# the newest 1.37 patch and the newest release on any line
-# (dl.k8s.io/release/stable-1.37.txt and stable.txt both answer v1.37.3), and
-# the CI-pinned Trivy v0.76.2 with the CI flags reports x/net v0.57.0 for it
-# in local builds of both images.
+# Not clearable by a pin bump, re-checked 2026-12-16:
+#   - kubectl v1.37.4 (2026-12-09) is the newest Kubernetes release
+#     (dl.k8s.io/release/stable.txt and stable-1.37.txt) and is still built
+#     with go1.26.11. Moving to it from v1.37.3 retired the CVE-2026-78669,
+#     CVE-2026-78661 and CVE-2026-56851 entries this file carried for
+#     kubectl's x/net v0.57.0 and x/text v0.40.0.
+#   - helm v4.3.3 (2026-12-06), the newest Helm 4 release, is built with the
+#     same go1.27.4 and x/net v0.62.0 as the v4.3.2 lambda/helm-installer
+#     pins, so moving to it would change nothing here.
+#   - Buildx v0.39.1 (2026-11-19) is the newest Buildx release.
+# The CI-pinned Trivy v0.76.2 with the CI flags reports these ids, plus
+# CVE-2026-17106 on Buildx, and nothing else on the checksum-verified
+# linux/amd64 binaries of all three; on Docker 29.10.2 it reports nothing.
 #
-# Low runtime risk: the flaw reaches clients only from the HTTP/2 peer itself,
-# which for kubectl is the Kubernetes API server it was pointed at. The worst
-# case is CPU exhaustion of one CLI process, or of one helm-installer
-# invocation, which the Lambda timeout ends. The CLI image is a contributor/CI
-# tool that is never deployed to a cluster.
+# Low runtime risk. Four of the five exhaust CPU or memory, and the worst case
+# is one slow or failed CLI process or helm-installer invocation, which the
+# Lambda timeout ends. CVE-2026-97044 is reachable from any HTTP client: a
+# long, invalid hostname, from the tool's own configuration or from a
+# redirect a server returns, costs CPU before the request fails.
+# CVE-2026-97047, CVE-2026-97048 and CVE-2026-97049 sit in the server side of
+# net/http (trailers, form and multipart parsing) and in
+# httputil.ReverseProxy. helm links no HTTP server, and kubectl serves HTTP
+# only for `kubectl proxy`, which listens on loopback in front of the user's
+# own API server and which no GCO code runs. CVE-2026-97053 needs a client
+# that goes through an https:// proxy and sends a plain-HTTP request to a
+# host before an HTTPS one: the helm-installer Lambda has no proxy, the CLI
+# image configures none, and every API server, chart repository and registry
+# these tools reach is HTTPS. The CLI image, the only one with Buildx, is
+# contributor/CI tooling that is never deployed to a cluster.
 #
-# Clears when kubectl links golang.org/x/net >= 0.60.0: bump KUBECTL_VERSION
-# in Dockerfile.cli plus the kubectl URL and sha256 in
-# lambda/helm-installer/Dockerfile, confirm with `go version -m` on the binary
-# (or `trivy image`), then drop the id.
-# Advisories: https://pkg.go.dev/vuln/GO-2026-6611
-#             https://avd.aquasec.com/nvd/cve-2026-78669
-CVE-2026-78669 exp:2027-01-15
-# -----------------------------------------------------------------------------
-# CVE-2026-78661 (GO-2026-6860, GHSA-75pg-wvh3-34jr): the golang.org/x/net/html
-# *parser* coalesces adjacent text nodes by string concatenation, so an input
-# made of many short text runs separated by ignored end tags ("a</x>") costs
-# O(n^2) allocations and copies. Fixed in golang.org/x/net 0.62.0. The
-# vulnerable symbols are Parse, ParseFragment, ParseWithOptions,
-# ParseFragmentWithOptions and the parser's addText, fosterParent and parse
-# methods. Trivy reports the x/net module under the gobinary target of
-# kubectl v1.37.3 (x/net v0.57.0) in Dockerfile.cli and lambda/helm-installer.
-# The docker-buildx plugin v0.39.1 and helm v4.3.2, which this entry also used
-# to cover, now link x/net v0.62.0, and the CI-pinned Trivy v0.76.2 no longer
-# reports it for either.
-#
-# Not introduced by any change of ours: the Go advisory was published
-# 2026-10-27T21:16Z, and the Security run on main at 74c11784 (completed
-# 2026-11-06T17:28Z) still scanned the dev and helm-installer images clean
-# with the pins of that day. The first run to report it was PR #519's at
-# 2026-11-09T11:18Z, whose diff moves only the ruby/setup-ruby action SHA.
-#
-# Not clearable by a pin bump, re-checked 2026-12-01: v1.37.3 is the newest
-# Kubernetes release (dl.k8s.io/release/stable-1.37.txt and stable.txt), and
-# the CI-pinned Trivy v0.76.2 with the CI flags reports x/net v0.57.0 for it
-# in local builds of both images.
-#
-# Not reachable: the vulnerable parser is not compiled into kubectl. The
-# release binaries are stripped, but Go keeps every linked function's name for
-# stack traces, and those names (checked 2026-11-09 on the checksum-matched
-# v1.37.2 linux-amd64 artifact, which links the same x/net v0.57.0 as v1.37.3)
-# show only the html Tokenizer API (NewTokenizer, Tokenizer.Next, Token, Err,
-# ...) plus EscapeString and unescape, linked through
-# k8s.io/apimachinery/pkg/util/proxy's rewriteHTML, which `kubectl proxy` uses
-# to rewrite URL attributes in HTML the proxied API server returns. No
-# html.Parse* function and no (*parser) method is present. The Tokenizer
-# carries none of the quadratic text coalescing, and the response being
-# tokenized comes from the user's own Kubernetes API. govulncheck cannot
-# confirm this on stripped binaries: it falls back to module-level matching
-# and reports every symbol.
-#
-# Clears when kubectl links golang.org/x/net >= 0.62.0: bump KUBECTL_VERSION
-# in Dockerfile.cli plus the kubectl URL and sha256 in
-# lambda/helm-installer/Dockerfile, confirm with `go version -m` on the binary
-# (or `trivy image`), then drop the id. Expires with the CVE-2026-78669 entry
-# above and the CVE-2026-56851 entry below so the kubectl pins are
-# re-evaluated in one pass.
-# Advisories: https://pkg.go.dev/vuln/GO-2026-6860
-#             https://github.com/advisories/GHSA-75pg-wvh3-34jr
-#             https://avd.aquasec.com/nvd/cve-2026-78661
-CVE-2026-78661 exp:2027-01-15
-# -----------------------------------------------------------------------------
-# CVE-2026-56851 (GO-2026-6629): the Nickname profile in
-# golang.org/x/text/secure/precis can panic with an out-of-bounds slice error
-# when it transforms crafted input into a short destination buffer. Fixed in
-# golang.org/x/text 0.41.0. security:trivy:container-scan reports it for
-# kubectl v1.37.3, which links x/text v0.40.0, in Dockerfile.cli and
-# lambda/helm-installer. No other scanned binary links an affected x/text.
-#
-# Not introduced by any change of ours: the Go advisory was published
-# 2026-10-07T14:09Z, but the Security run on main at 972fa63e (started
-# 2026-10-16T18:34Z) still scanned both images clean. The first run to
-# report it was PR #466's at 2026-10-19T10:17Z, with the same kubectl pin.
-#
-# Not clearable by a pin bump, re-checked 2026-12-01: v1.37.3 is the newest
-# Kubernetes release, and the CI-pinned Trivy v0.76.2 with the CI flags
-# reports x/text v0.40.0 for it in local builds of both images.
-#
-# Not reachable: the vulnerable package is not compiled into kubectl. The
-# release binary is stripped, but Go keeps every linked function's name for
-# stack traces. Those names (checked 2026-11-01 on v1.37.2, which links the
-# same x/text v0.40.0) cover golang.org/x/text's cases, encoding,
-# internal/language, language, runes, secure/bidirule, transform,
-# unicode/bidi and unicode/norm packages, and nothing from
-# golang.org/x/text/secure/precis, whose Profile and Transformer methods the
-# advisory lists as the vulnerable symbols. govulncheck cannot confirm this
-# on a stripped binary: it falls back to module-level matching and reports
-# every symbol. Even where linked, the impact is a panic of one CLI process.
-#
-# Clears when a kubectl release links golang.org/x/text >= 0.41.0 (check with
-# `go version -m`): bump it as the entry above describes, then drop this id.
-# Expires with the entry above so the kubectl pins are re-evaluated in one
-# pass.
-# Advisory: https://pkg.go.dev/vuln/GO-2026-6629
-CVE-2026-56851 exp:2027-01-15
+# Clears per binary when a release is built with Go >= 1.26.12 (or >= 1.27.5)
+# and links golang.org/x/net >= 0.64.0, which `go version -m` shows: bump
+# KUBECTL_VERSION in Dockerfile.cli with the kubectl URL and sha256 in
+# lambda/helm-installer/Dockerfile, the helm URL and sha256 there, or
+# BUILDX_VERSION in Dockerfile.cli (the monthly deps-scan tracks all three).
+# Drop an id once `trivy image` on both images no longer reports it.
+# Advisories: https://pkg.go.dev/vuln/<GO id> and
+#             https://github.com/advisories/<GHSA id> for each id above.
+CVE-2026-97044 exp:2027-01-15
+CVE-2026-97047 exp:2027-01-15
+CVE-2026-97048 exp:2027-01-15
+CVE-2026-97049 exp:2027-01-15
+CVE-2026-97053 exp:2027-01-15
