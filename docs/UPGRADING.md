@@ -2578,7 +2578,7 @@ Groups the stack retains are kept.
 
 ### `scripts/setup-cluster-access.sh` is removed
 
-Since the release after v9.10.0.
+Since v9.10.1.
 
 Run `gco stacks access` instead: `./scripts/setup-cluster-access.sh gco-<region> <region>` becomes `gco stacks access -r <region>`, and `-c <cluster>` names a cluster other than `<project_name>-<region>`.
 The command takes the same steps the script did: it updates the kubeconfig, creates an EKS access entry for the caller, associates `AmazonEKSClusterAdminPolicy` and checks with `kubectl get nodes`.
