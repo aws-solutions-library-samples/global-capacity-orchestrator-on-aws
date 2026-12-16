@@ -86,6 +86,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [The APIs refuse TLS 1.0 and 1.1](#the-apis-refuse-tls-10-and-11)
   - [A stuck stack's log groups are deleted with it](#a-stuck-stacks-log-groups-are-deleted-with-it)
   - [`scripts/setup-cluster-access.sh` is removed](#scriptssetup-cluster-accesssh-is-removed)
+  - [`gco upgrade` to v9.10.0 or v9.10.1 stops after the teardown](#gco-upgrade-to-v9100-or-v9101-stops-after-the-teardown)
   - [`gco stacks synth --no-quiet`](#gco-stacks-synth---no-quiet)
   - [`gco tasks`, `gco mission` and `gco swarm` error lines](#gco-tasks-gco-mission-and-gco-swarm-error-lines)
   - [AWS calls that give up sooner on an unreachable endpoint](#aws-calls-that-give-up-sooner-on-an-unreachable-endpoint)
@@ -2514,6 +2515,8 @@ An in-place redeploy changes running deployments in these ways:
   stacks before it deploys the API Gateway stack, so the certificate manager
   then replaces each Region's leaf with a P-384 one
   ([Key Algorithms](../lambda/tls-certificate-manager/README.md#key-algorithms)).
+  In v9.10.0 and v9.10.1 that replacement fails and stops the upgrade; see
+  [`gco upgrade` to v9.10.0 or v9.10.1 stops after the teardown](#gco-upgrade-to-v9100-or-v9101-stops-after-the-teardown).
 - **GCO's in-cluster clients require TLS 1.3.** The clients built on
   `gco/services/internal_tls.py` (the inference proxy, the manifest processor's
   cost client and the cost monitor's OpenCost client) and the Mooncake PD proxy
@@ -2584,6 +2587,23 @@ Run `gco stacks access` instead: `./scripts/setup-cluster-access.sh gco-<region>
 The command takes the same steps the script did: it updates the kubeconfig, creates an EKS access entry for the caller, associates `AmazonEKSClusterAdminPolicy` and checks with `kubectl get nodes`.
 Unlike the script, it takes the cluster name from the project name (`project_name` in `cdk.json`), builds an assumed role's IAM role ARN in the deployment's partition, and exits non-zero when a step fails.
 The MCP tool `setup_cluster_access` already ran it, and the live demo's preflight now does too.
+
+### `gco upgrade` to v9.10.0 or v9.10.1 stops after the teardown
+
+Since the release after v9.10.1.
+
+- **What happened.** On a deployment first created before v9.10.0, whose load balancer certificates are still P-256, `gco upgrade` to v9.10.0 or v9.10.1 destroyed the regional stacks and then failed to update `gco-api-gateway`:
+  `Backend TLS reconciliation failed in 1 of 1 region(s): <region>: An error occurred (ResourceNotFoundException) when calling the ListTagsForCertificate operation`.
+  The stack rolled back, and the upgrade stopped before it recreated the regional stacks, so the deployment has no clusters until the next successful deploy.
+  A `gco stacks deploy-all` of v9.10.0 or v9.10.1 while the regional stacks are absent fails the same way. An in-place deploy over running regional stacks is unaffected.
+- **Why.** With no listener on the P-256 leaf, the certificate manager deletes it and imports a P-384 one under a new ARN.
+  Before the import it lists the Region's certificates to adopt an orphan, and ACM's listing, which is eventually consistent, still named the certificate it had just deleted.
+  The tag lookup for that certificate failed the reconciliation.
+  The manager now skips a listed certificate that ACM no longer has.
+- **If an upgrade stopped this way,** run `gco upgrade` again once this release is out: the checkout is already on v9.10.0 or v9.10.1, and the upgrade moves it to this release and cycles the stacks.
+  The rollback registered a new leaf, and this release replaces it if it is P-256.
+  A retry on v9.10.0 or v9.10.1 itself (`gco upgrade --skip-checkout`, or `gco stacks deploy-all`) is likely to meet the same failure.
+- **If you have not upgraded yet,** upgrade from v9.9.0 or earlier straight to this release.
 
 ### `gco stacks synth --no-quiet`
 
