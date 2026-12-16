@@ -87,6 +87,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [A stuck stack's log groups are deleted with it](#a-stuck-stacks-log-groups-are-deleted-with-it)
   - [`scripts/setup-cluster-access.sh` is removed](#scriptssetup-cluster-accesssh-is-removed)
   - [`gco upgrade` to v9.10.0 or v9.10.1 stops after the teardown](#gco-upgrade-to-v9100-or-v9101-stops-after-the-teardown)
+  - [A regional API stack's first delete no longer fails](#a-regional-api-stacks-first-delete-no-longer-fails)
   - [`gco stacks synth --no-quiet`](#gco-stacks-synth---no-quiet)
   - [`gco tasks`, `gco mission` and `gco swarm` error lines](#gco-tasks-gco-mission-and-gco-swarm-error-lines)
   - [AWS calls that give up sooner on an unreachable endpoint](#aws-calls-that-give-up-sooner-on-an-unreachable-endpoint)
@@ -2604,6 +2605,18 @@ Since v9.10.2.
   The rollback registered a new leaf, and this release replaces it if it is P-256.
   A retry on v9.10.0 or v9.10.1 itself (`gco upgrade --skip-checkout`, or `gco stacks deploy-all`) is likely to meet the same failure.
 - **If you have not upgraded yet,** upgrade from v9.9.0 or earlier straight to this release.
+
+### A regional API stack's first delete no longer fails
+
+Since the release after v9.10.2.
+
+- **What happened.** From mid-December 2026 the first delete of every `<project>-regional-api-<region>` stack failed.
+  CloudFormation deleted the regional proxy function's 14 Lambda permissions in parallel, and Lambda refused the concurrent changes to the function's resource policy with `ResourceConflictException` ("The function could not be updated due to a concurrent update operation").
+  `gco upgrade` retries a failed delete, so its teardown went on; `gco stacks destroy-all` stopped, and running it again finished the job.
+- **What changed.** In every stack, each function's Lambda permissions now depend on one another in a chain, so CloudFormation creates them, and deletes them, one at a time.
+  Nothing is replaced: on a running deployment, `gco stacks deploy-all` adds only the dependencies.
+- **When it applies.** To stacks deployed with this release.
+  The first `gco upgrade` to it deletes stacks the previous release deployed, so that teardown can still meet the failure and retry, and a `gco stacks destroy-all` of a deployment not yet updated may still need a second run.
 
 ### `gco stacks synth --no-quiet`
 
