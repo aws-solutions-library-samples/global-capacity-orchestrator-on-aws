@@ -173,9 +173,10 @@ def test_workflow_uses_ten_nonempty_shards(workflow: dict[str, Any]) -> None:
     (13 for shard one, which also runs the whole-repository policy checks, on
     2026-10-31). Five brought each slice back to about seven minutes, at the
     cost of one more setup, but by December 2026 the five slices took 6 to
-    11.6 minutes. Ten halves each slice, at the cost of five more setups, and
-    leaves room for the suite to grow. Changing this number is the whole
-    change: ``--of`` and the artifact glob follow the matrix.
+    11.6 minutes. Ten halve the tests in each slice for five more setups; on
+    their first run the jobs took 5.2 to 9.8 minutes, which leaves room for
+    the suite to grow. Changing this number is the whole change: ``--of`` and
+    the artifact glob follow the matrix.
     """
     job = _shard_job(workflow)
     assert job["strategy"]["fail-fast"] is False
