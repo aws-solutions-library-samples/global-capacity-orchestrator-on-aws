@@ -99,6 +99,13 @@ class SpotPlacementConfigLimitError(Exception):
     """
 
 
+# The On-Demand estimate reads this many hours of the capacity history for
+# the launch outcomes the poller records from the account's CloudTrail
+# CreateFleet events, and gives a verdict they decide this confidence.
+LAUNCH_OUTCOME_HOURS = 2
+LAUNCH_OUTCOME_CONFIDENCE = 0.85
+
+
 # Checkout-relative location of the pool catalog module, used when a plain
 # ``import scripts`` fails because the repository root is not on sys.path
 # (the installed ``gco`` console entrypoint). Patchable in tests.
@@ -1172,14 +1179,22 @@ class CapacityChecker:
 
         az_coverage = self.get_az_coverage(instance_type, region)
 
-        availability, confidence, recommendation = self._assess_on_demand_availability(
-            instance_type,
-            instance_info,
-            on_demand_price,
-            spot_placement_scores,
-            spot_prices,
-            az_coverage,
-        )
+        # The account's own recent launches come first; without a verdict
+        # from them, the market signals decide.
+        launch_outcomes = self.get_recent_launch_outcomes(instance_type, region)
+        source = "launch_outcomes"
+        assessment = self._launch_outcome_assessment(instance_type, launch_outcomes)
+        if assessment is None:
+            source = "market_signals"
+            assessment = self._assess_on_demand_availability(
+                instance_type,
+                instance_info,
+                on_demand_price,
+                spot_placement_scores,
+                spot_prices,
+                az_coverage,
+            )
+        availability, confidence, recommendation = assessment
 
         if on_demand_price:
             recommendation += f" Price: ${on_demand_price:.4f}/hr."
@@ -1190,7 +1205,10 @@ class CapacityChecker:
         details: dict[str, Any] = {
             "price_per_hour": on_demand_price,
             "is_gpu": instance_info.is_gpu if instance_info else False,
+            "availability_source": source,
         }
+        if launch_outcomes is not None:
+            details["launch_outcomes"] = {"hours": LAUNCH_OUTCOME_HOURS, **launch_outcomes}
         if spot_placement_scores:
             scores = [s for s in spot_placement_scores.values() if s > 0]
             if scores:
@@ -1207,6 +1225,79 @@ class CapacityChecker:
             recommendation=recommendation,
             details=details,
         )
+
+    def get_recent_launch_outcomes(self, instance_type: str, region: str) -> dict[str, int] | None:
+        """The account's launch outcomes for the type in the Region over ``LAUNCH_OUTCOME_HOURS``.
+
+        The capacity poller records them on its snapshots from CloudTrail
+        (``historical.launch_outcomes``); this sums the window's snapshots
+        that carry them, read with one query through this checker's session
+        (two hours of snapshots are a few kilobytes, one page). ``None`` when
+        none does, or when the history cannot be read (the table is not
+        deployed, access is denied), so the estimate keeps to its market
+        signals.
+        """
+        from boto3.dynamodb.conditions import Key
+
+        from .history import LAUNCH_OUTCOME_FIELDS, history_table_location, make_pk
+
+        cutoff = (datetime.now(UTC) - timedelta(hours=LAUNCH_OUTCOME_HOURS)).isoformat()
+        try:
+            table_name, table_region = history_table_location()
+            with self._client_lock:
+                dynamodb = self._session.resource("dynamodb", region_name=table_region)
+            response = dynamodb.Table(table_name).query(
+                KeyConditionExpression=Key("pk").eq(make_pk(instance_type, region))
+                & Key("sk").gte(cutoff)
+            )
+        except Exception as e:
+            logger.debug(
+                "No launch outcomes for %s in %s: %s", sanitize_log_value(instance_type), region, e
+            )
+            return None
+        items = response.get("Items") if isinstance(response, dict) else None
+        recorded = [
+            item
+            for item in items or []
+            if isinstance(item, dict) and all(field in item for field in LAUNCH_OUTCOME_FIELDS)
+        ]
+        if not recorded:
+            return None
+        return {
+            field: sum(int(item[field]) for item in recorded) for field in LAUNCH_OUTCOME_FIELDS
+        }
+
+    @staticmethod
+    def _launch_outcome_assessment(
+        instance_type: str, launch_outcomes: dict[str, int] | None
+    ) -> tuple[str, float, str] | None:
+        """On-Demand availability from the account's own recent launches, when they decide it.
+
+        On-Demand capacity failures with no On-Demand launch mean low
+        availability, and launches with no failure high. No data, no
+        On-Demand attempt, or both outcomes decide nothing (``None``).
+        """
+        if not launch_outcomes:
+            return None
+        failures = launch_outcomes.get("launch_failures_on_demand", 0)
+        launches = launch_outcomes.get("launches_on_demand", 0)
+        if failures and not launches:
+            return (
+                "low",
+                LAUNCH_OUTCOME_CONFIDENCE,
+                f"On-demand launches of {instance_type} in this account failed in the last "
+                f"{LAUNCH_OUTCOME_HOURS} hours: EC2 refused {failures} instance pool(s) for "
+                "lack of capacity and launched none."
+                " Capacity reservations or Capacity Blocks are strongly recommended.",
+            )
+        if launches and not failures:
+            return (
+                "high",
+                LAUNCH_OUTCOME_CONFIDENCE,
+                f"On-demand {instance_type} launched {launches} instance(s) in this account in "
+                f"the last {LAUNCH_OUTCOME_HOURS} hours with no capacity failure.",
+            )
+        return None
 
     @staticmethod
     def _assess_on_demand_availability(

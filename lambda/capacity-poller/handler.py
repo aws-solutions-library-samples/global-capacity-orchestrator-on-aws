@@ -92,6 +92,13 @@ Environment variables:
     CAPACITY_BLOCK_ALERT_INSTANCE_TYPES
         comma-separated watched types the alerts cover; empty means every
         watched type.
+    CAPACITY_POLL_INTERVAL_MINUTES
+        the schedule's cadence in minutes (default 15), which is the length
+        of the launch-outcome window.
+    LAUNCH_OUTCOMES_ENABLED
+        ``true`` reads each polled Region's CloudTrail CreateFleet events; the
+        stack sets it from ``historical.launch_outcomes``. Unset or anything
+        else skips the read.
 
 Note: queue_depth is intentionally not collected here; it is a cluster-level signal
 that requires EKS access, which this EC2-only poller does not have. The history
@@ -102,6 +109,17 @@ duration (``capacity_blocks_available`` / ``capacity_blocks_total``) and the lon
 duration (``capacity_blocks_long_available`` / ``capacity_blocks_long_total``), so
 history captures whether *extended-term* blocks (e.g. a week-long P5 block) are
 available, not just the soonest 1-day block.
+
+With launch outcomes on, Phase 3 also reads each Region's CloudTrail
+CreateFleet events of the poll interval that ended ``LAUNCH_OUTCOME_LAG`` ago,
+on a worker of its own, and each watched type's snapshot records
+``launch_failures_on_demand`` / ``launch_failures_spot`` (the instance type and
+Availability Zone pools EC2 refused for lack of capacity) and
+``launches_on_demand`` / ``launches_spot`` (the instances it launched). EC2 has
+no On-Demand availability API; these are the account's own launches, by EKS
+Auto Mode, AWS PCS or anything else that calls CreateFleet. The fields are
+absent when the Region's read failed or was cut short, and zero when it found
+nothing.
 """
 
 from __future__ import annotations
@@ -198,6 +216,49 @@ CAPACITY_BLOCK_ALERT_COUNTERS = (
     "pairs_newly_offered",
     "regions_baselined",
     "failures",
+)
+
+# Launch outcomes. EC2 publishes no On-Demand availability, but the account's
+# own launches show it: EKS Auto Mode and AWS PCS launch through CreateFleet,
+# and CloudTrail records each call with its response. CloudTrail makes an
+# event available within minutes, so a run reads the poll interval that ended
+# this long before it.
+LAUNCH_OUTCOME_LAG = timedelta(minutes=10)
+# The schedule's cadence when CAPACITY_POLL_INTERVAL_MINUTES is not set.
+DEFAULT_POLL_INTERVAL_MINUTES = 15
+# LookupEvents returns at most 50 events a page and takes two calls a second
+# per account and Region. A Region's read stops after 20 pages (1,000 events,
+# about ten seconds of calls) and then records nothing, since the pages left
+# could change every count.
+LOOKUP_EVENTS_PAGE_SIZE = 50
+LOOKUP_EVENTS_MAX_PAGES = 20
+LOOKUP_EVENTS_PER_SECOND = 2.0
+# The EC2 Fleet error codes of a pool EC2 had no capacity for. Quota and
+# configuration refusals, such as MaxSpotInstanceCountExceeded and
+# VcpuLimitExceeded, are counted apart and are not capacity failures.
+CAPACITY_ERROR_CODES = frozenset({"InsufficientInstanceCapacity", "UnfulfillableCapacity"})
+# The snapshot attribute of each (outcome, purchase option) count. The names
+# are LAUNCH_OUTCOME_FIELDS of cli/capacity/history.py, which reads them back.
+LAUNCH_OUTCOME_FIELD_OF = {
+    ("failure", "on-demand"): "launch_failures_on_demand",
+    ("failure", "spot"): "launch_failures_spot",
+    ("launch", "on-demand"): "launches_on_demand",
+    ("launch", "spot"): "launches_spot",
+}
+LAUNCH_OUTCOME_FIELDS = tuple(LAUNCH_OUTCOME_FIELD_OF.values())
+# The purchase options CloudTrail names in an entry's ``lifecycle``.
+LIFECYCLES = ("on-demand", "spot")
+# The launch-outcome counters, reported in the summary.
+LAUNCH_OUTCOME_COUNTERS = (
+    "regions_read",
+    "regions_cut_short",
+    "regions_failed",
+    "pages",
+    "events",
+    "skipped_events",
+    "capacity_failures",
+    "non_capacity_errors",
+    "launches",
 )
 
 # The Capacity Block passes stop asking this long before the function's
@@ -558,7 +619,9 @@ def _capacity_block_offerings(ec2: Any, instance_type: str, duration_hours: int)
 
 
 class _Pacer:
-    """A client-side copy of one Region's DescribeCapacityBlockOfferings bucket.
+    """A client-side copy of one Region's request bucket for an API.
+
+    One paces DescribeCapacityBlockOfferings, another CloudTrail LookupEvents.
 
     The bucket starts full. ``acquire`` takes a token, sleeping first until one
     has refilled when the bucket is empty, and returns ``False`` without
@@ -925,8 +988,162 @@ def _alert_new_offers(
     return counters
 
 
+def _launch_window(now: datetime, interval_minutes: int) -> tuple[datetime, datetime]:
+    """The launch-outcome window of a run: the poll interval that ended ``LAUNCH_OUTCOME_LAG`` ago.
+
+    A run at ``now`` reads ``[now - lag - interval, now - lag)``, so
+    consecutive runs read consecutive windows.
+    """
+    end = now - LAUNCH_OUTCOME_LAG
+    return end - timedelta(minutes=interval_minutes), end
+
+
+def _as_dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _set_items(value: Any) -> list[Any]:
+    """The entries of a set in an EC2 response, as CloudTrail records the response.
+
+    An empty set is ``""``, one entry is ``{"item": {...}}`` and several are
+    ``{"item": [...]}``; ``instanceIds`` holds its strings the same way.
+    """
+    item = _as_dict(value).get("item")
+    if item is None:
+        return []
+    return item if isinstance(item, list) else [item]
+
+
+def _launch_outcomes(
+    events: list[dict[str, Any]], end: datetime
+) -> tuple[dict[str, dict[str, int]], dict[str, int]]:
+    """Each instance type's ``LAUNCH_OUTCOME_FIELDS`` counts in a Region's CreateFleet events.
+
+    A capacity failure is not the call's ``errorCode``: an instant fleet's call
+    succeeds and lists what EC2 could not launch in its ``errorSet``. An entry
+    with a ``CAPACITY_ERROR_CODES`` code refuses one instance type and
+    Availability Zone pool, counted once for its purchase option however often
+    it was asked; any other code, a quota or configuration refusal, counts in
+    ``non_capacity_errors`` only. Each instance in ``fleetInstanceSet`` is a
+    launch. An event with a top-level ``errorCode`` (a dry run, a refused call)
+    or no readable record is skipped, and one at or after ``end`` is left to
+    the next run. Returns the counts by instance type and the event counters.
+    """
+    refused: dict[tuple[str, str], set[str]] = {}
+    launched: dict[tuple[str, str], set[str]] = {}
+    counters = {"events": 0, "skipped_events": 0, "non_capacity_errors": 0}
+    for event in events:
+        event_time = event.get("EventTime")
+        if isinstance(event_time, datetime) and event_time >= end:
+            continue
+        try:
+            record = json.loads(event.get("CloudTrailEvent") or "")
+        except TypeError, ValueError:
+            record = None
+        if not isinstance(record, dict) or record.get("errorCode"):
+            counters["skipped_events"] += 1
+            continue
+        counters["events"] += 1
+        fleet = _as_dict(_as_dict(record.get("responseElements")).get("CreateFleetResponse"))
+        for entry in map(_as_dict, _set_items(fleet.get("errorSet"))):
+            overrides = _as_dict(_as_dict(entry.get("launchTemplateAndOverrides")).get("overrides"))
+            instance_type, lifecycle = overrides.get("instanceType"), entry.get("lifecycle")
+            if entry.get("errorCode") not in CAPACITY_ERROR_CODES:
+                counters["non_capacity_errors"] += 1
+            elif isinstance(instance_type, str) and lifecycle in LIFECYCLES:
+                zone = overrides.get("availabilityZone") or overrides.get("availabilityZoneId")
+                refused.setdefault((instance_type, lifecycle), set()).add(str(zone))
+        for entry in map(_as_dict, _set_items(fleet.get("fleetInstanceSet"))):
+            instance_type, lifecycle = entry.get("instanceType"), entry.get("lifecycle")
+            if isinstance(instance_type, str) and lifecycle in LIFECYCLES:
+                instances = launched.setdefault((instance_type, lifecycle), set())
+                instances.update(map(str, _set_items(entry.get("instanceIds"))))
+    outcomes: dict[str, dict[str, int]] = {}
+    for kind, pools in (("failure", refused), ("launch", launched)):
+        for (instance_type, lifecycle), members in pools.items():
+            fields = outcomes.setdefault(instance_type, dict.fromkeys(LAUNCH_OUTCOME_FIELDS, 0))
+            fields[LAUNCH_OUTCOME_FIELD_OF[(kind, lifecycle)]] = len(members)
+    counters["capacity_failures"] = sum(map(len, refused.values()))
+    counters["launches"] = sum(map(len, launched.values()))
+    return outcomes, counters
+
+
+#: One Region's launch-outcome read: each instance type's
+#: ``LAUNCH_OUTCOME_FIELDS`` counts, or ``None`` when the read failed or was
+#: cut short, and the read's counters (``LAUNCH_OUTCOME_COUNTERS``).
+_LaunchRead = tuple[dict[str, dict[str, int]] | None, dict[str, int]]
+
+
+def _read_launch_outcomes(
+    cloudtrail: Any, region: str, start: datetime, end: datetime, pacer: _Pacer
+) -> _LaunchRead:
+    """Read ``region``'s CreateFleet events of ``[start, end)`` from CloudTrail and count them.
+
+    Pages are read one call per pacer token, at most
+    ``LOOKUP_EVENTS_MAX_PAGES`` of them. The first failure, a throttle
+    included, ends the read, which is never retried; so do the page cap and a
+    page the pacer has no time for. A read that does not reach its last page
+    returns no counts, since an unread page could change any of them: it is
+    logged, and the run goes on.
+    """
+    counters = dict.fromkeys(LAUNCH_OUTCOME_COUNTERS, 0)
+    kwargs: dict[str, Any] = {
+        "LookupAttributes": [{"AttributeKey": "EventName", "AttributeValue": "CreateFleet"}],
+        "StartTime": start,
+        "EndTime": end,
+        "MaxResults": LOOKUP_EVENTS_PAGE_SIZE,
+    }
+    events: list[dict[str, Any]] = []
+    while True:
+        capped = counters["pages"] >= LOOKUP_EVENTS_MAX_PAGES
+        if capped or not pacer.acquire():
+            counters["regions_cut_short"] = 1
+            logger.warning(
+                "CloudTrail CreateFleet events for %s: stopped at %s after %d page(s) with "
+                "events left, so its snapshots record no launch outcomes this run",
+                region,
+                "the page cap" if capped else "the run's deadline",
+                counters["pages"],
+            )
+            return None, counters
+        try:
+            response = cloudtrail.lookup_events(**kwargs)
+        except Exception as exc:
+            counters["regions_failed"] = 1
+            logger.warning(
+                "CloudTrail CreateFleet events for %s could not be read (%s), so its "
+                "snapshots record no launch outcomes this run",
+                region,
+                _error_code(exc) or exc,
+            )
+            return None, counters
+        counters["pages"] += 1
+        events.extend(response.get("Events", []))
+        next_token = response.get("NextToken")
+        if not next_token:
+            break
+        kwargs["NextToken"] = next_token
+    outcomes, event_counters = _launch_outcomes(events, end)
+    counters.update(event_counters)
+    counters["regions_read"] = 1
+    return outcomes, counters
+
+
+def _launch_read_result(future: Future[_LaunchRead] | None, region: str) -> _LaunchRead:
+    """``region``'s launch-outcome read; no counts when it was not asked for or crashed."""
+    if future is None:
+        return None, {}
+    try:
+        return future.result()
+    except Exception as exc:
+        logger.exception("the launch-outcome read for %s failed: %s", region, exc)
+        return None, {"regions_failed": 1}
+
+
 def _capacity_block_deadline(context: Any) -> float:
     """The ``time.monotonic()`` reading at which the Capacity Block passes stop asking.
+
+    The CloudTrail reads of launch outcomes stop then too.
 
     The remaining time comes from the Lambda context; a local run without one
     assumes ``DEFAULT_RUN_SECONDS``.
@@ -938,6 +1155,40 @@ def _capacity_block_deadline(context: Any) -> float:
         else DEFAULT_RUN_SECONDS
     )
     return time.monotonic() + max(0.0, remaining - CAPACITY_BLOCK_DEADLINE_MARGIN_SECONDS)
+
+
+def _accumulate(totals: dict[str, int], counts: dict[str, int]) -> None:
+    """Add one Region's ``counts`` to the run's ``totals``."""
+    for name, count in counts.items():
+        totals[name] += count
+
+
+def _alert_pairs(
+    instance_types: list[str], alert_types: set[str], durations: tuple[int, ...]
+) -> list[tuple[str, int]]:
+    """The (type, duration) pairs the Capacity Block alerts cover, in watch order.
+
+    Those of the alert list's types, or of every watched type when it is empty.
+    """
+    return [
+        (instance_type, hours)
+        for instance_type in instance_types
+        if not alert_types or instance_type in alert_types
+        for hours in durations
+    ]
+
+
+def _launch_outcome_summary(
+    window: tuple[datetime, datetime] | None, counters: dict[str, int]
+) -> dict[str, Any]:
+    """The summary's ``launch_outcomes`` section: the window read, if any, and the counters."""
+    start, end = window if window is not None else (None, None)
+    return {
+        "enabled": window is not None,
+        "window_start": start.isoformat() if start else None,
+        "window_end": end.isoformat() if end else None,
+        **counters,
+    }
 
 
 def _build_item(
@@ -953,6 +1204,7 @@ def _build_item(
     blocks_total: int | None,
     long_blocks_available: int | None = None,
     long_blocks_total: int | None = None,
+    region_launch_outcomes: dict[str, dict[str, int]] | None = None,
 ) -> dict[str, Any]:
     """Assemble a DynamoDB item matching the CapacityHistoryStore schema.
 
@@ -963,6 +1215,9 @@ def _build_item(
     attribution. Per-Region probe values remain optional: ``None`` means the
     API call failed and the field is omitted, while a successful empty
     Capacity Block response is recorded as a real zero.
+    ``region_launch_outcomes`` is the Region's launch-outcome read: ``None``
+    when there was none, which leaves the launch fields out (unknown);
+    otherwise a type it does not name launched and failed nothing (zeros).
     """
     ts = now.isoformat()
     item: dict[str, Any] = {
@@ -992,6 +1247,10 @@ def _build_item(
         item["capacity_blocks_long_available"] = long_blocks_available
     if long_blocks_total is not None:
         item["capacity_blocks_long_total"] = long_blocks_total
+    if region_launch_outcomes is not None:
+        item.update(
+            region_launch_outcomes.get(instance_type, dict.fromkeys(LAUNCH_OUTCOME_FIELDS, 0))
+        )
     return item
 
 
@@ -1015,6 +1274,10 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     target_capacities = _parse_target_capacities(os.environ.get("SPOT_SCORE_TARGET_CAPACITIES"))
     pools = _parse_instance_pools(os.environ.get("INSTANCE_POOLS"))
     alert_topic_arn = os.environ.get("CAPACITY_BLOCK_ALERT_TOPIC_ARN", "").strip()
+    poll_interval_minutes = int(
+        os.environ.get("CAPACITY_POLL_INTERVAL_MINUTES", str(DEFAULT_POLL_INTERVAL_MINUTES))
+    )
+    read_launch_outcomes = os.environ.get("LAUNCH_OUTCOMES_ENABLED", "").strip().lower() == "true"
     alert_types = set(_split_csv(os.environ.get("CAPACITY_BLOCK_ALERT_INSTANCE_TYPES")))
 
     if not instance_types:
@@ -1085,21 +1348,23 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     deadline = _capacity_block_deadline(context)
     block_counters = dict.fromkeys(CAPACITY_BLOCK_COUNTERS, 0)
     regions_not_offered: list[str] = []
-    # Capacity Block alerts, when a topic is configured, cover the pairs of
-    # the alert list's types, or of every watched type when the list is
-    # empty. This thread publishes them after each Region's pass.
+    # Capacity Block alerts, when a topic is configured; this thread
+    # publishes them after each Region's pass.
     sns = boto3.client("sns") if alert_topic_arn else None
-    alert_pairs = [
-        (instance_type, hours)
-        for instance_type in instance_types
-        if not alert_types or instance_type in alert_types
-        for hours in durations
-    ]
+    alert_pairs = _alert_pairs(instance_types, alert_types, durations)
     alert_counters = dict.fromkeys(CAPACITY_BLOCK_ALERT_COUNTERS, 0)
+    # Launch outcomes, when on, are read from each Region's CloudTrail on a
+    # worker of their own, paced at the API's rate and within the deadline.
+    launch_window = _launch_window(now, poll_interval_minutes) if read_launch_outcomes else None
+    launch_counters = dict.fromkeys(LAUNCH_OUTCOME_COUNTERS, 0)
     with contextlib.ExitStack() as running:
         block_pool = running.enter_context(
             ThreadPoolExecutor(max_workers=max(1, len(regions)), thread_name_prefix="blocks")
         )
+        launch_pool = running.enter_context(
+            ThreadPoolExecutor(max_workers=max(1, len(regions)), thread_name_prefix="launches")
+        )
+        launch_reads: dict[str, Future[_LaunchRead]] = {}
         recorded: dict[str, dict[str, str]] = {}
         block_passes: dict[str, Future[_CapacityBlockPass]] = {}
         prices: dict[tuple[str, str], Future[tuple[float | None, int | None]]] = {}
@@ -1128,6 +1393,16 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 prices[(region, instance_type)] = price_pool.submit(
                     _spot_price_summary, ec2, instance_type
                 )
+            if launch_window is not None:
+                start, end = launch_window
+                launch_reads[region] = launch_pool.submit(
+                    _read_launch_outcomes,
+                    boto3.client("cloudtrail", region_name=region),
+                    region,
+                    start,
+                    end,
+                    _Pacer(deadline, burst=1, refill_per_second=LOOKUP_EVENTS_PER_SECOND),
+                )
         for region in regions:
             block_results: dict[tuple[str, int], tuple[int, int]] = {}
             refused = recorded[region]
@@ -1136,8 +1411,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 block_results, refused, region_counters = block_passes[region].result()
             except Exception as exc:
                 logger.exception("the Capacity Block pass for %s failed: %s", region, exc)
-            for name, count in region_counters.items():
-                block_counters[name] += count
+            _accumulate(block_counters, region_counters)
             if _recently_refused(refused, REGION_REFUSAL_KEY, now):
                 regions_not_offered.append(region)
             if refused != recorded[region]:
@@ -1152,18 +1426,22 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 region,
                 " ".join(f"{name}={count}" for name, count in region_counters.items()),
             )
+            outcomes, read_counters = _launch_read_result(launch_reads.get(region), region)
+            _accumulate(launch_counters, read_counters)
             if sns is not None:
-                for name, count in _alert_new_offers(
-                    table,
-                    sns,
-                    alert_topic_arn,
-                    region,
-                    alert_pairs,
-                    block_results,
-                    now,
-                    retention_days,
-                ).items():
-                    alert_counters[name] += count
+                _accumulate(
+                    alert_counters,
+                    _alert_new_offers(
+                        table,
+                        sns,
+                        alert_topic_arn,
+                        region,
+                        alert_pairs,
+                        block_results,
+                        now,
+                        retention_days,
+                    ),
+                )
             for instance_type in instance_types:
                 try:
                     spot_price, az_count = prices[(region, instance_type)].result()
@@ -1218,6 +1496,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                         blocks_total,
                         long_available,
                         long_total,
+                        outcomes,
                     )
                     table.put_item(Item=item)
                     written += 1
@@ -1244,12 +1523,13 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             "regions_not_offered": regions_not_offered,
         },
         "capacity_block_alerts": {"enabled": sns is not None, **alert_counters},
+        "launch_outcomes": _launch_outcome_summary(launch_window, launch_counters),
     }
     logger.info(
         "capacity poll complete: written=%d errors=%d sps_requests=%d sps_received=%d/%d "
         "sps_missing=%d config_limit_refusals=%d regions_skipped=%d "
         "regions_enablement_unknown=%d %s cb_regions_not_offered=%d "
-        "cb_alerts_published=%d cb_pairs_newly_offered=%d",
+        "cb_alerts_published=%d cb_pairs_newly_offered=%d %s",
         written,
         errors,
         summary["sps"]["requests_issued"],
@@ -1263,5 +1543,6 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         len(regions_not_offered),
         alert_counters["alerts_published"],
         alert_counters["pairs_newly_offered"],
+        " ".join(f"lo_{name}={launch_counters[name]}" for name in LAUNCH_OUTCOME_COUNTERS),
     )
     return summary

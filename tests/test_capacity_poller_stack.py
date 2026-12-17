@@ -39,6 +39,7 @@ class _EnabledConfig(MockConfigLoader):
             "enabled_regions": [],
             "additional_regions": [],
             "capacity_block_alerts": {"enabled": False, "instance_types": []},
+            "launch_outcomes": True,
         }
 
 
@@ -284,6 +285,8 @@ POLLER_ACTIONS = {
     "ec2:DescribeCapacityReservations",
     "ec2:DescribeAvailabilityZones",
     "ec2:DescribeRegions",
+    # The launch outcomes (historical.launch_outcomes, on by default).
+    "cloudtrail:LookupEvents",
     # Lambda.Tracing.ACTIVE.
     "xray:PutTraceSegments",
     "xray:PutTelemetryRecords",
@@ -364,6 +367,30 @@ class TestCapacityBlockAlerts:
         template = _synth(_alerts(instance_types=["p5.48xlarge", "g5.xlarge", "p5.48xlarge"]))
         env = next(iter(_capacity_lambdas(template).values()))["Properties"]["Environment"]
         assert env["Variables"]["CAPACITY_BLOCK_ALERT_INSTANCE_TYPES"] == "p5.48xlarge,g5.xlarge"
+
+
+class TestLaunchOutcomes:
+    """``historical.launch_outcomes``: the CloudTrail read and the window it needs."""
+
+    @staticmethod
+    def _env(config):
+        function = next(iter(_capacity_lambdas(_synth(config)).values()))
+        return function["Properties"]["Environment"]["Variables"]
+
+    def test_on_by_default_with_the_poll_interval(self):
+        env = self._env(_EnabledConfig())
+        assert env["LAUNCH_OUTCOMES_ENABLED"] == "true"
+        # The window each run reads is one poll interval long.
+        assert env["CAPACITY_POLL_INTERVAL_MINUTES"] == "15"
+        assert (
+            self._env(_Overridden(poll_interval_minutes=60))["CAPACITY_POLL_INTERVAL_MINUTES"]
+            == "60"
+        )
+
+    def test_off_drops_the_cloudtrail_grant(self):
+        config = _Overridden(launch_outcomes=False)
+        assert self._env(config)["LAUNCH_OUTCOMES_ENABLED"] == "false"
+        assert _poller_role_actions(_synth(config)) == POLLER_ACTIONS - {"cloudtrail:LookupEvents"}
 
 
 class TestCapacityPollerAddOnDisabled:

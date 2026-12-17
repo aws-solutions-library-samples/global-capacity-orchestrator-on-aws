@@ -60,6 +60,11 @@ When you run `gco capacity recommend-region -i g5.xlarge`:
 `gco jobs submit-sqs --auto-region` reads the manifest first (`placement.py`) and uses the HyperPod ranking for a manifest routed to HyperPod; `gco slurm submit --auto-region` uses the PCS ranking.
 Both fail when no Region runs the backend rather than queueing work where it could never start.
 
+The On-Demand estimate of `gco capacity check` and `gco capacity recommend` (`CapacityChecker._estimate_on_demand_capacity`) has no On-Demand availability API to ask.
+It looks first at the account's own launches: the [launch outcomes](../../lambda/capacity-poller/README.md#launch-outcomes) the capacity poller records from CloudTrail `CreateFleet` events.
+When the last two hours of the type's history in the Region hold On-Demand capacity failures and no On-Demand launch, the estimate is `low`; launches and no failure make it `high`.
+Anything else, including no history, leaves the market signals to decide (`_assess_on_demand_availability`: Spot placement score, Spot-to-On-Demand price ratio, price stability, Availability Zone coverage), and `details.availability_source` names which one did.
+
 ## Adding a New Signal
 
 1. Add the data collection to `checker.py` (e.g. a new AWS API call)

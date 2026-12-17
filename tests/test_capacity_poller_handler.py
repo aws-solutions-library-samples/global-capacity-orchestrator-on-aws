@@ -2033,3 +2033,525 @@ class TestAlertsInTheHandler:
             "_capacity-block-offers#us-west-2",
         ]
         assert result["capacity_block_alerts"]["alerts_published"] == 2
+
+
+# ---------------------------------------------------------------------------
+# Launch outcomes from CloudTrail
+# ---------------------------------------------------------------------------
+
+WINDOW_END = NOW - timedelta(minutes=10)
+WINDOW_START = WINDOW_END - timedelta(minutes=15)
+
+
+def _recorded_set(entries):
+    """An EC2 response set as CloudTrail records it: "", one item, or a list of items."""
+    if not entries:
+        return ""
+    return {"item": entries[0] if len(entries) == 1 else entries}
+
+
+def _fleet_event(*, errors=(), launches=(), error_code=None, event_time=None, record=None):
+    """A LookupEvents event for one CreateFleet call, shaped like CloudTrail's.
+
+    ``errors`` are (lifecycle, error code, instance type, zone) and
+    ``launches`` (lifecycle, instance type, instance ids).
+    """
+    error_items = [
+        {
+            "lifecycle": lifecycle,
+            "launchTemplateAndOverrides": {
+                "overrides": {
+                    "subnetId": "subnet-0example",
+                    "imageId": "ami-0example",
+                    "availabilityZoneId": "use1-az1",
+                    "instanceType": instance_type,
+                    "priority": 0.5,
+                    "availabilityZone": zone,
+                },
+                "launchTemplateSpecification": {"launchTemplateId": "lt-0example", "version": 1},
+            },
+            "errorMessage": "Insufficient capacity.",
+            "errorCode": code,
+        }
+        for lifecycle, code, instance_type, zone in errors
+    ]
+    launch_items = [
+        {
+            "lifecycle": lifecycle,
+            "subnetId": "subnet-0example",
+            "instanceIds": {"item": ids[0] if len(ids) == 1 else list(ids)},
+            "instanceType": instance_type,
+            "availabilityZone": "us-east-1d",
+        }
+        for lifecycle, instance_type, ids in launches
+    ]
+    if record is None:
+        record = {
+            "eventTime": "2026-12-16T11:40:00Z",
+            "eventName": "CreateFleet",
+            "awsRegion": "us-east-1",
+            "errorCode": error_code,
+            "readOnly": False,
+            "userIdentity": {"type": "AssumedRole", "invokedBy": "eks.amazonaws.com"},
+            "responseElements": None
+            if error_code
+            else {
+                "CreateFleetResponse": {
+                    "fleetInstanceSet": _recorded_set(launch_items),
+                    "xmlns": "http://ec2.amazonaws.com/doc/2016-11-15/",
+                    "requestId": "00000000-0000-0000-0000-000000000000",
+                    "fleetId": "fleet-example",
+                    "errorSet": _recorded_set(error_items),
+                }
+            },
+        }
+    return {
+        "EventId": "00000000-0000-0000-0000-000000000001",
+        "EventName": "CreateFleet",
+        "EventTime": event_time or WINDOW_END - timedelta(minutes=5),
+        "CloudTrailEvent": record if isinstance(record, str) else json.dumps(record),
+    }
+
+
+ICE = "InsufficientInstanceCapacity"
+UNFULFILLABLE = "UnfulfillableCapacity"
+ZEROS = {
+    "launch_failures_on_demand": 0,
+    "launch_failures_spot": 0,
+    "launches_on_demand": 0,
+    "launches_spot": 0,
+}
+
+
+class TestLaunchWindow:
+    def test_a_run_reads_the_interval_that_ended_ten_minutes_ago(self, handler):
+        assert handler._launch_window(NOW, 15) == (WINDOW_START, WINDOW_END)
+        # Consecutive runs read consecutive windows.
+        assert handler._launch_window(NOW + timedelta(minutes=15), 15)[0] == WINDOW_END
+
+    def test_the_poller_writes_the_fields_the_history_store_reads(self, handler):
+        from cli.capacity.history import LAUNCH_OUTCOME_FIELDS, METRIC_FIELDS
+
+        assert handler.LAUNCH_OUTCOME_FIELDS == LAUNCH_OUTCOME_FIELDS
+        assert set(LAUNCH_OUTCOME_FIELDS) <= set(METRIC_FIELDS)
+
+
+class TestRecordedSets:
+    @pytest.mark.parametrize(
+        ("value", "items"),
+        [
+            ("", []),
+            (None, []),
+            ({}, []),
+            ({"item": {"a": 1}}, [{"a": 1}]),
+            ({"item": [{"a": 1}, {"b": 2}]}, [{"a": 1}, {"b": 2}]),
+            ({"item": "i-0example"}, ["i-0example"]),
+            ({"item": ["i-1", "i-2"]}, ["i-1", "i-2"]),
+        ],
+    )
+    def test_one_entry_several_or_none(self, handler, value, items):
+        assert handler._set_items(value) == items
+
+
+class TestLaunchOutcomeCounts:
+    """``_launch_outcomes``: refused pools and launched instances per type and purchase option."""
+
+    def test_refused_pools_count_once_per_type_zone_and_purchase_option(self, handler):
+        events = [
+            _fleet_event(
+                errors=[
+                    ("spot", UNFULFILLABLE, "g4dn.xlarge", "us-east-1a"),
+                    ("spot", UNFULFILLABLE, "g4dn.xlarge", "us-east-1b"),
+                    ("on-demand", ICE, "p5.48xlarge", "us-east-1a"),
+                ]
+            ),
+            # Asked again a few minutes later: the same pools, not new ones.
+            _fleet_event(
+                errors=[
+                    ("spot", UNFULFILLABLE, "g4dn.xlarge", "us-east-1a"),
+                    ("on-demand", ICE, "p5.48xlarge", "us-east-1a"),
+                    ("on-demand", ICE, "p5.48xlarge", "us-east-1c"),
+                ]
+            ),
+        ]
+        outcomes, counters = handler._launch_outcomes(events, WINDOW_END)
+
+        assert outcomes == {
+            "g4dn.xlarge": {**ZEROS, "launch_failures_spot": 2},
+            "p5.48xlarge": {**ZEROS, "launch_failures_on_demand": 2},
+        }
+        assert counters == {
+            "events": 2,
+            "skipped_events": 0,
+            "non_capacity_errors": 0,
+            "capacity_failures": 4,
+            "launches": 0,
+        }
+
+    def test_each_launched_instance_counts(self, handler):
+        events = [
+            # One entry with one instance: CloudTrail records both as single items.
+            _fleet_event(launches=[("on-demand", "g4dn.xlarge", ["i-0example1"])]),
+            _fleet_event(
+                launches=[
+                    ("spot", "g4dn.xlarge", ["i-0example2", "i-0example3"]),
+                    ("on-demand", "p5.48xlarge", ["i-0example4"]),
+                ]
+            ),
+        ]
+        outcomes, counters = handler._launch_outcomes(events, WINDOW_END)
+
+        assert outcomes == {
+            "g4dn.xlarge": {**ZEROS, "launches_on_demand": 1, "launches_spot": 2},
+            "p5.48xlarge": {**ZEROS, "launches_on_demand": 1},
+        }
+        assert counters["launches"] == 4
+
+    def test_a_call_that_launched_some_pools_and_was_refused_others(self, handler):
+        event = _fleet_event(
+            errors=[("on-demand", ICE, "p5.48xlarge", "us-east-1a")],
+            launches=[("on-demand", "p5.48xlarge", ["i-0example1"])],
+        )
+        outcomes, _counters = handler._launch_outcomes([event], WINDOW_END)
+        assert outcomes["p5.48xlarge"] == {
+            **ZEROS,
+            "launch_failures_on_demand": 1,
+            "launches_on_demand": 1,
+        }
+
+    def test_quota_and_configuration_refusals_are_not_capacity_failures(self, handler):
+        event = _fleet_event(
+            errors=[
+                ("spot", "MaxSpotInstanceCountExceeded", "g4dn.xlarge", "us-east-1a"),
+                ("on-demand", "VcpuLimitExceeded", "p5.48xlarge", "us-east-1a"),
+                ("on-demand", "InvalidFleetConfiguration", "p5.48xlarge", "us-east-1b"),
+            ]
+        )
+        outcomes, counters = handler._launch_outcomes([event], WINDOW_END)
+        assert outcomes == {}
+        assert (counters["non_capacity_errors"], counters["capacity_failures"]) == (3, 0)
+
+    def test_dry_runs_and_unreadable_records_are_skipped(self, handler):
+        events = [
+            _fleet_event(error_code="Client.DryRunOperation"),
+            _fleet_event(error_code="Client.UnauthorizedOperation"),
+            _fleet_event(record="not json"),
+            _fleet_event(record="[]"),
+            {"EventName": "CreateFleet", "EventTime": WINDOW_START},
+        ]
+        outcomes, counters = handler._launch_outcomes(events, WINDOW_END)
+        assert outcomes == {}
+        assert (counters["events"], counters["skipped_events"]) == (0, 5)
+
+    def test_an_event_at_the_end_of_the_window_is_left_to_the_next_run(self, handler):
+        late = _fleet_event(
+            errors=[("on-demand", ICE, "p5.48xlarge", "us-east-1a")], event_time=WINDOW_END
+        )
+        assert handler._launch_outcomes([late], WINDOW_END) == (
+            {},
+            {
+                "events": 0,
+                "skipped_events": 0,
+                "non_capacity_errors": 0,
+                "capacity_failures": 0,
+                "launches": 0,
+            },
+        )
+
+    def test_entries_without_a_type_or_a_known_purchase_option_are_ignored(self, handler):
+        event = _fleet_event(
+            errors=[
+                ("capacity-block", ICE, "p5.48xlarge", "us-east-1a"),
+                (["on-demand"], ICE, "p5.48xlarge", "us-east-1a"),
+            ],
+            launches=[("capacity-block", "p5.48xlarge", ["i-0example1"])],
+        )
+        record = json.loads(event["CloudTrailEvent"])
+        fleet = record["responseElements"]["CreateFleetResponse"]
+        fleet["errorSet"]["item"].append({"lifecycle": "on-demand", "errorCode": ICE})
+        fleet["fleetInstanceSet"] = {"item": [fleet["fleetInstanceSet"]["item"], "garbled"]}
+        event["CloudTrailEvent"] = json.dumps(record)
+
+        outcomes, counters = handler._launch_outcomes([event], WINDOW_END)
+        assert outcomes == {}
+        assert counters["events"] == 1
+
+    def test_a_zone_id_stands_in_for_a_missing_zone_name(self, handler):
+        event = _fleet_event(
+            errors=[
+                ("on-demand", ICE, "p5.48xlarge", None),
+                ("on-demand", ICE, "p5.48xlarge", "us-east-1a"),
+            ]
+        )
+        outcomes, _counters = handler._launch_outcomes([event], WINDOW_END)
+        # use1-az1 and us-east-1a are two pools as far as the record says.
+        assert outcomes["p5.48xlarge"]["launch_failures_on_demand"] == 2
+
+
+def _pages(*pages):
+    """A CloudTrail fake answering ``lookup_events`` with ``pages`` in turn.
+
+    A page is a list of events; every page but the last carries a NextToken.
+    An exception in ``pages`` is raised instead.
+    """
+    cloudtrail = MagicMock()
+    answers = [
+        page
+        if isinstance(page, Exception)
+        else {"Events": page, **({"NextToken": f"page-{n + 2}"} if n < len(pages) - 1 else {})}
+        for n, page in enumerate(pages)
+    ]
+    cloudtrail.lookup_events.side_effect = answers
+    return cloudtrail
+
+
+class TestReadLaunchOutcomes:
+    def _read(self, handler, cloudtrail, pacer=None):
+        return handler._read_launch_outcomes(
+            cloudtrail, "us-east-1", WINDOW_START, WINDOW_END, pacer or _OpenPacer()
+        )
+
+    def test_every_page_is_read_through_the_real_client_shape(self, handler):
+        client = boto3.client(
+            "cloudtrail",
+            region_name="us-east-1",
+            aws_access_key_id="testing",
+            aws_secret_access_key="testing",
+        )
+        params = {
+            "LookupAttributes": [{"AttributeKey": "EventName", "AttributeValue": "CreateFleet"}],
+            "StartTime": WINDOW_START,
+            "EndTime": WINDOW_END,
+            "MaxResults": 50,
+        }
+        first = _fleet_event(errors=[("on-demand", ICE, "p5.48xlarge", "us-east-1a")])
+        second = _fleet_event(launches=[("spot", "g5.xlarge", ["i-0example1"])])
+        with Stubber(client) as stubber:
+            stubber.add_response(
+                "lookup_events", {"Events": [first], "NextToken": "page-2"}, params
+            )
+            stubber.add_response(
+                "lookup_events", {"Events": [second]}, {**params, "NextToken": "page-2"}
+            )
+            outcomes, counters = self._read(handler, client)
+            stubber.assert_no_pending_responses()
+
+        assert outcomes == {
+            "p5.48xlarge": {**ZEROS, "launch_failures_on_demand": 1},
+            "g5.xlarge": {**ZEROS, "launches_spot": 1},
+        }
+        assert counters == {
+            "regions_read": 1,
+            "regions_cut_short": 0,
+            "regions_failed": 0,
+            "pages": 2,
+            "events": 2,
+            "skipped_events": 0,
+            "capacity_failures": 1,
+            "non_capacity_errors": 0,
+            "launches": 1,
+        }
+
+    def test_each_call_waits_for_a_token_of_the_apis_rate(self, handler):
+        pacer = _OpenPacer()
+        _outcomes, counters = self._read(handler, _pages([], [], []), pacer)
+        assert pacer.acquired == counters["pages"] == 3
+        assert handler.LOOKUP_EVENTS_PER_SECOND == 2.0
+
+    def test_the_page_cap_cuts_the_read_short_and_records_nothing(self, handler, caplog):
+        pages = [[_fleet_event()]] * (handler.LOOKUP_EVENTS_MAX_PAGES + 1)
+        cloudtrail = _pages(*pages)
+        with caplog.at_level(logging.WARNING):
+            outcomes, counters = self._read(handler, cloudtrail)
+
+        assert outcomes is None
+        assert cloudtrail.lookup_events.call_count == handler.LOOKUP_EVENTS_MAX_PAGES == 20
+        assert (counters["pages"], counters["regions_cut_short"]) == (20, 1)
+        assert counters["regions_read"] == 0
+        assert "stopped at the page cap after 20 page(s)" in caplog.text
+
+    def test_a_last_page_at_the_cap_completes_the_read(self, handler):
+        pages = [[]] * handler.LOOKUP_EVENTS_MAX_PAGES
+        outcomes, counters = self._read(handler, _pages(*pages))
+        assert outcomes == {}
+        assert (counters["pages"], counters["regions_read"]) == (20, 1)
+
+    def test_no_time_left_cuts_the_read_short(self, handler, caplog):
+        cloudtrail = _pages([], [])
+        with caplog.at_level(logging.WARNING):
+            outcomes, counters = self._read(handler, cloudtrail, _OpenPacer(limit=1))
+        assert outcomes is None
+        assert (counters["pages"], counters["regions_cut_short"]) == (1, 1)
+        assert "stopped at the run's deadline after 1 page(s)" in caplog.text
+
+    def test_the_first_failure_ends_the_read_without_a_retry(self, handler, caplog):
+        throttled = client_error(
+            "ThrottlingException", message="Rate exceeded", operation="LookupEvents"
+        )
+        cloudtrail = _pages([], throttled, [])
+        with caplog.at_level(logging.WARNING):
+            outcomes, counters = self._read(handler, cloudtrail)
+
+        assert outcomes is None
+        assert cloudtrail.lookup_events.call_count == 2
+        assert (counters["pages"], counters["regions_failed"]) == (1, 1)
+        assert "could not be read (ThrottlingException)" in caplog.text
+
+
+class TestLaunchReadResult:
+    def test_a_region_not_asked_has_no_counts(self, handler):
+        assert handler._launch_read_result(None, "us-east-1") == (None, {})
+
+    def test_a_crashed_read_counts_as_failed(self, handler, caplog):
+        future = MagicMock()
+        future.result.side_effect = RuntimeError("worker crashed")
+        with caplog.at_level(logging.ERROR):
+            assert handler._launch_read_result(future, "us-east-1") == (
+                None,
+                {"regions_failed": 1},
+            )
+        assert "the launch-outcome read for us-east-1 failed" in caplog.text
+
+
+class TestLaunchOutcomeFields:
+    def _item(self, handler, outcomes):
+        return handler._build_item(
+            "p5.48xlarge", "us-east-1", NOW, 90, {}, None, 1.0, 2, 0, 0, None, None, outcomes
+        )
+
+    def test_absent_when_the_region_was_not_read(self, handler):
+        assert not set(handler.LAUNCH_OUTCOME_FIELDS) & set(self._item(handler, None))
+
+    def test_zero_when_the_read_found_nothing_for_the_type(self, handler):
+        item = self._item(handler, {"g5.xlarge": {**ZEROS, "launches_spot": 3}})
+        assert {field: item[field] for field in handler.LAUNCH_OUTCOME_FIELDS} == ZEROS
+
+    def test_the_types_counts_when_the_read_found_some(self, handler):
+        counts = {**ZEROS, "launch_failures_on_demand": 2, "launches_spot": 1}
+        item = self._item(handler, {"p5.48xlarge": counts})
+        assert {field: item[field] for field in handler.LAUNCH_OUTCOME_FIELDS} == counts
+
+
+class TestLaunchOutcomesInTheHandler:
+    """With ``LAUNCH_OUTCOMES_ENABLED``, every Region's CloudTrail is read on a worker."""
+
+    def _run(self, handler, monkeypatch, trails, *, env=None, caplog=None):
+        _set_env(monkeypatch)
+        monkeypatch.setenv("LAUNCH_OUTCOMES_ENABLED", "true")
+        for name, value in (env or {}).items():
+            monkeypatch.setenv(name, value)
+        table = MagicMock()
+        ec2 = _fake_ec2()
+        fake = _fake_boto3(table, ec2)
+        fake.client.side_effect = lambda service, region_name=None: (
+            trails[region_name] if service == "cloudtrail" else ec2
+        )
+        with patch.object(handler, "boto3", fake):
+            result = handler.lambda_handler({}, None)
+        items = {
+            call.kwargs["Item"]["pk"]: call.kwargs["Item"] for call in table.put_item.call_args_list
+        }
+        return result, items
+
+    def test_without_the_flag_cloudtrail_is_not_read(self, handler, monkeypatch):
+        _set_env(monkeypatch)
+        table = MagicMock()
+        fake = _fake_boto3(table, _fake_ec2())
+        with patch.object(handler, "boto3", fake):
+            result = handler.lambda_handler({}, None)
+
+        assert "cloudtrail" not in [call.args[0] for call in fake.client.call_args_list]
+        item = table.put_item.call_args.kwargs["Item"]
+        assert not set(handler.LAUNCH_OUTCOME_FIELDS) & set(item)
+        assert result["launch_outcomes"] == {
+            "enabled": False,
+            "window_start": None,
+            "window_end": None,
+            **dict.fromkeys(handler.LAUNCH_OUTCOME_COUNTERS, 0),
+        }
+
+    def test_watched_types_get_the_counts_of_a_complete_read(self, handler, monkeypatch, caplog):
+        events = [
+            _fleet_event(
+                errors=[
+                    ("on-demand", ICE, "p5.48xlarge", "us-east-1a"),
+                    ("on-demand", ICE, "p5.48xlarge", "us-east-1b"),
+                ],
+                # An unwatched type: counted in the summary, written nowhere.
+                launches=[("spot", "g4dn.xlarge", ["i-0example1"])],
+            )
+        ]
+        trail = _pages(events)
+        env = {"WATCH_INSTANCE_TYPES": "g5.xlarge,p5.48xlarge"}
+        with caplog.at_level(logging.INFO):
+            result, items = self._run(handler, monkeypatch, {"us-east-1": trail}, env=env)
+
+        p5 = items["p5.48xlarge#us-east-1"]
+        assert {field: p5[field] for field in handler.LAUNCH_OUTCOME_FIELDS} == {
+            **ZEROS,
+            "launch_failures_on_demand": 2,
+        }
+        # Read and nothing found is a real zero.
+        g5 = items["g5.xlarge#us-east-1"]
+        assert {field: g5[field] for field in handler.LAUNCH_OUTCOME_FIELDS} == ZEROS
+        assert "g4dn.xlarge#us-east-1" not in items
+
+        summary = result["launch_outcomes"]
+        kwargs = trail.lookup_events.call_args.kwargs
+        assert summary["window_start"] == kwargs["StartTime"].isoformat()
+        assert summary["window_end"] == kwargs["EndTime"].isoformat()
+        assert kwargs["EndTime"] - kwargs["StartTime"] == timedelta(minutes=15)
+        assert datetime.fromisoformat(result["timestamp"]) - kwargs["EndTime"] == timedelta(
+            minutes=10
+        )
+        assert (summary["enabled"], summary["regions_read"], summary["pages"]) == (True, 1, 1)
+        assert (summary["capacity_failures"], summary["launches"]) == (2, 1)
+        assert "lo_regions_read=1" in caplog.text
+        assert (result["written"], result["errors"]) == (2, 0)
+
+    def test_the_window_follows_the_poll_interval(self, handler, monkeypatch):
+        trail = _pages([])
+        env = {"CAPACITY_POLL_INTERVAL_MINUTES": "60"}
+        self._run(handler, monkeypatch, {"us-east-1": trail}, env=env)
+        kwargs = trail.lookup_events.call_args.kwargs
+        assert kwargs["EndTime"] - kwargs["StartTime"] == timedelta(minutes=60)
+
+    def test_a_failed_read_leaves_the_fields_out_and_the_poll_goes_on(
+        self, handler, monkeypatch, caplog
+    ):
+        denied = client_error("AccessDeniedException", operation="LookupEvents")
+        with caplog.at_level(logging.WARNING):
+            result, items = self._run(handler, monkeypatch, {"us-east-1": _pages(denied)})
+
+        (item,) = items.values()
+        assert not set(handler.LAUNCH_OUTCOME_FIELDS) & set(item)
+        assert item["spot_price"] == Decimal("1.5")
+        assert result["launch_outcomes"]["regions_failed"] == 1
+        assert (result["written"], result["errors"]) == (1, 0)
+        assert "could not be read (AccessDeniedException)" in caplog.text
+
+    def test_each_region_is_read_through_its_own_client_and_pacer(self, handler, monkeypatch):
+        made = []
+        real_pacer = handler._Pacer
+
+        def recording_pacer(deadline, **rate):
+            made.append(rate)
+            return real_pacer(deadline, **rate)
+
+        monkeypatch.setattr(handler, "_Pacer", recording_pacer)
+        trails = {
+            "us-east-1": _pages([]),
+            "us-west-2": _pages(
+                [_fleet_event(launches=[("on-demand", "g5.xlarge", ["i-0example1"])])]
+            ),
+        }
+        result, items = self._run(
+            handler, monkeypatch, trails, env={"ENABLED_REGIONS": "us-east-1,us-west-2"}
+        )
+
+        assert items["g5.xlarge#us-east-1"]["launches_on_demand"] == 0
+        assert items["g5.xlarge#us-west-2"]["launches_on_demand"] == 1
+        assert result["launch_outcomes"]["regions_read"] == 2
+        # One Capacity Block and one CloudTrail pacer per Region.
+        assert made.count({"burst": 1, "refill_per_second": 2.0}) == 2
+        assert made.count({"burst": 10, "refill_per_second": 0.15}) == 2

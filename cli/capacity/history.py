@@ -19,9 +19,10 @@ Table schema (a single global table; see GCOGlobalStack._create_capacity_poller)
 Item attributes: instance_type, region, timestamp, spot_score,
 spot_score_at_10, spot_score_at_50, spot_price, az_count, queue_depth,
 capacity_blocks_available, capacity_blocks_total,
-capacity_blocks_long_available, capacity_blocks_long_total, spot_pool (the
-instance pool the Spot Placement Scores were requested for, when pooled), and
-ttl (epoch seconds for DynamoDB auto-expiry, default 90 days). The
+capacity_blocks_long_available, capacity_blocks_long_total, the launch
+outcomes (LAUNCH_OUTCOME_FIELDS), spot_pool (the instance pool the Spot
+Placement Scores were requested for, when pooled), and ttl (epoch seconds
+for DynamoDB auto-expiry, default 90 days). The
 ``spot_score*`` family holds one field per configured Spot Placement Score
 target capacity (see SUPPORTED_SPOT_SCORE_TARGET_CAPACITIES); ``spot_score``
 is target capacity 1, keeping every pre-existing snapshot readable without
@@ -87,6 +88,18 @@ def metric_field_for_target_capacity(target_capacity: int) -> str:
     return f"spot_score_at_{target_capacity}"
 
 
+# The launch outcomes the poller reads from the account's CloudTrail
+# CreateFleet events of one poll interval: the instance type and Availability
+# Zone pools EC2 refused for lack of capacity, and the instances it launched,
+# by purchase option. A snapshot carries all four when the Region's read was
+# complete (zero means read and nothing found) and none otherwise.
+LAUNCH_OUTCOME_FIELDS: tuple[str, ...] = (
+    "launch_failures_on_demand",
+    "launch_failures_spot",
+    "launches_on_demand",
+    "launches_spot",
+)
+
 # The numeric metrics tracked per snapshot. Statistics and temporal-pattern
 # aggregation iterate over this tuple, so adding a metric is a one-line change.
 # The ``spot_score*`` block declares one field per supported Spot Placement
@@ -106,6 +119,7 @@ METRIC_FIELDS: tuple[str, ...] = (
     "capacity_blocks_total",
     "capacity_blocks_long_available",
     "capacity_blocks_long_total",
+    *LAUNCH_OUTCOME_FIELDS,
 )
 
 # weekday() -> name. Monday is 0, matching datetime.weekday().
@@ -280,6 +294,19 @@ def _resolve_default_table_name() -> str:
     except Exception as exc:
         logger.debug("Falling back to default capacity history table name: %s", exc)
     return DEFAULT_TABLE_NAME
+
+
+def history_table_location() -> tuple[str, str]:
+    """The capacity-history table's name and Region, as ``CapacityHistoryStore`` resolves them.
+
+    The name comes from ``CAPACITY_HISTORY_TABLE_NAME`` or the configured
+    project, the Region from ``DYNAMODB_REGION`` or ``REGION`` or the
+    configured global Region. For readers that query the table through a
+    session of their own.
+    """
+    table_name = os.getenv("CAPACITY_HISTORY_TABLE_NAME") or _resolve_default_table_name()
+    region = os.getenv("DYNAMODB_REGION") or os.getenv("REGION") or _resolve_global_region()
+    return table_name, region
 
 
 class CapacityHistoryStore:

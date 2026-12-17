@@ -129,6 +129,8 @@ class TestValidation:
         "historical",
         [
             {"enabled": "yes"},
+            {"launch_outcomes": "yes"},
+            {"launch_outcomes": 1},
             {"retention_days": 0},
             {"retention_days": -1},
             {"poll_interval_minutes": "x"},
@@ -181,6 +183,30 @@ class TestValidation:
             match=r"non-empty list of positive integers.*\[True\]",
         ):
             _loader(valid_cdk_context, {"spot_score_target_capacities": [True]})
+
+
+class TestLaunchOutcomes:
+    """``historical.launch_outcomes``: the CloudTrail read, on unless turned off."""
+
+    def test_on_by_default_and_in_the_shipped_file(self, valid_cdk_context):
+        import json
+        from pathlib import Path
+
+        assert _loader(valid_cdk_context).get_capacity_history_config()["launch_outcomes"] is True
+        context = json.loads(
+            (Path(__file__).resolve().parents[1] / "cdk.json").read_text(encoding="utf-8")
+        )["context"]
+        assert context["historical"]["launch_outcomes"] is True
+
+    def test_it_can_be_turned_off(self, valid_cdk_context):
+        loader = _loader(valid_cdk_context, {"launch_outcomes": False})
+        assert loader.get_capacity_history_config()["launch_outcomes"] is False
+
+    def test_a_value_that_is_not_a_bool_is_refused_by_path(self, valid_cdk_context):
+        with pytest.raises(
+            ConfigValidationError, match=re.escape("historical.launch_outcomes must be a bool")
+        ):
+            _loader(valid_cdk_context, {"launch_outcomes": "false"})
 
 
 class TestCapacityBlockAlerts:

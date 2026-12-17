@@ -812,9 +812,10 @@ CONFIGS.extend(
         # only synthesizes here.
         ("historical-disabled", {"historical": {"enabled": False}}),
         # Historical tuned: long-block probe disabled (0 hours), a single
-        # spot-score target capacity, an explicit region subset, and a
-        # trimmed watch list — env-serialization branches the defaults
-        # never exercise.
+        # spot-score target capacity, an explicit region subset, a trimmed
+        # watch list, and the CloudTrail launch-outcome read (and its
+        # permission) off — env-serialization branches the defaults never
+        # exercise.
         (
             "historical-tuned",
             {
@@ -831,6 +832,7 @@ CONFIGS.extend(
                         "trn2.48xlarge",
                     ],
                     "enabled_regions": ["us-east-1"],
+                    "launch_outcomes": False,
                 }
             },
         ),

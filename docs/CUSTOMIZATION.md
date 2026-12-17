@@ -2016,6 +2016,7 @@ controls it:
 | `historical.watch_instance_types` | 81 NVIDIA GPU and AWS Neuron types | The instance types to snapshot |
 | `historical.enabled_regions` | `[]` | AWS Regions to poll; empty means every Region in `deployment_regions.regional` |
 | `historical.additional_regions` | `[]` | AWS Regions to poll as well, such as Regions with no cluster. Each must be in the global Region's partition |
+| `historical.launch_outcomes` | `true` | JSON boolean. Reads each polled Region's CloudTrail `CreateFleet` events every run and records, per watched instance type, the On-Demand and Spot pools EC2 refused for lack of capacity and the instances it launched; `false` skips the read and its `cloudtrail:LookupEvents` permission |
 | `historical.capacity_block_alerts.enabled` | `false` | JSON boolean. Adds an SNS topic that gets a message when Capacity Block offerings appear for a watched instance type |
 | `historical.capacity_block_alerts.instance_types` | `[]` | The watched instance types the alerts cover; empty means every one in `historical.watch_instance_types` |
 
@@ -2034,6 +2035,11 @@ with a `gco capacity find-blocks` command for each. The first run after the
 alerts are turned on records what is already offered and sends nothing.
 `historical.capacity_block_alerts.instance_types` may list only types in
 `historical.watch_instance_types`; `cdk synth` refuses any other.
+
+The launch outcomes are this account's own launches, by EKS Auto Mode, AWS
+PCS or anything else that calls `CreateFleet`; EC2 has no On-Demand
+availability API, and `gco capacity check` uses the last two hours of them
+in its On-Demand estimate.
 
 What a snapshot holds, the poller's permissions and its cost are in
 [`lambda/capacity-poller/README.md`](../lambda/capacity-poller/README.md).

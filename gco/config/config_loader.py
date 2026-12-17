@@ -433,6 +433,7 @@ BLOCK_KEYS: dict[str, frozenset[str]] = {
             "enabled_regions",
             "additional_regions",
             "capacity_block_alerts",
+            "launch_outcomes",
         }
     ),
     "historical.capacity_block_alerts": frozenset({"enabled", "instance_types"}),
@@ -2633,7 +2634,7 @@ class ConfigLoader:
         surface is disabled and no validation is needed. When present, types
         are validated so a typo fails fast at synth time:
 
-        - ``enabled``: bool if present.
+        - ``enabled`` / ``launch_outcomes``: bools if present.
         - ``retention_days`` / ``poll_interval_minutes``: positive ints if present.
         - ``watch_instance_types`` / ``enabled_regions`` / ``additional_regions``:
           lists of strings if present.
@@ -2653,11 +2654,12 @@ class ConfigLoader:
         if not isinstance(historical_ctx, dict):
             return
 
-        if "enabled" in historical_ctx and not isinstance(historical_ctx["enabled"], bool):
-            raise ConfigValidationError(
-                f"historical.enabled must be a bool, got "
-                f"{type(historical_ctx['enabled']).__name__}: {historical_ctx['enabled']!r}"
-            )
+        for bool_field in ("enabled", "launch_outcomes"):
+            value = historical_ctx.get(bool_field, False)
+            if not isinstance(value, bool):
+                raise ConfigValidationError(
+                    f"historical.{bool_field} must be a bool, got {type(value).__name__}: {value!r}"
+                )
 
         for int_field in (
             "retention_days",
@@ -2748,28 +2750,37 @@ class ConfigLoader:
         # The block's shape and keys are checked with every BLOCK_KEYS block.
         alerts = historical_ctx.get("capacity_block_alerts")
         if isinstance(alerts, dict):
-            if "enabled" in alerts and not isinstance(alerts["enabled"], bool):
-                raise ConfigValidationError(
-                    "historical.capacity_block_alerts.enabled must be a bool, got "
-                    f"{type(alerts['enabled']).__name__}: {alerts['enabled']!r}"
-                )
-            alert_types = alerts.get("instance_types", [])
-            if not isinstance(alert_types, list) or not all(
-                isinstance(value, str) for value in alert_types
-            ):
-                raise ConfigValidationError(
-                    "historical.capacity_block_alerts.instance_types must be a list of "
-                    f"strings, got {alert_types!r}"
-                )
-            watched = set(self.get_capacity_history_config()["watch_instance_types"])
-            unwatched = sorted(set(alert_types) - watched)
-            if unwatched:
-                raise ConfigValidationError(
-                    "historical.capacity_block_alerts.instance_types lists "
-                    f"{', '.join(unwatched)}, which historical.watch_instance_types does "
-                    "not hold. The poller looks up Capacity Blocks for watched types only; "
-                    "leave the list empty to alert on every watched type."
-                )
+            self._validate_capacity_block_alerts(alerts)
+
+    def _validate_capacity_block_alerts(self, alerts: dict[str, Any]) -> None:
+        """Validate ``historical.capacity_block_alerts``, an object with known keys.
+
+        ``enabled`` must be a bool and ``instance_types`` a list of watched
+        instance types: the poller looks up Capacity Blocks for those only.
+        """
+        enabled = alerts.get("enabled", False)
+        if not isinstance(enabled, bool):
+            raise ConfigValidationError(
+                "historical.capacity_block_alerts.enabled must be a bool, got "
+                f"{type(enabled).__name__}: {enabled!r}"
+            )
+        alert_types = alerts.get("instance_types", [])
+        if not isinstance(alert_types, list) or not all(
+            isinstance(value, str) for value in alert_types
+        ):
+            raise ConfigValidationError(
+                "historical.capacity_block_alerts.instance_types must be a list of "
+                f"strings, got {alert_types!r}"
+            )
+        watched = set(self.get_capacity_history_config()["watch_instance_types"])
+        unwatched = sorted(set(alert_types) - watched)
+        if unwatched:
+            raise ConfigValidationError(
+                "historical.capacity_block_alerts.instance_types lists "
+                f"{', '.join(unwatched)}, which historical.watch_instance_types does "
+                "not hold. The poller looks up Capacity Blocks for watched types only; "
+                "leave the list empty to alert on every watched type."
+            )
 
     #: Distance functions the DynamoDB vector-index API accepts. The choice is
     #: immutable after index creation, so a typo must fail at synth time.
@@ -4349,6 +4360,9 @@ class ConfigLoader:
               for a watched type; ``instance_types`` (default empty, meaning
               every watched type) narrows the alerts. Merged key by key over
               its defaults.
+            - launch_outcomes: read the account's CloudTrail CreateFleet events
+              each run and record the launch failures and launches of every
+              watched type (default True)
         """
         default_config: dict[str, Any] = {
             "enabled": False,
@@ -4443,6 +4457,7 @@ class ConfigLoader:
             "enabled_regions": [],
             "additional_regions": [],
             "capacity_block_alerts": {"enabled": False, "instance_types": []},
+            "launch_outcomes": True,
         }
         historical_ctx = self.app.node.try_get_context("historical")
         historical_config = historical_ctx if isinstance(historical_ctx, dict) else {}
