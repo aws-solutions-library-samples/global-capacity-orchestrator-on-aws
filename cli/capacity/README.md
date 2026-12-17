@@ -7,6 +7,7 @@ GPU capacity checking, region recommendation, and AI-powered advisory. This pack
 - [Architecture](#architecture)
 - [Files](#files)
 - [How Region Recommendation Works](#how-region-recommendation-works)
+- [Capacity Providers](#capacity-providers)
 - [Adding a New Signal](#adding-a-new-signal)
 
 ## Architecture
@@ -34,6 +35,7 @@ BedrockCapacityAdvisor (AI-powered natural language recommendations)
 | `placement.py` | What a job manifest asks of a Region before `gco jobs submit-sqs --auto-region` picks one: whether it is routed to HyperPod (`gco.job_admission.hyperpod_routing`, the same definition the manifest processor uses) and the `nvidia.com/gpu` it requests across its pod specs, replicas weighted. |
 | `data_locality.py` | Where a job's input data is and what moving it costs, behind `--data` and `--dataset`: a bucket's Region from the `x-amz-bucket-region` header of `HeadBucket` (sent with a 403 too), a prefix's size from a listing bounded to 10 pages, a `gco datasets` dataset's complete copies (`cli.datasets.dataset_locations`) and manifest size, and the standard inter-Region price per GB from the [AWS Price List](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/using-price-list-query-api.html) (`AWSDataTransfer`, cached per Region pair). It turns them into per-Region transfer costs (each input from its cheapest copy), the basis they are compared on and the reason phrases; a read that fails leaves that fact unknown, with a note, and never fails the ranking. |
 | `runai.py` | Read-only GPU capacity from an [NVIDIA Run:ai](https://run-ai-docs.nvidia.com/api) control plane behind `gco capacity runai`: one OAuth 2.0 token exchange and GET requests on the routes declared in `gco/config/runai_api_contract.json` (clusters, node pools, nodes, project quotas, `TOTAL_GPUS`/`ALLOCATED_GPUS`/`FREE_GPUS` telemetry), paged 500 at a time. One row per cluster and node pool with `whole_gpus_upper_bound`, the GPU models matched to EC2 families through the accelerator catalog's `gpu_model`, project quota headroom, and `observed_at`/`valid_until`; an unreported value is `null`, never 0, and a 403 is an error. Configured from `GCO_RUNAI_*` environment variables only; no GCO job path imports it, and its rows never enter the Region ranking (see `docs/RUNAI.md`, ADR 0006). |
+| [`providers/`](providers/README.md) | The capacity provider interface behind `gco capacity providers` and `gco capacity provider NAME`: the contract of a read-only capacity source, the registry of GCO's own providers and those installed packages register in the `gco.capacity_providers` entry-point group, and the built-in `runai` provider over `runai.py`. |
 | `advisor.py` | AI-powered recommendations via Amazon Bedrock. Gathers capacity data from all regions and sends it to an LLM for analysis with workload-specific context. |
 | `models.py` | Data models — `CapacityEstimate`, `SpotPriceInfo`, `InstanceTypeInfo`, and `instance_type_info_from_ec2()` which maps a `DescribeInstanceTypes` record onto it. No checked-in instance specification table: characteristics are always resolved live. |
 | `__init__.py` | Package exports and `compute_weighted_score()` utility. |
@@ -76,6 +78,12 @@ It looks first at the account's own launches: the [launch outcomes](../../lambda
 When the last two hours of the type's history in the Region hold On-Demand capacity failures and no On-Demand launch, the estimate is `low`; launches and no failure make it `high`.
 Anything else, including no history, leaves the market signals to decide (`_assess_on_demand_availability`: Spot placement score, Spot-to-On-Demand price ratio, price stability, Availability Zone coverage), and `details.availability_source` names which one did.
 `CapacityChecker.estimate_on_demand_capacity` is the same estimate for a caller that already holds the type's pool scores: the PCS launch outlook passes the scores it asked for once per Region and pool, and the estimate asks for none of its own.
+
+## Capacity Providers
+
+A capacity source that GCO does not schedule (a partner's scheduler, an on-premises cluster, another cloud) can be read through [`providers/`](providers/README.md) without a change to GCO: a Python package registers a provider in the `gco.capacity_providers` entry-point group, `gco capacity providers` lists it and `gco capacity provider NAME` runs it.
+Run:ai is the built-in provider `runai`.
+A provider's rows are observations only, like Run:ai's: only `cli/commands/capacity_cmd.py` imports `providers/`, so no ranking code reads them and they never enter the Region ranking above ([ADR 0007](../../docs/adr/0007-capacity-provider-interface.md)).
 
 ## Adding a New Signal
 

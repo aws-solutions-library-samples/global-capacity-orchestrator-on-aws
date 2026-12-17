@@ -1,7 +1,7 @@
 # Capacity Providers
 
 The interface for read-only capacity sources behind `gco capacity providers` and `gco capacity provider NAME`: the contract a provider implements, the registry that finds GCO's own providers and those installed Python packages register, and the built-in `runai` provider.
-A provider reports capacity that GCO does not schedule (a partner's scheduler, an on-premises cluster, another cloud); it never submits work, and its rows never enter the AWS Region ranking.
+A provider reports capacity that GCO does not schedule (a partner's scheduler, an on-premises cluster, another cloud); it never submits work, and its rows never enter the AWS Region ranking ([ADR 0007](../../../docs/adr/0007-capacity-provider-interface.md)).
 
 ## Table of Contents
 
@@ -197,7 +197,7 @@ A malformed `--option` (no `=`, no key, or a key given twice) is a usage error w
 Listing imports no provider code, but running one imports it into the `gco` process, where it can do anything the process can: read the environment (AWS credentials, `GCO_RUNAI_CLIENT_SECRET`), read and write the user's files, and reach the network.
 Install only providers you trust, as you would any package in that environment.
 GCO checks the shape of a report, not its numbers, so a provider's rows are as accurate as the provider.
-No MCP tool runs a provider, so an agent connected to the GCO MCP server cannot choose which installed code runs.
+No MCP tool runs a provider, so the GCO MCP server gives an agent no way to run one.
 
 ## The Built-in `runai` Provider
 
@@ -225,4 +225,5 @@ gco --output json capacity provider runai --option project=team-a --option gpu-c
 ## Tests
 
 `tests/test_capacity_providers.py` fakes entry points by patching `importlib.metadata.entry_points`, so no package is installed.
-It covers every rule of the report contract and the table, discovery (statuses, package metadata that cannot be read, nothing imported while listing, also in a fresh interpreter), every loading failure, running, both commands, the `runai` provider against the fake Run:ai control plane of `tests/runai_fake_control_plane.py` (the same rows as `gco capacity runai`), the example provider above, and the import boundary.
+It covers every rule of the report contract and the table, discovery (statuses, package metadata that cannot be read, nothing imported while listing, also in a fresh interpreter), every loading failure, running and both commands.
+It also runs the `runai` provider against the fake Run:ai control plane of `tests/runai_fake_control_plane.py` (the same rows as `gco capacity runai`) and the example provider above, and checks the import boundary.

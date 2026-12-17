@@ -115,6 +115,7 @@ GPU capacity checking, region recommendation, and AI-powered advisory.
 | `models.py` | Data models for capacity responses |
 | `multi_region.py` | Cross-region capacity aggregation and comparison, including the HyperPod- and PCS-only rankings |
 | `placement.py` | What a manifest asks of a Region (HyperPod routing, GPUs requested), read by `gco jobs submit-sqs --auto-region` |
+| [`providers/`](capacity/providers/README.md) | Capacity providers, read-only capacity sources behind `gco capacity providers` and `gco capacity provider NAME`: the contract, the registry of built-in and package-registered providers, and the built-in `runai` |
 | `runai.py` | Read-only GPU capacity from an NVIDIA Run:ai control plane (`gco capacity runai`): node pools' free and whole GPUs, GPU models matched to EC2 families, project quota headroom |
 | `traffic_dial.py` | Manual Global Accelerator traffic-dial controls (`gco capacity traffic-dial show`, `set`, `clear`) |
 | `training_plans.py` | SageMaker Training Plan offering search and account listing (`gco capacity find-training-plans`, `training-plans`): the reserved capacity HyperPod instance groups launch into |

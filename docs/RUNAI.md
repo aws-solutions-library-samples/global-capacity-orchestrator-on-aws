@@ -13,6 +13,7 @@ ranking. [ADR 0006](adr/0006-runai-read-only-capacity-source.md) records why.
 - [Configure it](#configure-it)
 - [Read the output](#read-the-output)
 - [Use it from an agent](#use-it-from-an-agent)
+- [As a capacity provider](#as-a-capacity-provider)
 - [Supported versions](#supported-versions)
 - [Network paths and certificates](#network-paths-and-certificates)
 - [Keeping it working](#keeping-it-working)
@@ -115,6 +116,18 @@ is set on the MCP server, because it calls a non-AWS service with a secret
 from the MCP host's environment. It takes `cluster`, `node_pool`, `gpu_count`
 and `project`, and no URL or credential argument, so a prompt cannot redirect
 the secret to another host.
+
+## As a capacity provider
+
+Run:ai is also the built-in provider `runai` of the
+[capacity provider interface](../cli/capacity/providers/README.md)
+([ADR 0007](adr/0007-capacity-provider-interface.md)), which
+`gco capacity providers` lists next to any provider an installed package adds.
+`gco capacity provider runai` reads through the same reader, with the same
+`GCO_RUNAI_*` configuration and the same numbers, and takes this command's
+flags as options (`--option gpu-count=4 --option project=team-a`). Its rows
+are flat, so they leave out the per-project quota list, and
+`gco --output json capacity runai` stays the complete view.
 
 ## Supported versions
 
