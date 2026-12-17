@@ -1217,6 +1217,75 @@ def _served_model_hint(
     return "\n".join(lines)
 
 
+def _partition_without_global_inference(api_gateway_region: Any) -> str | None:
+    """The partition's title when its global API serves no inference requests, else ``None``.
+
+    The global inference route goes through Global Accelerator, which the
+    deployment creates only where :mod:`gco.partitions` records no gap for
+    it. A Region the installed SDK does not know keeps the global route.
+    """
+    from gco.partitions import PARTITIONS, gap_for, partition_of
+
+    partition = partition_of(str(api_gateway_region))
+    if partition is None or gap_for(partition, "global_accelerator") is None:
+        return None
+    return PARTITIONS[partition].title
+
+
+def _request_region(
+    config: Any,
+    client: Any,
+    endpoint_name: str,
+    endpoint: dict[str, Any],
+    region: str | None,
+) -> str | None:
+    """The Region an ``invoke`` or ``health`` request goes to; ``None`` is the unpinned path.
+
+    A named Region is kept. Otherwise the request would go to the global API,
+    where Global Accelerator picks a Region without knowing which ones run
+    the endpoint, or in regional API mode to the default Region. When that
+    can miss, :func:`cli.inference.choose_request_region` names a Region that
+    runs the endpoint, the request goes to that Region's regional API (as
+    with ``-r``), and one line on stderr says so. An explicit ``--global-api``
+    keeps the global path, and so does any failure to read what the choice
+    needs, so the choice never turns a working request into an error.
+    """
+    if region:
+        return region
+    context = click.get_current_context(silent=True)
+    if context is not None and context.find_root().params.get("regional_api") is False:
+        return None
+    from ..inference import choose_request_region, endpoint_target_regions
+
+    targets = endpoint_target_regions(endpoint)
+    if not targets:
+        return None
+    try:
+        if config.use_regional_api is True:
+            current = str(config.default_region)
+            chosen = choose_request_region(endpoint, (), current_region=current)
+            reason = f"{endpoint_name} does not run in {current}, the default Region"
+            hint = "pass -r to choose the Region"
+        elif (title := _partition_without_global_inference(config.api_gateway_region)) is not None:
+            chosen = choose_request_region(endpoint, (), global_route=False)
+            reason = f"{endpoint_name}: the global API serves no inference requests in {title}"
+            hint = "pass -r to choose the Region"
+        else:
+            deployed = set(client.discover_regional_stacks())
+            chosen = choose_request_region(endpoint, deployed)
+            known = len(deployed.union(targets))
+            reason = f"{endpoint_name} runs in {len(targets)} of {known} Regions"
+            hint = "pass --global-api to use the global endpoint"
+        # A Region without a regional API bridge cannot take the request.
+        if chosen is None or client.get_regional_api_endpoint(chosen) is None:
+            return None
+    except Exception:
+        # Best effort: a choice that cannot be made leaves the unpinned path.
+        return None
+    print(f"ℹ {reason}; sending the request to {chosen} ({hint})", file=sys.stderr)
+    return chosen
+
+
 _SGLANG_SERVER_INFO_IDENTITY_KEYS = (
     "model_path",
     "served_model_name",
@@ -1347,6 +1416,11 @@ def inference_invoke(  # noqa: C901 - predates the complexity limit
 
         full_path = f"{endpoint_path}{api_path}"
 
+        # One client sends every request below, so the regional API of the
+        # Region the request goes to is looked up once.
+        client = get_aws_client(config)
+        region = _request_region(config, client, endpoint_name, endpoint, region)
+
         # Build the request body.
         body: dict[str, Any]
         if parsed_data is not None:
@@ -1376,9 +1450,8 @@ def inference_invoke(  # noqa: C901 - predates the complexity limit
                     # by querying /v1/models on the running endpoint
                     if model_name == endpoint_name and is_vllm:
                         try:
-                            detect_client = get_aws_client(config)
                             models_path = f"/inference/{endpoint_name}/v1/models"
-                            models_resp = detect_client.make_authenticated_request(
+                            models_resp = client.make_authenticated_request(
                                 method="GET",
                                 path=models_path,
                                 target_region=region,
@@ -1425,7 +1498,6 @@ def inference_invoke(  # noqa: C901 - predates the complexity limit
 
         # Make the authenticated request. ``stream=True`` prevents requests
         # from preloading the body so chunks can reach stdout as they arrive.
-        client = get_aws_client(config)
         response = client.make_authenticated_request(
             method="POST",
             path=full_path,
@@ -1708,6 +1780,7 @@ def inference_health(config: Any, endpoint_name: Any, region: Any) -> None:
         full_path = f"{endpoint_path}{health_path}"
 
         client = get_aws_client(config)
+        region = _request_region(config, client, endpoint_name, endpoint, region)
         start = _time.monotonic()
         response = client.make_authenticated_request(
             method="GET",
