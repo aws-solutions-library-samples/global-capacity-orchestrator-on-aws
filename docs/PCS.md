@@ -138,7 +138,16 @@ The ranking reads, with your credentials, the cluster PCS describes behind the s
 its compute node groups' scaling bounds and the instances PCS has launched for them (the `aws:pcs:compute-node-group-id` tag; the login group is left out), and Slurm's pending and running jobs and idle nodes through the regional API's `GET /api/v1/slurm/status?backend=pcs`.
 A Region whose node groups are at their maximum with no idle node ranks behind one with room; pending jobs count against a Region; ties go to the larger headroom (instances the node groups may still launch), then more idle nodes.
 Each of the three sources fails on its own as a named missing signal that ranks the Region behind those fully read.
+A Region with no idle Slurm node has to launch nodes for new work, so the ranking also reads how likely EC2 is to supply them, for each compute node group that can still launch, from the signal that matches its purchase option:
+a `SPOT` group reads the Spot placement score of the instance pool that contains each of its types (asked once per Region and pool, for one instance),
+and an `ONDEMAND` group reads the On-Demand estimate of [`gco capacity check`](CLI.md#gco-capacity-check), which looks at the account's own [launch outcomes](../lambda/capacity-poller/README.md#launch-outcomes) before the market signals.
+A score of 7 or more, or On-Demand availability `high`, makes a good launch outlook; 4 to 6, or `medium`, a fair one; anything lower, or a type EC2 does not offer in the Region, a poor one.
+The Region takes the outlook of its best node group, since Slurm work can go to any of them.
+A poor outlook costs as much as 25 pending jobs and a fair one as much as 10, so Regions with similar queues are ordered by how likely their nodes are to start; on its own the outlook never outweighs a cluster that is not `ACTIVE` or at its maximum.
+A `CAPACITY_BLOCK` or `INTERRUPTIBLE_CAPACITY_RESERVATION` group launches only into its own reservation, which no market signal describes, so it is not assessed.
+A signal that cannot be read (a refused call, no data, an instance type in no pool) costs nothing and is named under `launch_outlook.not_known` in the Region's entry; `--verbose` prints each Region's outlook, what it rests on and what was not known.
 Your IAM identity needs `pcs:GetCluster`, `pcs:ListComputeNodeGroups`, `pcs:GetComputeNodeGroup` and `ec2:DescribeInstances` for this, in addition to the API access `gco slurm status` already uses.
+The launch outlook makes the read-only calls of `gco capacity check` (`ec2:GetSpotPlacementScores`, `ec2:DescribeSpotPriceHistory`, `ec2:DescribeInstanceTypes`, `ec2:DescribeInstanceTypeOfferings`, `ec2:DescribeAvailabilityZones`, `pricing:GetProducts`, and `dynamodb:Query` on the capacity history table for the launch outcomes); a refused one leaves the signal it feeds unknown.
 The Region's EKS job queue plays no part: Slurm work never goes through it.
 
 **The login node.**

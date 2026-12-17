@@ -111,6 +111,7 @@ GPU capacity checking, region recommendation, and AI-powered advisory.
 | `blocks.py` | Capacity Block search primitives: duration math, instance-type normalization, offering pricing, de-dup and sort helpers |
 | `data_locality.py` | Where a job's input data is (`--data`, `--dataset`) and what moving it into each Region would cost, priced with the AWS Price List; the data term the Region ranking weighs |
 | `history.py` | DynamoDB-backed time-series store behind `gco capacity history` |
+| `launch_outlook.py` | How likely EC2 is to launch each Region's PCS nodes (Spot placement score or On-Demand estimate, by node-group purchase option), scored by the PCS ranking |
 | `models.py` | Data models for capacity responses |
 | `multi_region.py` | Cross-region capacity aggregation and comparison, including the HyperPod- and PCS-only rankings |
 | `placement.py` | What a manifest asks of a Region (HyperPod routing, GPUs requested), read by `gco jobs submit-sqs --auto-region` |

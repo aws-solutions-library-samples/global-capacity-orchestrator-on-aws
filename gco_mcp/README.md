@@ -1448,7 +1448,7 @@ Try asking:
 
 2. **"Which region should I use for a GPU job?"** — this triggers `recommend_region`, which aggregates queue depth, GPU utilization, and running job counts across all deployed regions, then ranks them.
    Pass an instance type (e.g. `g5.xlarge`) for weighted multi-signal scoring that also factors in spot placement scores, pricing trends, and capacity block availability.
-   For a job that must run on SageMaker HyperPod or a Slurm job for AWS PCS, pass `backend="hyperpod"` or `backend="pcs"`: only the Regions running that backend are ranked, on the HyperPod cluster's health and GPU pool or on the PCS node groups' headroom and Slurm queue, and the tool fails when no Region runs it.
+   For a job that must run on SageMaker HyperPod or a Slurm job for AWS PCS, pass `backend="hyperpod"` or `backend="pcs"`: only the Regions running that backend are ranked, on the HyperPod cluster's health and GPU pool or on the PCS node groups' headroom, the Slurm queue and how likely EC2 is to launch the nodes, and the tool fails when no Region runs it.
    For a job that reads a large dataset, pass `data="s3://bucket/prefix"` (or `datasets=["name"]` for a `gco datasets` dataset): the EKS ranking then prefers a Region that holds the data, and each Region's `data_locality` says how many GB it would move and at what estimated cost.
 
 3. **"Explain how the capacity recommendation works under the hood"** — the agent will read `cli/capacity/` via the source resources and walk you through the three-layer architecture:

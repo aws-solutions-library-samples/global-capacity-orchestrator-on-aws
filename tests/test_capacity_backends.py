@@ -4,8 +4,9 @@ cluster, unreadable outputs as a missing `cluster` signal rather than absence,
 the described cluster's instance groups with their GPU pool from a per-type
 lookup an `ml.*` pattern gates, health as `InService` with every group at
 target, a denied describe) and the PCS read (two pages of node groups with the
-login group skipped by id and by name, each compute group's scaling bounds and
-instance types, the launched instances counted per group through PCS's tag
+login group skipped by id and by name, each compute group's scaling bounds,
+instance types and purchase option (On-Demand when PCS names none) with its
+headroom never negative, the launched instances counted per group through PCS's tag
 across EC2 pages with untagged and login instances ignored, Slurm's
 pending/running jobs and idle nodes from the API's status document, and each
 source — cluster, node groups or EC2, Slurm, the PCS client itself — failing on
@@ -26,10 +27,14 @@ every reason string, `NoEligibleRegionError` naming each left-out Region and
 the sweep errors); the PCS ranking (ACTIVE clusters with room and no pending
 Slurm jobs first, the EKS queue ignored, 500 for a cluster at its maximum with
 no idle node, 1000 per non-ACTIVE cluster or unreadable source, ties on
-headroom then idle nodes then name, every reason string, the refusal). The
+headroom then idle nodes then name, every reason string, the refusal; then the
+EC2 launch outlook added to the score, a poor one weighing as much as 25 pending
+jobs, the reason naming the Region it passed, an unknown one costing nothing,
+and no capacity checker built when no Region needs a launch). The
 surfaces through `CliRunner`: `recommend-region --backend hyperpod` and
-`--backend pcs` with `--verbose` listing each backend's signals and the
-ineligible Regions, an unknown backend and a refusal, `submit-sqs
+`--backend pcs` with `--verbose` listing each backend's signals (for PCS the
+outlook, what it rests on and what was not known) and the ineligible Regions,
+`-o json` carrying the outlook, an unknown backend and a refusal, `submit-sqs
 --auto-region` following a HyperPod-routed manifest and stopping on a refusal
 (in `test_cli_jobs_policy.py`), `gco slurm submit --auto-region` picking a PCS
 Region and submitting there with `backend=pcs`, an explicit `--region` winning,

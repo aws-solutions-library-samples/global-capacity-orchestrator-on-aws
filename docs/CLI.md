@@ -983,9 +983,16 @@ them on the cluster's health (`InService`, every instance group at its target co
 whether its GPU pool fits `--gpu-count` (and has an instance group of `--instance-type`,
 if given), and the Region's job queue. `--backend pcs` considers only Regions running
 [AWS PCS](PCS.md#using-the-cluster) and ranks them on the cluster's health, how many more
-compute nodes its node groups can launch, and Slurm's pending jobs. Both fail when no
-Region runs the backend instead of falling back to the default Region; `--verbose` lists
-the ranked Regions with the signals they were scored on and the Regions left out.
+compute nodes its node groups can launch, and Slurm's pending jobs; a Region with no idle
+Slurm node also gets an EC2 launch outlook for those nodes (the Spot placement score of a
+Spot node group's instance pool, the On-Demand estimate for an On-Demand group), which
+costs it as much as 25 pending jobs when poor and 10 when fair. Each entry of
+`all_regions` carries `launch_outlook`: the outlook, its penalty, the node groups and
+readings it came from, and `not_known`, the signals that could not be read (they cost
+nothing). Both fail when no Region runs the backend instead of falling back to the
+default Region; `--verbose` lists the ranked Regions with the signals they were scored on
+(for PCS, each Region's outlook, what it rests on and what was not known) and the Regions
+left out.
 
 `--data s3://BUCKET/PREFIX` names input data the job reads, and `--dataset NAME` a dataset that [`gco datasets`](#datasets-commands) keeps copies of; both are repeatable.
 The EKS ranking, with or without `--instance-type`, then adds a data term to each Region's score: `--data-weight` (default 0.25) times what moving the inputs into that Region would cost, relative to the costliest Region compared.

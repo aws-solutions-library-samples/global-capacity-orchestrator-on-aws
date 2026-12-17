@@ -133,7 +133,8 @@ def recommend_region(
             HyperPod, ranked on the cluster's health, whether its GPU pool fits
             ``gpu_count`` and the Region's job queue; ``pcs`` considers only
             Regions running AWS PCS, ranked on the cluster's health, the compute
-            nodes its node groups can still launch and Slurm's pending jobs.
+            nodes its node groups can still launch and how likely EC2 is to
+            supply them, and Slurm's pending jobs.
             Both fail when no Region runs the backend.
         data: S3 URI (``s3://bucket/prefix``), or a list of them, of the input
             data the job reads. The EKS ranking then prefers Regions that would
