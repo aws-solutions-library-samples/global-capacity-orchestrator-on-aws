@@ -2623,7 +2623,7 @@ Since v9.11.0.
 
 ### The capacity poller paces its Capacity Block calls and asks for 7-day blocks
 
-Since the release after v9.11.0.
+Since v9.11.1.
 
 - **What happened.** The capacity poller asked EC2 for the Capacity Block offerings of every watched type at both durations on every run: 158 calls in a Region for the 79 default types.
   EC2 serves that API at 10 calls at once and one every 6.7 seconds after that, and most of the calls were refused anyway: five of the fifteen Regions probed in December 2026 offer no Capacity Blocks, and the others offer them for at most nine of the types.
@@ -2642,7 +2642,7 @@ Since the release after v9.11.0.
 
 ### p7-rubin and trn3 join the catalog, the watch list and the NodePools
 
-Since the release after v9.11.0.
+Since v9.11.1.
 
 - **What changed.**
   - `p7-rubin.48xlarge` (8 NVIDIA Rubin GPUs, generally available since re:Invent 2026) and `trn3.48xlarge` (16 Trainium3 devices) are in the accelerator catalog, the shipped capacity-history watch list (81 types), and the Spot placement score pools `hpc-8x-training` and `trainium`.
@@ -2656,7 +2656,7 @@ Since the release after v9.11.0.
 
 ### `gco capacity find-blocks` stops a Region at its first refused duration
 
-Since the release after v9.11.0.
+Since v9.11.1.
 
 - **What happened.** `gco capacity find-blocks` and the `find_capacity_blocks` MCP tool asked for every duration of the requested range in every Region at once: a 1-to-63-day range is 21 durations a Region.
   EC2 serves that API at 10 calls a Region and then one every 6.7 seconds, and in December 2026 it refused every duration over 7 days, so most of the calls were refused, each refusal was listed in the report, and with that many at once the rest were throttled and retried.
