@@ -10680,6 +10680,7 @@ gco upgrade [OPTIONS]
 | `--skip-container` |  | Do not rebuild the CLI container image. |
 | `--image` |  | CLI container image to rebuild when it exists locally. Default: `gco-dev`. |
 | `--force` |  | Cycle the stacks even when the checkout is already at the target release. |
+| `--in-place` |  | Update every stack in place instead of destroying and recreating the regional stacks; stop before any change set that can delete or replace a stateful resource. With --check, judge each deployed stack's change set (needs the checkout at the release: --skip-checkout or already at the target). |
 | `--parallel` | `-p` | Destroy and recreate regional stacks in parallel. |
 | `--max-workers` | `-w` | Max parallel stack operations (default: 4). |
 | `--enable` |  | Force-enable an off-by-default feature or Helm chart for this run only (repeatable, or comma-separated). Threads the request through CDK context rather than rewriting cdk.json, so the committed opt-in defaults survive. Value: `NAME[,NAME...]`. |

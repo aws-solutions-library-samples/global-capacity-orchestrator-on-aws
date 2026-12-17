@@ -116,7 +116,7 @@ class ReplacementCause:
     causing_entity: str = ""
 
     def describe(self) -> str:
-        """``Name``, ``Name (conditionally)``, and ``via <entity>`` when another value changed it."""
+        """``Name`` or ``Name (conditionally)``, then ``via <entity>`` when one caused it."""
         text = self.property
         if self.requires_recreation == "Conditionally":
             text += " (conditionally)"
