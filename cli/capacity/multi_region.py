@@ -6,9 +6,10 @@ import logging
 import math
 import statistics
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
+from types import MappingProxyType
 from typing import Any
 
 import boto3
@@ -33,6 +34,14 @@ from .backends import (
     sum_gpus,
 )
 from .checker import CapacityChecker
+from .data_locality import (
+    DEFAULT_DATA_WEIGHT,
+    PRICE_LIST_REGION,
+    DataInput,
+    DataPlacement,
+    TransferPriceList,
+    plan_data_placement,
+)
 from .models import CapacityCheckError
 
 logger = logging.getLogger(__name__)
@@ -64,11 +73,79 @@ _GPU_REQUESTED_METRIC = "ClusterGpuRequested"
 NO_GPU_NODES_REASON = "no GPU nodes running (Auto Mode launches them on demand)"
 #: The regional API route the PCS ranking reads Slurm's queue from.
 _SLURM_STATUS_PATH = "/api/v1/slurm/status"
+#: The weighted ranking's signal weights (:func:`compute_weighted_score`), which sum to 1.
+DEFAULT_SIGNAL_WEIGHTS: Mapping[str, float] = MappingProxyType(
+    {
+        "spot_placement": 0.25,
+        "spot_price": 0.20,
+        "queue_depth": 0.20,
+        "gpu_utilization": 0.15,
+        "running_jobs": 0.10,
+        "capacity_blocks": 0.10,
+    }
+)
+#: The simple ranking scores load points (queue depth x 10 + GPU % + running
+#: jobs x 5) where the weighted ranking's score runs 0 to 1. GPU utilization is
+#: the signal both score linearly (all GPUs busy adds 100 points to one and
+#: 0.15 to the other), so the data term, a share of the weighted scale, is
+#: converted to points at that rate: a data weight means the same in both.
+SIMPLE_POINTS_PER_WEIGHT = 100 / DEFAULT_SIGNAL_WEIGHTS["gpu_utilization"]
 
 
 def _missing_scored_signal_count(capacity: RegionCapacity) -> int:
     """Return the number of unavailable signals used for placement scoring."""
     return len(_SCORED_TELEMETRY_SIGNALS.intersection(capacity.unavailable_signals))
+
+
+def _simple_entry(cap: RegionCapacity) -> dict[str, Any]:
+    """One Region of the simple ranking's ``all_regions``."""
+    return {
+        "region": cap.region,
+        "score": cap.recommendation_score,
+        "queue_depth": cap.queue_depth,
+        "gpu_utilization": cap.gpu_utilization,
+        "total_gpus": cap.total_gpus,
+        "available_gpus": cap.available_gpus,
+        "telemetry_status": cap.telemetry_status,
+    }
+
+
+def _weigh_data(
+    ranked: list[dict[str, Any]],
+    data: DataPlacement,
+    *,
+    scale: float,
+    missing: Callable[[dict[str, Any]], int],
+) -> list[dict[str, Any]]:
+    """Add the data term to capacity-ranked entries and rank them again.
+
+    The term is ``data.weight`` times the Region's transfer cost relative to
+    the costliest Region of ``ranked`` (0 for one that holds every input), in
+    the ranking's units (``scale``). Each entry keeps its capacity score as
+    ``capacity_score`` and reports its data numbers under ``data_locality``.
+    The sort is stable, so Regions the term leaves tied keep their capacity
+    order, and a Region missing more scored signals still ranks after one
+    missing fewer, whatever its data.
+    """
+    relative = data.relative_costs([entry["region"] for entry in ranked])
+    for entry in ranked:
+        share = relative[entry["region"]]
+        term = round(data.weight * share * scale, 4)
+        entry["capacity_score"] = entry["score"]
+        entry["score"] = round(entry["score"] + term, 4)
+        entry["data_locality"] = data.region_record(entry["region"], share, term)
+    return sorted(ranked, key=lambda entry: (missing(entry), entry["score"]))
+
+
+def _add_data_reason(
+    reasons: list[str], data: DataPlacement, best: str, capacity_pick: str
+) -> None:
+    """Lead the reasons with the data when it changed the pick; otherwise add it last."""
+    phrase = data.reason(best, capacity_pick)
+    if best == capacity_pick:
+        reasons.append(phrase)
+    else:
+        reasons.insert(0, phrase)
 
 
 def _instances_for_gpus(gpu_count: int, gpus_per_instance: int | None) -> int:
@@ -458,6 +535,8 @@ class MultiRegionCapacityChecker:
         gpu_count: int = 0,
         *,
         backend: str = BACKEND_EKS,
+        data: Sequence[DataInput] | None = None,
+        data_weight: float = DEFAULT_DATA_WEIGHT,
     ) -> dict[str, Any]:
         """
         Recommend the optimal region for job placement.
@@ -473,48 +552,54 @@ class MultiRegionCapacityChecker:
         :class:`NoEligibleRegionError` when no Region qualifies instead of
         falling back to the default Region, where the work could not run.
 
+        ``data`` names the job's input data (:mod:`cli.capacity.data_locality`).
+        The EKS rankings then add a data term to each Region's score:
+        ``data_weight`` times what the Region would pay to pull the inputs,
+        relative to the costliest candidate (see :func:`_weigh_data`). The
+        ``hyperpod`` and ``pcs`` rankings keep their order and only report the
+        numbers. Every case reports them under ``data_locality``; without
+        ``data`` the result is what it was before data was weighed.
+
         Args:
             gpu_required: Whether the job requires GPUs
             min_gpus: Minimum number of GPUs required
             instance_type: Specific instance type for workload-aware scoring
             gpu_count: Number of GPUs required
             backend: ``eks`` (default), ``hyperpod`` or ``pcs``
+            data: The job's inputs, from
+                :func:`cli.capacity.data_locality.resolve_data_inputs`
+            data_weight: How much the data term counts against capacity, 0 or
+                more; 0 reports the numbers without changing the order
 
         Returns:
             Dictionary with recommended region and justification
         """
         _check_backend(backend)
+        if data_weight < 0:
+            raise ValueError(f"data_weight must be 0 or more, not {data_weight}")
         if backend == BACKEND_HYPERPOD:
-            return self._hyperpod_recommend(
+            ranking = self._hyperpod_recommend(
                 self.get_all_regions_capacity(backend=backend),
                 gpus_required=gpu_count or min_gpus,
                 instance_type=instance_type,
             )
+            return self._attach_data(ranking, data, data_weight, backend) if data else ranking
         if backend == BACKEND_PCS:
-            return self._pcs_recommend(self.get_all_regions_capacity(backend=backend))
+            ranking = self._pcs_recommend(self.get_all_regions_capacity(backend=backend))
+            return self._attach_data(ranking, data, data_weight, backend) if data else ranking
 
         capacities = self.get_all_regions_capacity()
+        placement = (
+            self._data_placement(data, [cap.region for cap in capacities], data_weight)
+            if data
+            else None
+        )
 
         if not capacities:
-            conservative_score = len(_SCORED_TELEMETRY_SIGNALS) * _TELEMETRY_MISSING_SIGNAL_PENALTY
-            if self._last_region_errors:
-                # The emptiness is due to underlying AWS failures, not an absence
-                # of configured regions — surface the real error instead of a
-                # benign "no capacity" message that masks it.
-                details = "; ".join(self._last_region_errors)
-                return {
-                    "region": self.config.default_region,
-                    "reason": f"Capacity checks failed for all regions: {details}",
-                    "score": conservative_score,
-                    "error": details,
-                    "telemetry_status": "unavailable",
-                }
-            return {
-                "region": self.config.default_region,
-                "reason": "No capacity data available, using default region",
-                "score": conservative_score,
-                "telemetry_status": "unavailable",
-            }
+            fallback = self._no_capacity_fallback()
+            if placement is not None:
+                fallback["data_locality"] = placement.summary([], capacity_pick=None, weighed=False)
+            return fallback
 
         # If every region lacks cluster telemetry, prefer the configured
         # default as a deterministic fallback rather than treating zero-valued
@@ -530,13 +615,72 @@ class MultiRegionCapacityChecker:
 
         # When instance_type is provided, use weighted scoring with capacity data
         if instance_type:
-            return self._weighted_recommend(capacities, instance_type, gpu_count or min_gpus)
+            return self._weighted_recommend(
+                capacities, instance_type, gpu_count or min_gpus, data=placement
+            )
 
         # Fallback: simple scoring (existing behavior)
-        return self._simple_recommend(capacities)
+        return self._simple_recommend(capacities, data=placement)
 
-    def _simple_recommend(self, capacities: list[RegionCapacity]) -> dict[str, Any]:
-        """Recommend observed capacity before comparing numeric load scores."""
+    def _no_capacity_fallback(self) -> dict[str, Any]:
+        """The default Region, when no Region's capacity could be read."""
+        conservative_score = len(_SCORED_TELEMETRY_SIGNALS) * _TELEMETRY_MISSING_SIGNAL_PENALTY
+        if self._last_region_errors:
+            # The emptiness is due to underlying AWS failures, not an absence
+            # of configured regions — surface the real error instead of a
+            # benign "no capacity" message that masks it.
+            details = "; ".join(self._last_region_errors)
+            return {
+                "region": self.config.default_region,
+                "reason": f"Capacity checks failed for all regions: {details}",
+                "score": conservative_score,
+                "error": details,
+                "telemetry_status": "unavailable",
+            }
+        return {
+            "region": self.config.default_region,
+            "reason": "No capacity data available, using default region",
+            "score": conservative_score,
+            "telemetry_status": "unavailable",
+        }
+
+    def _data_placement(
+        self, data: Sequence[DataInput], regions: Iterable[str], weight: float
+    ) -> DataPlacement:
+        """What each of ``regions`` would move of ``data``, priced from the AWS Price List."""
+        prices = TransferPriceList(lambda: self._client("pricing", region_name=PRICE_LIST_REGION))
+        return plan_data_placement(data, regions, weight=weight, prices=prices)
+
+    def _attach_data(
+        self, ranking: dict[str, Any], data: Sequence[DataInput], weight: float, backend: str
+    ) -> dict[str, Any]:
+        """Report the data numbers on a backend's ranking, whose order they leave alone."""
+        entries: list[dict[str, Any]] = ranking["all_regions"]
+        regions = [entry["region"] for entry in entries]
+        placement = self._data_placement(data, regions, weight)
+        relative = placement.relative_costs(regions)
+        for entry in entries:
+            entry["data_locality"] = placement.region_record(
+                entry["region"], relative[entry["region"]], 0.0
+            )
+        best = ranking["region"]
+        ranking["reason"] = f"{ranking['reason']}, {placement.reason(best, best)}"
+        summary = placement.summary(regions, capacity_pick=best, weighed=False)
+        summary["notes"].append(
+            f"The {backend} ranking does not weigh input data: the numbers are for reference "
+            "and the order is the ranking's own"
+        )
+        ranking["data_locality"] = summary
+        return ranking
+
+    def _simple_recommend(
+        self, capacities: list[RegionCapacity], *, data: DataPlacement | None = None
+    ) -> dict[str, Any]:
+        """Recommend observed capacity before comparing numeric load scores.
+
+        With ``data``, the data term (in load points, see
+        :data:`SIMPLE_POINTS_PER_WEIGHT`) joins each Region's score.
+        """
         all_unavailable = all(cap.telemetry_status == "unavailable" for cap in capacities)
         sorted_capacities = sorted(
             capacities,
@@ -547,6 +691,18 @@ class MultiRegionCapacityChecker:
                 cap.region,
             ),
         )
+        capacity_pick = sorted_capacities[0].region
+        ranked = [_simple_entry(cap) for cap in sorted_capacities]
+        if data is not None:
+            missing = {cap.region: _missing_scored_signal_count(cap) for cap in capacities}
+            ranked = _weigh_data(
+                ranked,
+                data,
+                scale=SIMPLE_POINTS_PER_WEIGHT,
+                missing=lambda entry: missing[entry["region"]],
+            )
+            by_region = {cap.region: cap for cap in capacities}
+            sorted_capacities = [by_region[entry["region"]] for entry in ranked]
         best = sorted_capacities[0]
 
         reasons = []
@@ -576,12 +732,15 @@ class MultiRegionCapacityChecker:
             elif best.running_jobs < 5:
                 reasons.append(f"few running jobs ({best.running_jobs})")
 
+        if data is not None:
+            _add_data_reason(reasons, data, best.region, capacity_pick)
+
         reason = ", ".join(reasons) if reasons else "best overall capacity"
 
-        return {
+        result = {
             "region": best.region,
             "reason": reason,
-            "score": best.recommendation_score,
+            "score": ranked[0]["score"],
             "queue_depth": best.queue_depth,
             "gpu_utilization": best.gpu_utilization,
             "total_gpus": best.total_gpus,
@@ -589,25 +748,21 @@ class MultiRegionCapacityChecker:
             "running_jobs": best.running_jobs,
             "telemetry_status": best.telemetry_status,
             "telemetry_errors": best.telemetry_errors or None,
-            "all_regions": [
-                {
-                    "region": c.region,
-                    "score": c.recommendation_score,
-                    "queue_depth": c.queue_depth,
-                    "gpu_utilization": c.gpu_utilization,
-                    "total_gpus": c.total_gpus,
-                    "available_gpus": c.available_gpus,
-                    "telemetry_status": c.telemetry_status,
-                }
-                for c in sorted_capacities
-            ],
+            "all_regions": ranked,
         }
+        if data is not None:
+            result["data_locality"] = data.summary(
+                [entry["region"] for entry in ranked], capacity_pick=capacity_pick, weighed=True
+            )
+        return result
 
     def _weighted_recommend(  # noqa: C901 - predates the complexity limit
         self,
         capacities: list[RegionCapacity],
         instance_type: str,
         gpu_count: int = 0,
+        *,
+        data: DataPlacement | None = None,
     ) -> dict[str, Any]:
         """
         Workload-aware recommendation using weighted multi-signal scoring.
@@ -616,7 +771,8 @@ class MultiRegionCapacityChecker:
         combines it with cluster metrics using weighted scoring. A Region that
         does not offer the type is left out (``ineligible_regions``); one whose
         offering could not be checked stays in with a missing signal, so it
-        ranks after the Regions confirmed to sell the type.
+        ranks after the Regions confirmed to sell the type. With ``data``, the
+        data term joins each offering Region's score on the same 0-1 scale.
 
         Raises:
             NoEligibleRegionError: no Region offers the type.
@@ -734,6 +890,14 @@ class MultiRegionCapacityChecker:
                 item["region"],
             )
         )
+        capacity_pick = scored_regions[0]["region"]
+        if data is not None:
+            scored_regions = _weigh_data(
+                scored_regions,
+                data,
+                scale=1.0,
+                missing=lambda item: item["unavailable_scored_signals"],
+            )
         best = scored_regions[0]
 
         # Build justification from the signals
@@ -781,9 +945,12 @@ class MultiRegionCapacityChecker:
         elif best.get("capacity_block_trend", 0) < -0.2:
             reasons.append("capacity block availability trending down")
 
+        if data is not None:
+            _add_data_reason(reasons, data, best["region"], capacity_pick)
+
         reason = ", ".join(reasons) if reasons else f"best weighted score for {instance_type}"
 
-        return {
+        result = {
             "region": best["region"],
             "reason": reason,
             "score": best["score"],
@@ -799,6 +966,13 @@ class MultiRegionCapacityChecker:
             "all_regions": scored_regions,
             "ineligible_regions": ineligible,
         }
+        if data is not None:
+            result["data_locality"] = data.summary(
+                [item["region"] for item in scored_regions],
+                capacity_pick=capacity_pick,
+                weighed=True,
+            )
+        return result
 
     def _no_eligible_region(
         self, backend_label: str, ineligible: list[dict[str, str]], cdk_key: str
@@ -1164,14 +1338,7 @@ def compute_weighted_score(
     Returns:
         Weighted score (lower is better, range roughly 0-1)
     """
-    w = weights or {
-        "spot_placement": 0.25,
-        "spot_price": 0.20,
-        "queue_depth": 0.20,
-        "gpu_utilization": 0.15,
-        "running_jobs": 0.10,
-        "capacity_blocks": 0.10,
-    }
+    w = weights or DEFAULT_SIGNAL_WEIGHTS
 
     # Normalize each signal to 0-1 where 0 is best
     # Spot placement: invert (high score = good, so 1 - score = low = good)
