@@ -14,6 +14,8 @@ its instances:
 * ``ONDEMAND``: the On-Demand estimate
   (``CapacityChecker.estimate_on_demand_capacity``), which reads the account's
   own recent launch outcomes first and the market signals only without them.
+  An On-Demand Capacity Reservation the group's launch template targets is
+  not read.
 * ``CAPACITY_BLOCK`` and ``INTERRUPTIBLE_CAPACITY_RESERVATION``: no signal.
   Such a group launches only into its own reservation, which neither the Spot
   market nor the Capacity Block offerings on sale describe.
@@ -260,7 +262,7 @@ def outlook_reason(outlook: LaunchOutlook) -> str | None:
     if outlook.outlook == OUTLOOK_NOT_ASSESSED:
         return None
     if outlook.outlook == OUTLOOK_UNKNOWN:
-        return "EC2 launch outlook unknown (no signal could be read)"
+        return "EC2 launch outlook unknown (no signal was read)"
     return f"EC2 launch outlook {outlook.outlook} ({outlook.summary})"
 
 
@@ -303,7 +305,7 @@ class LaunchOutlookReader:
         groups, best = _read_until_good(self._group_outlook(region, group) for group in launchable)
         outlook = LaunchOutlook(
             OUTLOOK_UNKNOWN,
-            summary="no EC2 signal could be read for a node group that can launch",
+            summary="no EC2 signal was read for a node group that can launch",
             groups=groups,
             not_known=[line for group in groups for line in _not_known(group)],
         )

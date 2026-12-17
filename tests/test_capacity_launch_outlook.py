@@ -258,7 +258,7 @@ def test_a_spot_score_that_cannot_be_read_is_unknown_never_poor(
     reader, _factory = _reader(checker)
     outlook = reader.region_outlook(_REGION, _pcs(_group("gpu", "SPOT", ("p5.48xlarge",))))
     assert (outlook.outlook, outlook.penalty, outlook.best_group) == ("unknown", 0.0, None)
-    assert outlook.summary == "no EC2 signal could be read for a node group that can launch"
+    assert outlook.summary == "no EC2 signal was read for a node group that can launch"
     [reading] = outlook.groups[0].readings
     assert reading.outlook == "unknown"
     assert reading.spot_pool == "hpc-8x-training"
@@ -465,7 +465,7 @@ def test_an_unread_group_does_not_hide_a_poor_one_and_the_better_of_two_wins() -
 def test_outlook_reason() -> None:
     assert outlook_reason(LaunchOutlook("not_assessed", summary="idle")) is None
     assert outlook_reason(LaunchOutlook("unknown")) == (
-        "EC2 launch outlook unknown (no signal could be read)"
+        "EC2 launch outlook unknown (no signal was read)"
     )
     assert outlook_reason(LaunchOutlook("poor", summary="node group gpu, p5.48xlarge: x")) == (
         "EC2 launch outlook poor (node group gpu, p5.48xlarge: x)"

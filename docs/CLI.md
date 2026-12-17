@@ -986,7 +986,7 @@ if given), and the Region's job queue. `--backend pcs` considers only Regions ru
 compute nodes its node groups can launch, and Slurm's pending jobs; a Region with no idle
 Slurm node also gets an EC2 launch outlook for those nodes (the Spot placement score of a
 Spot node group's instance pool, the On-Demand estimate for an On-Demand group), which
-costs it as much as 25 pending jobs when poor and 10 when fair. Each entry of
+costs it as much as 25 pending jobs when poor and 10 when fair. Each PCS entry of
 `all_regions` carries `launch_outlook`: the outlook, its penalty, the node groups and
 readings it came from, and `not_known`, the signals that could not be read (they cost
 nothing). Both fail when no Region runs the backend instead of falling back to the

@@ -1445,7 +1445,7 @@ def test_pcs_ranking_says_when_the_winners_launch_outlook_is_unknown() -> None:
         result = _recommend(checker, regions, backend=BACKEND_PCS)
     # An outlook that could not be read costs nothing and says so.
     assert result["score"] == 0.0
-    assert result["reason"].endswith(", EC2 launch outlook unknown (no signal could be read)")
+    assert result["reason"].endswith(", EC2 launch outlook unknown (no signal was read)")
     assert result["launch_outlook"]["not_known"] == [
         "cpu c6i.large On-Demand estimate: the estimate failed: denied"
     ]

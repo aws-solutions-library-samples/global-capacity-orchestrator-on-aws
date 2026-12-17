@@ -1256,7 +1256,7 @@ def _launch_outlook_reasons(
     outlooks: dict[str, LaunchOutlook],
     winner: str,
 ) -> list[str]:
-    """The PCS ranking's notes on EC2 capacity: the winner's launch outlook, and whom it passed.
+    """The PCS ranking's EC2 capacity notes: the winner's outlook and the Region it passed.
 
     ``ranked`` holds each Region's sort key and entry. The Region that would
     have won had no launch outlook been scored is named when it is not the
@@ -1270,8 +1270,9 @@ def _launch_outlook_reasons(
     def without_outlook(
         item: tuple[tuple[float, int, int, str], dict[str, Any]],
     ) -> tuple[float, int, int, str]:
-        (score, headroom, idle, region), _entry = item
-        return (score - outlooks[region].penalty, headroom, idle, region)
+        """The Region's sort key with its launch outlook taken out of the score."""
+        (score, headroom_key, idle_key, region), _entry = item
+        return (score - outlooks[region].penalty, headroom_key, idle_key, region)
 
     passed = min(ranked, key=without_outlook)[0][3]
     if passed != winner:
