@@ -67,6 +67,9 @@ _EXECUTION_POLL_SECONDS = 10.0
 _CREATE_VISIBILITY_ATTEMPTS = 15
 _CREATE_VISIBILITY_RETRY_SECONDS = 2.0
 
+#: Statuses of a change set that is being, or has been, deleted: as good as absent.
+_DELETED_STATUSES = frozenset({"DELETE_PENDING", "DELETE_IN_PROGRESS", "DELETE_COMPLETE"})
+
 #: CloudFormation's ``StatusReason`` for a change set with nothing to change.
 _EMPTY_CHANGE_SET_REASONS = (
     "submitted information didn't contain changes",
@@ -91,27 +94,35 @@ class PreparedChangeSet:
     changes: list[Any] = field(default_factory=list)
     #: The changes of each nested stack's change set, by its ID.
     nested: dict[str, list[Any]] = field(default_factory=dict)
+    #: Whether CDK finished preparing it (exited 0, within its timeout).
+    prepared_by_cdk: bool = True
 
     @property
     def empty(self) -> bool:
         """Whether there is nothing to change: no change set, or an empty one."""
-        if not self.change_set_id:
+        if not self.change_set_id or self.status in _DELETED_STATUSES:
             return True
         reason = " ".join(self.status_reason.split()).lower()
         return self.status == "FAILED" and any(text in reason for text in _EMPTY_CHANGE_SET_REASONS)
 
     @property
     def failure(self) -> str | None:
-        """Why the change set cannot be executed, or ``None`` when it can (or is empty)."""
-        if self.empty or (
-            self.status == "CREATE_COMPLETE" and self.execution_status == "AVAILABLE"
-        ):
+        """Why the change set must not be executed, or ``None`` when it can be (or is empty).
+
+        A change set CDK did not finish preparing is never executed, even one
+        CloudFormation reports ready.
+        """
+        if self.empty:
             return None
+        state = f"{self.status or 'unknown'}/{self.execution_status or 'unknown'}"
+        ready = self.status == "CREATE_COMPLETE" and self.execution_status == "AVAILABLE"
+        if ready and self.prepared_by_cdk:
+            return None
+        if ready:
+            return f"CDK stopped before it finished preparing the change set (it is {state})"
         reason = " ".join(self.status_reason.split())
-        return (
-            f"CloudFormation could not prepare the change set: it is "
-            f"{self.status or 'unknown'}/{self.execution_status or 'unknown'}"
-            + (f" ({reason})" if reason else "")
+        return f"CloudFormation could not prepare the change set: it is {state}" + (
+            f" ({reason})" if reason else ""
         )
 
 
@@ -158,6 +169,9 @@ class InPlaceUpdateMixin(DeployMixin):
         creates a change set, and one CloudFormation does not show yet is read
         again for up to half a minute instead of being taken for "no changes".
 
+        A change set left under ``change_set_name`` by an earlier run is deleted
+        before CDK runs, so the one described afterwards is this run's.
+
         Raises:
             RuntimeError: CDK failed and left no change set to explain why, a
                 new stack's change set never became visible, or the run was
@@ -200,6 +214,9 @@ class InPlaceUpdateMixin(DeployMixin):
             output_dir=None,
         )
         command += ["--method", "prepare-change-set", "--change-set-name", change_set_name]
+        cfn = boto3.client("cloudformation", region_name=region)
+        # Whatever carries this name after CDK runs is then this run's.
+        self._delete_earlier_change_set(cfn, stack_name, change_set_name)
         env = {"CDK_DOCKER": runtime} if not os.environ.get("CDK_DOCKER") else None
         timeout = float(os.environ.get("GCO_CDK_DEPLOY_TIMEOUT_SECONDS", "3600"))
         try:
@@ -212,23 +229,45 @@ class InPlaceUpdateMixin(DeployMixin):
         if self._cdk_cancel_event.is_set():
             raise RuntimeError(f"Cancelled while preparing the change set of {stack_name}")
 
-        cfn = boto3.client("cloudformation", region_name=region)
         prepared = self._describe_in_place_change_set(cfn, stack_name, region, change_set_name)
-        if not prepared_by_cdk and not prepared.change_set_id:
+        prepared.prepared_by_cdk = prepared_by_cdk
+        if not prepared_by_cdk and prepared.empty:
             raise RuntimeError(
                 f"CDK could not prepare a change set for {stack_name}; its output above says why"
             )
         for _attempt in range(_CREATE_VISIBILITY_ATTEMPTS if creates_stack else 0):
-            if prepared.change_set_id:
+            if not prepared.empty:
                 break
             time.sleep(_CREATE_VISIBILITY_RETRY_SECONDS)
             prepared = self._describe_in_place_change_set(cfn, stack_name, region, change_set_name)
-        if creates_stack and not prepared.change_set_id:
+            prepared.prepared_by_cdk = prepared_by_cdk
+        if creates_stack and prepared.empty:
             raise RuntimeError(
                 f"CDK reported a change set for the new stack {stack_name}, but CloudFormation "
                 f"does not show {change_set_name}"
             )
         return prepared
+
+    def _delete_earlier_change_set(self, cfn: Any, stack_name: str, change_set_name: str) -> None:
+        """Delete a change set an earlier run left under ``change_set_name``.
+
+        CDK replaces a same-name change set only when it prepares a new one; when
+        it finds nothing to change it leaves an old one in place, which would
+        then be read, and could be executed, as this run's.
+
+        Raises:
+            RuntimeError: CloudFormation refused, so what CDK prepares next could
+                not be told apart from what was there.
+        """
+        try:
+            cfn.delete_change_set(ChangeSetName=change_set_name, StackName=stack_name)
+        except ClientError as exc:
+            if self._change_set_missing(exc) or self._stack_missing(exc):
+                return
+            raise RuntimeError(
+                f"Could not delete the change set {change_set_name} an earlier run left on "
+                f"{stack_name}: {exc}"
+            ) from exc
 
     def _check_before_in_place_update(self, stack_name: str) -> None:
         """The checks a deploy makes before CDK runs that ask AWS about the stack."""

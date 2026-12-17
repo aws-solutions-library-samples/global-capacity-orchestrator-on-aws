@@ -3,8 +3,10 @@
 `StackManager`'s in-place methods with CDK, boto3 and the deploy helpers
 faked: the stack-status read, the deterministic change-set name, preparing a
 change set (the deploy checks a real run makes and a preview skips, the exact
-`cdk deploy --exclusively --method prepare-change-set` command, CDK failures,
-timeouts, cancellation, a new stack's change set that shows up late or never),
+`cdk deploy --exclusively --method prepare-change-set` command, the earlier
+run's same-name change set deleted first, CDK failures and timeouts, a ready
+change set CDK did not finish, cancellation, a new stack's change set that
+shows up late or never),
 describing it (missing change sets, every page, nested stacks' change sets),
 executing it (the wait that does not trust a stack that reads settled before
 its change set does, the lifecycle policies after success, the failure
@@ -114,6 +116,15 @@ def _stack_change(change_set_id: str | None, resource_type: str = "AWS::CloudFor
             "CloudFormation could not prepare the change set: it is "
             "CREATE_COMPLETE/EXECUTE_COMPLETE",
             id="already-executed",
+        ),
+        pytest.param({"status": "DELETE_COMPLETE"}, True, None, id="deleted"),
+        pytest.param({"status": "DELETE_IN_PROGRESS"}, True, None, id="being-deleted"),
+        pytest.param(
+            {"prepared_by_cdk": False},
+            False,
+            "CDK stopped before it finished preparing the change set (it is "
+            "CREATE_COMPLETE/AVAILABLE)",
+            id="ready-but-cdk-did-not-finish",
         ),
     ],
 )
@@ -663,3 +674,51 @@ def test_the_deploy_all_order_is_the_order_deploy_orchestrated_deploys_in(projec
         ok, _successful, _failed = manager.deploy_orchestrated(require_approval=False)
     assert ok is True
     assert deployed == get_deploy_all_order(stacks, project_name=project)
+
+
+def test_an_earlier_change_set_of_the_same_name_is_deleted_before_cdk_runs(harness: Any) -> None:
+    harness.cfn.delete_change_set.side_effect = lambda **_kw: harness.order.append("delete")
+    _prepare(harness)
+    harness.cfn.delete_change_set.assert_called_once_with(
+        ChangeSetName="gco-in-place-v9-12-0-abc", StackName="gco-us-east-1"
+    )
+    assert harness.order[-2:] == ["delete", "_run_cdk"]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        client_error("ChangeSetNotFound", operation="DeleteChangeSet"),
+        client_error("ValidationError", message="Stack [gco-us-east-1] does not exist"),
+    ],
+)
+def test_no_earlier_change_set_is_fine(harness: Any, error: Exception) -> None:
+    harness.cfn.delete_change_set.side_effect = error
+    assert _prepare(harness).change_set_id == _CHANGE_SET_ID
+
+
+def test_an_earlier_change_set_that_cannot_be_deleted_stops_before_cdk(harness: Any) -> None:
+    harness.cfn.delete_change_set.side_effect = client_error(
+        "AccessDenied", operation="DeleteChangeSet"
+    )
+    with pytest.raises(RuntimeError, match="Could not delete the change set gco-in-place"):
+        _prepare(harness)
+    harness.fakes["_run_cdk"].assert_not_called()
+
+
+def test_a_ready_change_set_cdk_did_not_finish_preparing_is_not_executable(harness: Any) -> None:
+    harness.fakes["_run_cdk"].side_effect = subprocess.TimeoutExpired(["cdk"], 1)
+    prepared = _prepare(harness)
+    assert prepared.prepared_by_cdk is False
+    assert prepared.failure is not None
+    assert prepared.failure.startswith("CDK stopped before it finished preparing")
+
+
+def test_a_new_stacks_change_set_still_being_deleted_is_read_again(harness: Any) -> None:
+    harness.cfn.describe_change_set.side_effect = [
+        _described(Status="DELETE_IN_PROGRESS"),
+        _described(),
+    ]
+    prepared = _prepare(harness, creates_stack=True)
+    assert prepared.status == "CREATE_COMPLETE" and prepared.prepared_by_cdk is True
+    assert harness.cfn.describe_change_set.call_count == 2
