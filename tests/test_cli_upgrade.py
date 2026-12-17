@@ -752,6 +752,7 @@ def test_the_in_place_check_without_a_preview_says_why_in_json() -> None:
         pytest.param("runtime", id="no-container-runtime"),
         pytest.param("upgrade-error", id="rejected-cdk-json"),
         pytest.param("asset-permissions", id="owner-only-sources"),
+        pytest.param("unexpected", id="cdk-list-failed"),
     ],
 )
 def test_a_preview_that_cannot_start_exits_1(failure: str) -> None:
@@ -762,13 +763,18 @@ def test_a_preview_that_cannot_start_exits_1(failure: str) -> None:
             engine.patches["require_container_runtime"].side_effect = UpgradeError("no runtime")
         elif failure == "upgrade-error":
             engine.patches["run_in_place_cycle"].side_effect = UpgradeError("rejects cdk.json")
-        else:
+        elif failure == "asset-permissions":
             engine.patches["run_in_place_cycle"].side_effect = AssetPermissionError("owner-only")
+        else:
+            engine.patches["run_in_place_cycle"].side_effect = RuntimeError("cdk list failed")
         result = _invoke(["--check", "--in-place"])
     assert result.exit_code == 1
-    assert {"runtime": "no runtime", "upgrade-error": "rejects cdk.json"}.get(
-        failure, "owner-only"
-    ) in result.output
+    assert {
+        "runtime": "no runtime",
+        "upgrade-error": "rejects cdk.json",
+        "asset-permissions": "owner-only",
+        "unexpected": "The in-place preview could not run: cdk list failed. It changed no stack",
+    }[failure] in result.output
 
 
 def test_the_in_place_confirmation_states_the_guarantee() -> None:

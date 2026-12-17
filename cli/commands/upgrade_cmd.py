@@ -269,6 +269,11 @@ def _check_in_place(
             )
         except (AssetPermissionError, UpgradeError) as e:
             raise GCOError(str(e)) from e
+        except Exception as e:
+            raise GCOError(
+                f"The in-place preview could not run: {e}. It changed no stack; a change set "
+                "it prepared changes nothing unless executed."
+            ) from e
     else:
         skipped = (
             f"No preview: the checkout holds {plan.checkout.ref} (VERSION "
