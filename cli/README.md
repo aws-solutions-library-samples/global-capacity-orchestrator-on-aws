@@ -109,6 +109,7 @@ GPU capacity checking, region recommendation, and AI-powered advisory.
 | `advisor.py` | AI-powered capacity recommendations via Amazon [Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/what-is-bedrock.html) |
 | `backends.py` | Per-Region SageMaker HyperPod and AWS PCS capacity (cluster health, HyperPod GPU pool, PCS node-group headroom and Slurm queue) behind `recommend-region --backend` |
 | `blocks.py` | Capacity Block search primitives: duration math, instance-type normalization, offering pricing, de-dup and sort helpers |
+| `data_locality.py` | Where a job's input data is (`--data`, `--dataset`) and what moving it into each Region would cost, priced with the AWS Price List; the data term the Region ranking weighs |
 | `history.py` | DynamoDB-backed time-series store behind `gco capacity history` |
 | `models.py` | Data models for capacity responses |
 | `multi_region.py` | Cross-region capacity aggregation and comparison, including the HyperPod- and PCS-only rankings |
