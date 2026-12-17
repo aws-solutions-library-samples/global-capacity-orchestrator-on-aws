@@ -64,6 +64,8 @@ _GPU_REQUESTED_METRIC = "ClusterGpuRequested"
 NO_GPU_NODES_REASON = "no GPU nodes running (Auto Mode launches them on demand)"
 #: The regional API route the PCS ranking reads Slurm's queue from.
 _SLURM_STATUS_PATH = "/api/v1/slurm/status"
+#: The regional API route the PCS ranking reads each Slurm node's state from.
+_SLURM_NODES_PATH = "/api/v1/slurm/nodes"
 
 
 def _missing_scored_signal_count(capacity: RegionCapacity) -> int:
@@ -344,6 +346,9 @@ class MultiRegionCapacityChecker:
                 slurm_status=lambda: aws_client.call_api(
                     "GET", _SLURM_STATUS_PATH, region=region, params={"backend": BACKEND_PCS}
                 ),
+                slurm_nodes=lambda: aws_client.call_api(
+                    "GET", _SLURM_NODES_PATH, region=region, params={"backend": BACKEND_PCS}
+                ),
             )
         return capacity
 
@@ -491,7 +496,11 @@ class MultiRegionCapacityChecker:
                 instance_type=instance_type,
             )
         if backend == BACKEND_PCS:
-            return self._pcs_recommend(self.get_all_regions_capacity(backend=backend))
+            return self._pcs_recommend(
+                self.get_all_regions_capacity(backend=backend),
+                instance_type=instance_type,
+                gpu_count=gpu_count or min_gpus,
+            )
 
         capacities = self.get_all_regions_capacity()
 
@@ -963,7 +972,53 @@ class MultiRegionCapacityChecker:
             "ineligible_regions": ineligible,
         }
 
-    def _pcs_recommend(self, capacities: list[RegionCapacity]) -> dict[str, Any]:
+    def _pcs_shape(
+        self, cap: RegionCapacity, pcs: PcsCapacity, instance_type: str | None, gpu_count: int
+    ) -> dict[str, Any] | None:
+        """The headroom of the node groups that can launch the asked-for shape.
+
+        A group matches when it lists ``instance_type`` (when given) and, for a
+        ``gpu_count``, an instance type with GPUs (EC2's count, looked up once per
+        type). ``required_instances`` is ``gpu_count`` over the smallest matching
+        type's GPUs, at least one. ``matching_headroom`` is ``None`` when a
+        matching group's maximum or a matching type's GPU count is unknown.
+        Returns ``None`` when no group matches.
+        """
+        wanted = blocks.normalize_instance_type(instance_type)[0] if instance_type else None
+        lookup = self._ml_gpu_lookup(cap.region) if gpu_count > 0 else None
+        names: list[str] = []
+        room: list[int | None] = []
+        gpus_per_instance: list[int] = []
+        unknown_gpus = False
+        for group in pcs.node_groups:
+            types = [t for t in group.instance_types if wanted is None or t == wanted]
+            if lookup is not None:
+                counts = {t: lookup(t) for t in types}
+                unknown_gpus = unknown_gpus or None in counts.values()
+                types = [t for t, n in counts.items() if n is None or n > 0]
+                gpus_per_instance.extend(n for t, n in counts.items() if t in types and n)
+            if types:
+                names.append(group.name or group.id)
+                room.append(group.headroom)
+        if not names:
+            return None
+        known = None not in room and not unknown_gpus
+        required = 1
+        if gpu_count > 0 and gpus_per_instance:
+            required = math.ceil(gpu_count / min(gpus_per_instance))
+        return {
+            "matching_node_groups": names,
+            "matching_headroom": sum(r for r in room if r is not None) if known else None,
+            "required_instances": required,
+        }
+
+    def _pcs_recommend(
+        self,
+        capacities: list[RegionCapacity],
+        *,
+        instance_type: str | None = None,
+        gpu_count: int = 0,
+    ) -> dict[str, Any]:
         """Rank the Regions whose regional stack publishes an AWS PCS cluster.
 
         Lower scores win. A Region scores 1000 for each of: a cluster that is
@@ -972,10 +1027,19 @@ class MultiRegionCapacityChecker:
         500 when its compute node groups are at their maximum with no idle
         Slurm node, so new work would wait; then ``pending Slurm jobs x 10 +
         running Slurm jobs x 5``. Ties go to the larger headroom (instances the
-        node groups may still launch), then more idle nodes, then the Region
-        name. The Region's EKS job queue plays no part: Slurm work never goes
-        through it.
+        ``ACTIVE`` node groups may still launch), then more idle nodes, then
+        the Region name. The Region's EKS job queue plays no part: Slurm work
+        never goes through it.
+
+        With ``instance_type`` or ``gpu_count`` the ranking is shape-aware: only
+        the node groups that can launch the shape count (see :meth:`_pcs_shape`).
+        A Region whose node groups were read and none matches is not eligible.
+        The 500 applies when the matching groups cannot launch the instances the
+        shape needs (idle nodes are not tied to a group, so they do not lift it),
+        an unknown matching headroom scores 1000 unless the node groups were
+        already unreadable, and ties go to the matching headroom.
         """
+        shaped = bool(instance_type) or gpu_count > 0
         eligible: list[tuple[tuple[float, int, int, str], dict[str, Any]]] = []
         ineligible: list[dict[str, str]] = []
         for cap in capacities:
@@ -988,6 +1052,18 @@ class MultiRegionCapacityChecker:
             idle = pcs.slurm_idle_nodes
             exhausted = headroom == 0 and not idle
             penalty = 0.0
+            shape: dict[str, Any] | None = None
+            groups_read = "nodes" not in pcs.unavailable_signals or bool(pcs.node_groups)
+            if shaped and groups_read:
+                shape = self._pcs_shape(cap, pcs, instance_type, gpu_count)
+                if shape is None:
+                    reason = _no_pcs_group_reason(instance_type, gpu_count)
+                    ineligible.append({"region": cap.region, "reason": reason})
+                    continue
+                headroom = shape["matching_headroom"]
+                exhausted = headroom is not None and headroom < shape["required_instances"]
+                if headroom is None and "nodes" not in pcs.unavailable_signals:
+                    penalty += _TELEMETRY_MISSING_SIGNAL_PENALTY
             if not pcs.healthy:
                 penalty += _TELEMETRY_MISSING_SIGNAL_PENALTY
             if exhausted:
@@ -1007,10 +1083,12 @@ class MultiRegionCapacityChecker:
                 "telemetry_errors": (cap.telemetry_errors + pcs.errors) or None,
                 "unavailable_scored_signals": len(pcs.unavailable_signals),
                 "healthy": pcs.healthy,
-                "headroom": headroom,
+                "headroom": pcs.headroom,
                 "exhausted": exhausted,
                 "pcs": asdict(pcs),
             }
+            if shape is not None:
+                entry.update(shape)
             eligible.append(((score, -(headroom or 0), -(idle or 0), cap.region), entry))
 
         if not eligible:
@@ -1022,35 +1100,9 @@ class MultiRegionCapacityChecker:
         pcs = next(cap for cap in capacities if cap.region == best["region"]).pcs
         assert pcs is not None  # nosec B101  # eligible entries all carry a cluster
 
-        reasons = []
-        if "cluster" in pcs.unavailable_signals:
-            reasons.append("PCS cluster could not be read")
-        elif pcs.healthy:
-            reasons.append("PCS cluster ACTIVE")
-        else:
-            reasons.append(f"PCS cluster {pcs.status or 'in an unknown state'}")
-        if "nodes" in pcs.unavailable_signals:
-            reasons.append("node groups unreadable")
-        else:
-            reasons.append(
-                f"{pcs.running_nodes} of {pcs.max_nodes} compute nodes launched, "
-                f"{pcs.headroom} more can launch"
-            )
-        if "slurm" in pcs.unavailable_signals:
-            reasons.append("Slurm status unavailable")
-        else:
-            pending = pcs.slurm_pending_jobs or 0
-            reasons.append(
-                "no pending Slurm jobs" if pending == 0 else f"{pending} pending Slurm jobs"
-            )
-            if pcs.slurm_idle_nodes:
-                reasons.append(f"{pcs.slurm_idle_nodes} idle Slurm nodes")
-        if best["exhausted"]:
-            reasons.append("at capacity: new work would wait")
-
         return {
             "region": best["region"],
-            "reason": ", ".join(reasons),
+            "reason": ", ".join(_pcs_reasons(pcs, best)),
             "score": best["score"],
             "backend": BACKEND_PCS,
             "scoring_method": "pcs",
@@ -1062,6 +1114,50 @@ class MultiRegionCapacityChecker:
             "all_regions": ranked,
             "ineligible_regions": ineligible,
         }
+
+
+def _no_pcs_group_reason(instance_type: str | None, gpu_count: int) -> str:
+    """Why a Region whose PCS node groups were read cannot launch the asked-for shape."""
+    what = instance_type or "an instance type"
+    return f"no PCS compute node group launches {what}{' with GPUs' if gpu_count > 0 else ''}"
+
+
+def _pcs_reasons(pcs: PcsCapacity, best: dict[str, Any]) -> list[str]:
+    """The human reasons for the PCS ranking's winner."""
+    reasons = []
+    if "cluster" in pcs.unavailable_signals:
+        reasons.append("PCS cluster could not be read")
+    elif pcs.healthy:
+        reasons.append("PCS cluster ACTIVE")
+    else:
+        reasons.append(f"PCS cluster {pcs.status or 'in an unknown state'}")
+    if "nodes" in pcs.unavailable_signals and not pcs.node_groups:
+        reasons.append("node groups unreadable")
+    elif pcs.headroom is None:
+        reasons.append(f"{pcs.running_nodes} compute nodes launched, headroom unknown")
+    else:
+        reasons.append(
+            f"{pcs.running_nodes} of {pcs.max_nodes} compute nodes launched, "
+            f"{pcs.headroom} more can launch"
+        )
+    if pcs.inactive_node_groups:
+        reasons.append(f"node groups not ACTIVE: {', '.join(pcs.inactive_node_groups)}")
+    if "matching_node_groups" in best:
+        room = best["matching_headroom"]
+        reasons.append(
+            f"{'unknown' if room is None else room} more instances can launch in "
+            f"{', '.join(best['matching_node_groups'])} (needs {best['required_instances']})"
+        )
+    if "slurm" in pcs.unavailable_signals:
+        reasons.append("Slurm status unavailable")
+    else:
+        pending = pcs.slurm_pending_jobs or 0
+        reasons.append("no pending Slurm jobs" if pending == 0 else f"{pending} pending Slurm jobs")
+        if pcs.slurm_idle_nodes:
+            reasons.append(f"{pcs.slurm_idle_nodes} idle Slurm nodes")
+    if best["exhausted"]:
+        reasons.append("at capacity: new work would wait")
+    return reasons
 
 
 def compute_price_trend(prices: list[float]) -> dict[str, Any]:

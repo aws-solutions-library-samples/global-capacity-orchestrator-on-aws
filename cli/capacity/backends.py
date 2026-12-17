@@ -23,7 +23,11 @@ What each backend can tell the picker from outside the cluster:
   compute node groups' scaling bounds, the instances PCS has launched for
   them (the ``aws:pcs:compute-node-group-id`` tag) and, through the regional
   API, Slurm's pending and running jobs and idle nodes. Headroom is how many
-  more instances the groups may launch.
+  more instances the ``ACTIVE`` groups may launch; a group whose
+  ``maxInstanceCount`` cannot be read leaves the headroom unknown, not zero.
+  An idle node is one whose Slurm state is ``IDLE`` with no flag that stops
+  Slurm starting work on it now (``POWERED_DOWN``, ``DRAIN``, ``DOWN`` and the
+  rest of :data:`SLURM_BLOCKING_NODE_FLAGS`).
 """
 
 from __future__ import annotations
@@ -51,6 +55,7 @@ __all__ = [
     "BACKEND_EKS",
     "BACKEND_HYPERPOD",
     "BACKEND_PCS",
+    "SLURM_BLOCKING_NODE_FLAGS",
     "HyperpodCapacity",
     "HyperpodInstanceGroup",
     "NoEligibleRegionError",
@@ -60,6 +65,7 @@ __all__ = [
     "hyperpod_capacity",
     "ml_instance_type",
     "pcs_capacity",
+    "slurm_node_is_idle",
     "sum_gpus",
 ]
 
@@ -80,9 +86,44 @@ PCS_HEALTHY_STATUS = "ACTIVE"
 #: instance at launch, so a ``pending`` one is capacity already spoken for.
 _LAUNCHED_INSTANCE_STATES = ("pending", "running")
 
+#: Slurm node state flags under which Slurm will not start new work on a node
+#: now, or the node is not up yet: a node carrying any of them is not idle even
+#: when its base state is ``IDLE``. A powered-down cloud node, which is what
+#: every not-yet-launched PCS node is, reports ``IDLE`` plus ``POWERED_DOWN``.
+SLURM_BLOCKING_NODE_FLAGS = frozenset(
+    {
+        "BLOCKED",
+        "COMPLETING",
+        "DOWN",
+        "DRAIN",
+        "DYNAMIC_FUTURE",
+        "ERROR",
+        "FAIL",
+        "FUTURE",
+        "INVALID",
+        "INVALID_REG",
+        "MAINTENANCE",
+        "NOT_RESPONDING",
+        "PLANNED",
+        "POWER_DOWN",
+        "POWER_DOWN_ASAP",
+        "POWER_DOWN_FORCE",
+        "POWER_DRAIN",
+        "POWER_UP",
+        "POWERED_DOWN",
+        "POWERING_DOWN",
+        "POWERING_UP",
+        "REBOOT_ISSUED",
+        "REBOOT_REQUESTED",
+        "RESERVED",
+        "UNKNOWN",
+    }
+)
+
 ClientFactory = Callable[..., Any]
 GpuLookup = Callable[[str], int | None]
 SlurmStatusReader = Callable[[], Mapping[str, Any]]
+SlurmNodesReader = Callable[[], Any]
 
 
 class NoEligibleRegionError(RuntimeError):
@@ -233,10 +274,26 @@ class PcsNodeGroup:
     status: str
     instance_types: list[str] = field(default_factory=list)
     min_nodes: int = 0
-    max_nodes: int = 0
+    #: ``scalingConfiguration.maxInstanceCount``; ``None`` when PCS reported
+    #: none or a value that is not a whole number of instances.
+    max_nodes: int | None = 0
     #: Instances PCS has launched for the group (pending or running); ``None``
     #: when EC2 could not be asked.
     running: int | None = None
+
+    @property
+    def active(self) -> bool:
+        """Whether PCS reports the group ``ACTIVE``, so it can launch instances."""
+        return self.status == PCS_HEALTHY_STATUS
+
+    @property
+    def headroom(self) -> int | None:
+        """Instances the group may still launch: 0 unless ``ACTIVE``, ``None`` when unknown."""
+        if not self.active:
+            return 0
+        if self.max_nodes is None or self.running is None:
+            return None
+        return max(0, self.max_nodes - self.running)
 
 
 @dataclass
@@ -258,8 +315,11 @@ class PcsCapacity:
     #: Sums over the compute node groups; ``None`` when they could not be read.
     max_nodes: int | None = None
     running_nodes: int | None = None
-    #: Instances the compute node groups may still launch (``max - running``).
+    #: Instances the ``ACTIVE`` compute node groups may still launch
+    #: (``max - running``); ``None`` when any of their maximums is unknown.
     headroom: int | None = None
+    #: Compute node groups PCS does not report ``ACTIVE``; they add no headroom.
+    inactive_node_groups: list[str] = field(default_factory=list)
     #: Slurm's view through the regional API; ``None`` when it could not be read.
     slurm_pending_jobs: int | None = None
     slurm_running_jobs: int | None = None
@@ -296,11 +356,18 @@ def _compute_node_groups(pcs: Any, cluster_id: str, login_group_id: str) -> list
                         for config in detail.get("instanceConfigs") or []
                         if config.get("instanceType")
                     ],
-                    min_nodes=int(scaling.get("minInstanceCount") or 0),
-                    max_nodes=int(scaling.get("maxInstanceCount") or 0),
+                    min_nodes=_whole_number(scaling.get("minInstanceCount")) or 0,
+                    max_nodes=_whole_number(scaling.get("maxInstanceCount")),
                 )
             )
     return groups
+
+
+def _whole_number(value: Any) -> int | None:
+    """A non-negative instance count, or ``None`` when ``value`` is not one."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
 
 
 def _launched_instances_by_group(ec2: Any, group_ids: list[str]) -> dict[str, int]:
@@ -333,12 +400,52 @@ def _state_count(by_state: Any, state: str) -> int:
         return 0
 
 
+def slurm_node_is_idle(node: Any) -> bool:
+    """Whether a ``GET /api/v1/slurm/nodes`` entry is a node Slurm can start work on now.
+
+    Its state flags include ``IDLE`` and none of :data:`SLURM_BLOCKING_NODE_FLAGS`,
+    and the regional API did not mark it scaled in.
+    """
+    if not isinstance(node, Mapping) or node.get("scaled_in") is True:
+        return False
+    states = node.get("state")
+    flags = {str(state).upper() for state in (states if isinstance(states, list) else [states])}
+    return "IDLE" in flags and not flags & SLURM_BLOCKING_NODE_FLAGS
+
+
+def _idle_nodes(nodes: Any) -> int:
+    """How many entries of the API's ``/slurm/nodes`` answer are idle (see above)."""
+    items = nodes.get("nodes") if isinstance(nodes, Mapping) else None
+    if not isinstance(items, list):
+        raise ValueError("the Slurm nodes answer has no node list")
+    return sum(1 for node in items if slurm_node_is_idle(node))
+
+
+def _sum_headroom(capacity: PcsCapacity, groups: list[PcsNodeGroup]) -> None:
+    """Fill the node totals and the headroom of the ``ACTIVE`` groups, unknown kept unknown."""
+    capacity.node_groups = groups
+    capacity.inactive_node_groups = [group.name or group.id for group in groups if not group.active]
+    capacity.running_nodes = sum(group.running or 0 for group in groups)
+    maximums = [group.max_nodes for group in groups]
+    capacity.max_nodes = None if None in maximums else sum(m for m in maximums if m is not None)
+    room = [group.headroom for group in groups]
+    capacity.headroom = None if None in room else sum(r for r in room if r is not None)
+    unknown = [group.name or group.id for group in groups if group.headroom is None]
+    if unknown:
+        capacity.unavailable_signals.append("nodes")
+        capacity.errors.append(
+            "maxInstanceCount of PCS compute node group(s) "
+            f"{', '.join(unknown)} could not be read; headroom unknown, not zero"
+        )
+
+
 def pcs_capacity(
     region: str,
     outputs: Mapping[str, str] | None,
     *,
     client_factory: ClientFactory,
     slurm_status: SlurmStatusReader,
+    slurm_nodes: SlurmNodesReader | None = None,
 ) -> PcsCapacity:
     """The Region's PCS cluster as its stack outputs, PCS, EC2 and Slurm describe it.
 
@@ -346,6 +453,10 @@ def pcs_capacity(
     unreadable, reported as the ``cluster`` signal missing). ``slurm_status``
     fetches ``GET /api/v1/slurm/status?backend=pcs`` from the regional API; the
     three sources are read independently so one failure costs one signal.
+    ``slurm_nodes`` fetches ``GET /api/v1/slurm/nodes?backend=pcs``; when given,
+    the idle count comes from each node's whole state (see
+    :func:`slurm_node_is_idle`) and a failed read is the ``slurm`` signal.
+    Without it the status document's per-flag ``IDLE`` count is used.
     """
     if outputs is None:
         return PcsCapacity(
@@ -391,10 +502,7 @@ def pcs_capacity(
     else:
         for group in groups:
             group.running = launched.get(group.id, 0)
-        capacity.node_groups = groups
-        capacity.max_nodes = sum(group.max_nodes for group in groups)
-        capacity.running_nodes = sum(group.running or 0 for group in groups)
-        capacity.headroom = sum(max(0, group.max_nodes - (group.running or 0)) for group in groups)
+        _sum_headroom(capacity, groups)
 
     try:
         status = slurm_status()
@@ -409,5 +517,20 @@ def pcs_capacity(
         node_states = nodes.get("by_state") if isinstance(nodes, Mapping) else None
         capacity.slurm_pending_jobs = _state_count(job_states, "PENDING")
         capacity.slurm_running_jobs = _state_count(job_states, "RUNNING")
-        capacity.slurm_idle_nodes = _state_count(node_states, "IDLE")
+        if slurm_nodes is None:
+            capacity.slurm_idle_nodes = _state_count(node_states, "IDLE")
+    if slurm_nodes is not None:
+        _read_idle_nodes(capacity, region, slurm_nodes)
     return capacity
+
+
+def _read_idle_nodes(capacity: PcsCapacity, region: str, slurm_nodes: SlurmNodesReader) -> None:
+    """Count the idle Slurm nodes from the API's node list; a failure is the ``slurm`` signal."""
+    try:
+        capacity.slurm_idle_nodes = _idle_nodes(slurm_nodes())
+    except Exception as exc:
+        logger.debug("Failed to read Slurm nodes of PCS in %s: %s", region, exc)
+        capacity.slurm_idle_nodes = None
+        if "slurm" not in capacity.unavailable_signals:
+            capacity.unavailable_signals.append("slurm")
+        capacity.errors.append(f"Slurm nodes of the PCS backend could not be read: {exc}")

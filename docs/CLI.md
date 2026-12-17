@@ -946,9 +946,9 @@ gco capacity recommend-region [OPTIONS]
 | --- | --- | --- |
 | `--gpu` |  | Job requires GPUs (informational; name the GPUs with --gpu-count and the type with --instance-type, which the ranking uses). |
 | `--min-gpus` |  | Minimum GPUs required. Default: `0`. |
-| `--instance-type` | `-i` | Specific instance type for workload-aware scoring; with --backend hyperpod, the instance group type a Region must have. |
+| `--instance-type` | `-i` | Specific instance type for workload-aware scoring; with --backend hyperpod, the instance group type a Region must have; with --backend pcs, the type a compute node group must launch for its headroom to count. |
 | `--gpu-count` |  | Number of GPUs required. Default: `0`. |
-| `--backend` |  | Capacity pool to place on: eks (the Region's EKS cluster), hyperpod (only Regions running SageMaker HyperPod, ranked on the cluster's health and GPU pool), pcs (only Regions running AWS PCS, ranked on node-group headroom and the Slurm queue). One of: `eks`, `hyperpod`, `pcs`. Default: `eks`. |
+| `--backend` |  | Capacity pool to place on: eks (the Region's EKS cluster), hyperpod (only Regions running SageMaker HyperPod, ranked on the cluster's health and GPU pool), pcs (only Regions running AWS PCS, ranked on the ACTIVE node groups' headroom, idle Slurm nodes and the Slurm queue). One of: `eks`, `hyperpod`, `pcs`. Default: `eks`. |
 
 <!-- END CLI REFERENCE: gco capacity recommend-region -->
 
