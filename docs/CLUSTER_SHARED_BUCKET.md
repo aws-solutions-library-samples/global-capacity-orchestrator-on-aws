@@ -360,14 +360,19 @@ Recommendations:
   [Parquet](https://parquet.apache.org/docs/) file before uploading — one cross-region `PUT` is cheaper
   than thousands.
 - **Multi-region read patterns**: if every region needs the same
-  large dataset, copy it into each region with S3 Cross-Region
-  Replication or a scheduled copy job, and keep `Cluster_Shared_Bucket`
-  as the control-plane handoff. Copy into the region's
-  [persistent bucket](REGIONAL_PERSISTENT_BUCKET.md) when the copy
-  should outlive `gco upgrade`. The upgrade recreates the regional
-  stack, and with it `Regional_Shared_Bucket` under a new name, so a
-  replication rule or copy job that writes to that bucket has to be
-  pointed at the new one after every upgrade.
+  large dataset, copy it into each region's
+  [persistent bucket](REGIONAL_PERSISTENT_BUCKET.md#datasets) with
+  `gco datasets sync`, and keep `Cluster_Shared_Bucket` as the
+  control-plane handoff. The sync copies server-side and
+  incrementally, the copies survive `gco upgrade`, and a job finds
+  its region's copy under `datasets/<name>/`
+  ([CLI.md → Datasets Commands](CLI.md#datasets-commands)). It copies
+  when you run it: for continuous copies, set up S3 Cross-Region
+  Replication or a scheduled copy job, and point it at the persistent
+  bucket too. The upgrade recreates the regional stack, and with it
+  `Regional_Shared_Bucket` under a new name, so a replication rule or
+  copy job that writes to that bucket has to be pointed at the new one
+  after every upgrade.
 
 The example manifests print `sharedBucketRegion` at startup so operators
 can confirm the region-crossing behavior in practice.

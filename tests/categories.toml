@@ -24,6 +24,7 @@ modules = [
     "test_cdk_json_paths.py",
     "test_cli.py",
     "test_datasets.py",
+    "test_datasets_cmd.py",
     "test_log_redaction.py",
     "test_quotas.py",
     "test_quotas_cmd.py",

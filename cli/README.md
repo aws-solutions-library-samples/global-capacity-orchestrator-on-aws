@@ -23,6 +23,7 @@ The `gco` command-line interface for managing GCO infrastructure, jobs, inferenc
 | `inference.py` | Inference endpoint deployment, scaling, canary, and invocation |
 | `models.py` | Model weight upload, listing, and [S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html) URI management |
 | `storage.py` | Human-friendly GCO S3 bucket discovery (including each Region's persistent bucket) and incremental download/upload sync |
+| `datasets.py` | Dataset copies behind `gco datasets`: server-side, incremental copies of an S3 prefix into `datasets/<name>/` of each Region's persistent bucket, the manifest written after a sync without failures, `list`/`status`/`delete`, and `dataset_locations(name)`, the Regions that hold a complete copy ([docs](../docs/REGIONAL_PERSISTENT_BUCKET.md#datasets)) |
 | `ecr_replication.py` | Guard around the global stack's ECR replication configuration: refuses deploys and destroys that would delete or overwrite replication rules GCO did not create, and removes only GCO's rule after the global stack is destroyed |
 | `ecr_lifecycle.py` | Puts the project's ECR lifecycle policy (`gco/ecr_lifecycle_policy.py`) on repositories that have none, never replacing one: the repository `gco images init` (and `build`/`push`) finds, the image mirror's repositories and, after every successful regional `gco stacks deploy`, each `<project>/*` repository of the Region |
 | `status.py` | Fleet-wide status document assembly: independent section gathers, findings, degradation model |
@@ -72,6 +73,7 @@ Click command definitions that wire CLI flags to the business logic above.
 | `crossplane_cmd.py` | `gco crossplane status`, `open`, `screenshot` |
 | `dag_cmd.py` | `gco dag ...` |
 | `dashboard_cmd.py` | `gco dashboard start`, `serve`, `status`, `open`, `logs`, `stop` |
+| `datasets_cmd.py` | `gco datasets sync`, `list`, `status`, `uri`, `delete` |
 | `deps_cmd.py` | `gco deps scan` |
 | `examples_cmd.py` | `gco examples ...` |
 | `files_cmd.py` | `gco files ...` |
