@@ -20,10 +20,11 @@ What each backend can tell the picker from outside the cluster:
   agent does not run on HyperPod nodes; Kueue's queue usage has no API
   route), so the Region's shared job queue stands in for load.
 * **PCS**: the cluster behind the stack's ``PcsClusterId`` output, its
-  compute node groups' scaling bounds, the instances PCS has launched for
-  them (the ``aws:pcs:compute-node-group-id`` tag) and, through the regional
-  API, Slurm's pending and running jobs and idle nodes. Headroom is how many
-  more instances the groups may launch.
+  compute node groups' scaling bounds and purchase options, the instances
+  PCS has launched for them (the ``aws:pcs:compute-node-group-id`` tag) and,
+  through the regional API, Slurm's pending and running jobs and idle nodes.
+  Headroom is how many more instances the groups may launch; how likely EC2
+  is to supply them is :mod:`cli.capacity.launch_outlook`'s question.
 """
 
 from __future__ import annotations
@@ -79,6 +80,8 @@ PCS_HEALTHY_STATUS = "ACTIVE"
 #: Instance states counted as a node group's launched instances: PCS tags an
 #: instance at launch, so a ``pending`` one is capacity already spoken for.
 _LAUNCHED_INSTANCE_STATES = ("pending", "running")
+#: The purchase option PCS gives a compute node group that names none.
+PCS_DEFAULT_PURCHASE_OPTION = "ONDEMAND"
 
 ClientFactory = Callable[..., Any]
 GpuLookup = Callable[[str], int | None]
@@ -237,6 +240,14 @@ class PcsNodeGroup:
     #: Instances PCS has launched for the group (pending or running); ``None``
     #: when EC2 could not be asked.
     running: int | None = None
+    #: How the group buys its instances (``purchaseOption``): ``ONDEMAND``,
+    #: ``SPOT``, ``CAPACITY_BLOCK`` or ``INTERRUPTIBLE_CAPACITY_RESERVATION``.
+    purchase_option: str = PCS_DEFAULT_PURCHASE_OPTION
+
+    @property
+    def headroom(self) -> int:
+        """Instances the group may still launch (its maximum less those launched)."""
+        return max(0, self.max_nodes - (self.running or 0))
 
 
 @dataclass
@@ -298,6 +309,9 @@ def _compute_node_groups(pcs: Any, cluster_id: str, login_group_id: str) -> list
                     ],
                     min_nodes=int(scaling.get("minInstanceCount") or 0),
                     max_nodes=int(scaling.get("maxInstanceCount") or 0),
+                    purchase_option=str(
+                        detail.get("purchaseOption") or PCS_DEFAULT_PURCHASE_OPTION
+                    ),
                 )
             )
     return groups
@@ -394,7 +408,7 @@ def pcs_capacity(
         capacity.node_groups = groups
         capacity.max_nodes = sum(group.max_nodes for group in groups)
         capacity.running_nodes = sum(group.running or 0 for group in groups)
-        capacity.headroom = sum(max(0, group.max_nodes - (group.running or 0)) for group in groups)
+        capacity.headroom = sum(group.headroom for group in groups)
 
     try:
         status = slurm_status()

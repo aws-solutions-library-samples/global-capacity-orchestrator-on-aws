@@ -976,6 +976,27 @@ class CapacityChecker:
 
         return estimates
 
+    def estimate_on_demand_capacity(
+        self, instance_type: str, region: str, *, spot_placement_scores: dict[str, int]
+    ) -> CapacityEstimate | None:
+        """The On-Demand estimate of :meth:`estimate_capacity`, for a caller that holds the scores.
+
+        ``spot_placement_scores`` are the scores of the type's instance pool
+        in the Region, as :meth:`get_spot_placement_score` returns them (empty
+        when none were obtained). The estimate makes no Spot placement score
+        request of its own: the AWS PCS Region ranking asks for each pool once
+        per Region and shares the answer between its Spot and On-Demand node
+        groups. Everything else is read as ``estimate_capacity(...,
+        "on-demand")`` reads it: the account's launch outcomes first, then
+        the market signals.
+        """
+        return self._estimate_on_demand_capacity(
+            instance_type,
+            region,
+            self._region_instance_info(instance_type, region),
+            spot_placement_scores,
+        )
+
     def _estimate_spot_capacity(
         self, instance_type: str, region: str, instance_info: InstanceTypeInfo | None
     ) -> list[CapacityEstimate]:

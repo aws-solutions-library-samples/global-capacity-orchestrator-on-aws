@@ -568,6 +568,7 @@ modules = [
     "test_capacity_history_config.py",
     "test_capacity_image_policy_matrix.py",
     "test_capacity_launch_outcomes.py",
+    "test_capacity_launch_outlook.py",
     "test_capacity_poller_handler.py",
     "test_capacity_poller_stack.py",
     "test_capacity_reservations.py",

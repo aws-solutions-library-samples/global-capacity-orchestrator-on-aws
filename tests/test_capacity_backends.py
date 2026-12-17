@@ -514,6 +514,38 @@ def test_pcs_cluster_node_groups_instances_and_slurm(pcs_clients: _Clients) -> N
     assert pcs_clients.requested == ["pcs", "ec2"]
 
 
+def test_pcs_node_groups_carry_their_purchase_option_and_headroom(pcs_clients: _Clients) -> None:
+    spot = _detail(_CPU_GROUP, "cpu", ["c6i.large"], 0, 4)
+    spot["computeNodeGroup"]["purchaseOption"] = "SPOT"
+    unset = _detail(_GPU_GROUP, "gpu", ["p5.48xlarge"], 0, 2)
+    del unset["computeNodeGroup"]["purchaseOption"]
+    pcs_clients["pcs"].add_response("get_cluster", _cluster(), {"clusterIdentifier": _PCS_CLUSTER})
+    pcs_clients["pcs"].add_response(
+        "list_compute_node_groups",
+        {"computeNodeGroups": [_summary(_CPU_GROUP, "cpu"), _summary(_GPU_GROUP, "gpu")]},
+        {"clusterIdentifier": _PCS_CLUSTER},
+    )
+    for group_id, detail in ((_CPU_GROUP, spot), (_GPU_GROUP, unset)):
+        pcs_clients["pcs"].add_response(
+            "get_compute_node_group",
+            detail,
+            {"clusterIdentifier": _PCS_CLUSTER, "computeNodeGroupIdentifier": group_id},
+        )
+    pcs_clients["ec2"].add_response("describe_instances", _instances(_CPU_GROUP), {"Filters": ANY})
+    capacity = pcs_capacity(
+        _REGION, _PCS_OUTPUTS, client_factory=pcs_clients.factory, slurm_status=dict
+    )
+    # A group that names no purchase option is On-Demand, as PCS makes it.
+    assert [(g.name, g.purchase_option, g.headroom) for g in capacity.node_groups] == [
+        ("cpu", "SPOT", 3),
+        ("gpu", "ONDEMAND", 2),
+    ]
+    assert capacity.headroom == 5
+    # A group running more than a lowered maximum has no headroom, never a negative one.
+    assert PcsNodeGroup("x", "x", "ACTIVE", max_nodes=1, running=3).headroom == 0
+    assert PcsNodeGroup("x", "x", "ACTIVE", max_nodes=2, running=None).headroom == 2
+
+
 def test_pcs_cluster_unreadable_still_reads_node_groups_and_slurm(pcs_clients: _Clients) -> None:
     pcs_clients["pcs"].add_client_error(
         "get_cluster",
