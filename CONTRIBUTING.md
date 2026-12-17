@@ -752,6 +752,7 @@ CloudFormation identifies each resource of a stack by its logical ID, and CDK de
 A refactor that moves a construct (under a new parent construct, into another stack, or to a new id) therefore gives its resource a new logical ID even when nothing else about it changed.
 On the next deploy CloudFormation creates a resource under the new ID and deletes the one under the old ID, and for a bucket, table, key, file system, database, cache, queue, log group, secret, user pool or cluster the data goes with it.
 This applies to every stack: `gco upgrade` updates the control-plane stacks in place (global, API Gateway, monitoring, analytics, and each Region's persistent bucket), and `gco stacks deploy-all` updates the regional stacks in place too.
+`gco upgrade --in-place` updates every stack in place and stops at a change set that would delete or replace a stateful resource ([UPGRADING.md](docs/UPGRADING.md#in-place-without-a-teardown)), so a release that moves one also keeps its operators on the teardown upgrade.
 
 [`tests/snapshots/cdk_logical_ids.json`](tests/snapshots/README.md) records every stack's logical IDs and resource types for the shipped `cdk.json` and for the optional configurations that `SNAPSHOT_CONFIGS` in `tests/_cdk_logical_ids.py` names.
 `tests/test_cdk_logical_ids.py` compares the shipped configuration in `unit:pytest:core`, and `tests/test_cdk_synthesis_matrix.py` compares the others in `unit:cdk:config-matrix` as part of the synthesis it already runs.
