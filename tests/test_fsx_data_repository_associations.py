@@ -1,6 +1,5 @@
-"""FSx for Lustre data repository associations (`fsx_lustre.data_repository_associations`).
-
-The list's validation (`gco/fsx_lustre_config.resolve_data_repository_associations`
+"""FSx for Lustre data repository associations (`fsx_lustre.data_repository_associations`):
+the list's validation (`gco/fsx_lustre_config.resolve_data_repository_associations`
 and the config loader's checks against the rest of the block), the
 `AWS::FSx::DataRepositoryAssociation` resources the regional stack creates, and
 `gco stacks fsx enable` and `status` keeping and showing the list.
