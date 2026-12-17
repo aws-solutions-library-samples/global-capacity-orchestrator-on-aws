@@ -1009,7 +1009,7 @@ What the term is made of:
   Each of these is reported in `data_locality.notes`; nothing is guessed.
 
 The weighted ranking's score runs from 0 to 1 and its six signal weights add up to 1, so the default 0.25 weighs the data as much as the Spot placement score, its heaviest signal: the Region next to the data wins unless another Region scores at least 0.25 better on capacity.
-The simple ranking scores load points (queue depth × 10 + GPU utilization % + running jobs × 5), so its data term is converted at the rate GPU utilization has in both rankings (every GPU busy is 100 points there and 0.15 in the weighted score): 0.25 is worth about 167 points, about a cluster with every GPU busy and seven jobs queued.
+The simple ranking scores load points (queue depth × 10 + GPU utilization % + running jobs × 5), so its data term is converted at the rate GPU utilization has in both rankings (every GPU busy is 100 points there and 0.15 in the weighted score): 0.25 is worth about 167 points, roughly the score of a cluster with every GPU busy and seven jobs queued.
 `--data-weight 0` reports the numbers without changing the order.
 A Region missing telemetry still ranks after Regions that report it, whatever its data, and Regions the data term leaves tied keep their capacity order.
 When no Region has telemetry, the data decides before the fallback to the default Region.
