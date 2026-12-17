@@ -55,6 +55,7 @@ from .commands import (
     upgrade,
     vector,
     webhooks,
+    workspaces,
 )
 from .config import get_config, refuse_below_checkout_root
 from .log_redaction import CredentialRedactionFilter
@@ -245,6 +246,7 @@ cli.add_command(vector)
 cli.add_command(status)
 cli.add_command(upgrade)
 cli.add_command(slurm)
+cli.add_command(workspaces)
 
 
 def main() -> None:

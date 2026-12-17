@@ -149,6 +149,29 @@ class TestRedact:
         for fragment in kept:
             assert fragment in redacted
 
+    @pytest.mark.parametrize(
+        "template",
+        [
+            # The bare URL, as a log line or an exception message might carry it.
+            "opening {url} now",
+            # CreateStreamingURL's answer as JSON and as a Python repr.
+            '{{"StreamingURL": "{url}", "Expires": 1797424232}}',
+            "{{'streaming_url': '{url}', 'fleet': 'cad'}}",
+        ],
+    )
+    def test_a_workspaces_applications_streaming_url_is_replaced(self, template: str) -> None:
+        secret = f"parameters={CANARY_TOKEN}&signature={SIGNATURE}"
+        for host in (
+            "appstream2.us-east-1.aws.amazon.com",
+            "appstream2-fips.us-gov-west-1.amazonaws.com",
+        ):
+            url = f"https://{host}/authenticate?{secret}"
+            redacted = redact(template.format(url=url))
+            assert CANARY_TOKEN not in redacted and SIGNATURE not in redacted
+            assert REDACTED in redacted
+            if template.startswith("opening"):
+                assert f"https://{host}/authenticate?{REDACTED}" in redacted
+
     def test_text_without_credentials_is_returned_unchanged(self) -> None:
         text = (
             "Event request-created.ec2.DescribeSpotPriceHistory: calling handler <bound method "
