@@ -145,7 +145,8 @@ Each of the three sources fails on its own as a named missing signal that ranks 
 A Region where none does is not eligible, and the Region ranks behind those with room when those groups cannot launch the instances the GPUs need (`N` over the smallest matching type's GPUs).
 Idle nodes are not tied to a node group, so with a shape they do not lift that penalty; the JSON gains `matching_node_groups`, `matching_headroom` and `required_instances`. Without either option the ranking is the one above.
 An unknown maximum on a node group that does not match the shape does not count against the Region when every matching group's headroom is known.
-`required_instances` is sized by the smallest matching GPU type among the groups that still have room: a matching group at its maximum (headroom 0) is left out when another matching group has room, and stays in when every matching group is full or a group's headroom is unknown.
+`required_instances` is sized by the smallest matching GPU type among the groups that still have room or whose headroom is unknown: a matching group at its maximum (headroom 0) is left out whenever another matching group has room or unknown headroom, and stays in only when every matching group is full.
+A group whose headroom is unknown stays in the sizing set because it may have room.
 A node group that is not `ACTIVE` has headroom 0, so it counts as having no room for this rule.
 When PCS is deployed but no node group matches the shape, the error says so and points at `--instance-type` / `--gpu-count` rather than at turning PCS on.
 Shape headroom is EC2 launch capacity (the instances the groups may still launch), so it can briefly lag Slurm while nodes boot: Slurm may already show nodes allocated and powering up while EC2 still shows no instances, and the headroom then reads higher than it will once they appear.

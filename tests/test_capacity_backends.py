@@ -1901,6 +1901,29 @@ def test_pcs_gpu_count_ignores_full_groups_when_others_have_room() -> None:
     assert result["region"] == "us-east-1"
 
 
+def test_pcs_gpu_count_leaves_a_full_group_out_when_another_has_unknown_headroom() -> None:
+    checker = _checker()
+    gpus = {"p5.4xlarge": 1, "g7e.48xlarge": 8}
+    full = PcsNodeGroup("a", "full-1gpu", "ACTIVE", ["p5.4xlarge"], 0, 0, 0)
+    unknown = PcsNodeGroup("d", "unknown-8gpu", "ACTIVE", ["g7e.48xlarge"], 0, None, 0)
+    regions = [_region("us-east-1", pcs=_shaped_pcs(full, unknown))]
+    with patch.object(checker, "_ml_gpu_lookup", return_value=gpus.get):
+        result = _recommend_shaped(checker, regions, gpu_count=8)
+    ranked = result["all_regions"][0]
+    assert ranked["matching_node_groups"] == ["full-1gpu", "unknown-8gpu"]
+    # The full 1-GPU group is left out; the unknown-headroom 8-GPU type sizes
+    # the request as one instance and may yet have room.
+    assert ranked["required_instances"] == 1
+    assert ranked["matching_headroom"] is None
+    assert ranked["exhausted"] is False
+    assert ranked["score"] == 1000.0
+    assert result["reason"] == (
+        "PCS cluster ACTIVE, 0 compute nodes launched, headroom unknown, "
+        "unknown more instances can launch in full-1gpu, unknown-8gpu (needs 1), "
+        "no pending Slurm jobs, 3 idle Slurm nodes"
+    )
+
+
 def test_pcs_shape_error_is_truthful_when_pcs_is_deployed() -> None:
     checker = _checker()
     cpu = PcsNodeGroup("c", "cpu", "ACTIVE", ["c6i.large"], 0, 4, 0)
