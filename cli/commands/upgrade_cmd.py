@@ -59,7 +59,8 @@ _DATA_WARNING = (
 #: What ``--in-place`` promises, printed with its plan.
 _IN_PLACE_GUARANTEE = (
     "No stateful resource is replaced or deleted. CDK prepares each stack's change set, "
-    "and it runs only when none of its changes can delete or replace one: file systems, "
+    "and it runs only when CloudFormation reports that none of its changes can delete or "
+    "replace one: file systems, "
     "buckets, tables, databases, caches, queues, log groups, keys, secrets, clusters, "
     "custom resources, and the addresses, URLs and topic subscriptions clients rely on. "
     "A change set that can is deleted without running, and the upgrade stops there: that "
@@ -68,8 +69,9 @@ _IN_PLACE_GUARANTEE = (
 
 #: What ``--in-place`` does not promise, printed with its plan.
 _IN_PLACE_CAVEATS = (
-    "Not guaranteed: nodes, add-ons and pods can restart while their stack updates, and "
-    "an EKS version change takes as long as it always does."
+    "Not guaranteed: nodes, add-ons and pods can restart while their stack updates, the "
+    "Helm releases in the clusters are upgraded as on any deploy, and an EKS version "
+    "change takes as long as it always does."
 )
 
 #: How each outcome of an in-place stack reads in the report.
