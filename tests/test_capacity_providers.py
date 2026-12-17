@@ -319,10 +319,13 @@ class TestDiscovery:
         assert discovery.find("runai") is entry
 
     def test_built_in_names_and_descriptions_are_the_providers_own(self) -> None:
+        # Every built-in target, by class; a new built-in provider adds a row here.
+        classes = {
+            "cli.capacity.providers.runai_provider:RunAIProvider": runai_provider.RunAIProvider,
+        }
         for name, target, description in registry.BUILT_IN_PROVIDERS:
             assert registry.NAME_PATTERN.fullmatch(name)
-            module, _, attribute = target.partition(":")
-            provider = getattr(importlib.import_module(module), attribute)()
+            provider = classes[target]()
             assert (provider.name, provider.description) == (name, description)
 
     def test_a_package_provider_is_described_by_the_package_summary(
