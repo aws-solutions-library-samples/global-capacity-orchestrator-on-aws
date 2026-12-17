@@ -495,7 +495,9 @@ def test_a_nested_change_set_that_refers_back_to_itself_blocks() -> None:
     verdict = classify_change_set([_nested_stack(change_set_id=_NESTED_ID)], nested=nested)
     (blocking,) = verdict.blocking
     assert blocking.logical_id == "Storage/Storage"
-    assert blocking.reason == "its nested change set refers back to one that is already being judged"
+    assert (
+        blocking.reason == "its nested change set refers back to one that is already being judged"
+    )
 
 
 def test_an_unreadable_nested_change_set_blocks_under_the_nested_stacks_name() -> None:
