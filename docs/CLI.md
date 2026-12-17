@@ -3213,6 +3213,7 @@ gco -o json datasets sync imagenet s3://my-datasets/imagenet/ -r us-east-1
   The table shows up to 20 keys of each list; `gco -o json` has them all, as `planned_copies` and `planned_deletes`.
 - When the bucket's lifecycle rules expire current objects (`regional_persistent_bucket.expiration_days`), the sync prints a warning: the copies expire with them.
 - No encryption settings are sent, so each copy is encrypted with its bucket's KMS key.
+- A copy keeps each object's content type and user metadata, but not its tags, so the sync needs no tagging permissions.
 - A `.gco-dataset.json` at the top of the source is not copied, so one Region's copy can be the source of another's.
 
 **Required IAM permissions:**

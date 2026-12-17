@@ -41,6 +41,9 @@ MAX_WORKERS = 64
 #: An object smaller than this is copied with one ``CopyObject``, a larger one
 #: in parts of this size, which the Region's workers copy in parallel.
 COPY_PART_BYTES = 64 * 1024 * 1024
+#: Copies carry no object tags: a ``CopyObject`` would copy them and a
+#: multipart copy would not, and copying them needs tagging permissions.
+_COPY_ARGS = {"TaggingDirective": "REPLACE"}
 #: The most keys one ``DeleteObjects`` request takes.
 _DELETE_BATCH = 1000
 #: Copies queued per worker before a sync waits for the oldest one, so the
@@ -381,6 +384,7 @@ def _copy_objects(
                 copy_source={"Bucket": source.bucket, "Key": source.prefix + item.relative},
                 bucket=bucket,
                 key=prefix + item.relative,
+                extra_args=dict(_COPY_ARGS),
                 subscribers=[_ListedSource(item.size, item.etag)] if listed else [],
                 source_client=source.client,
             )

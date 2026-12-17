@@ -185,7 +185,11 @@ class FakeS3:
     def _source(self, copy_source: dict[str, str]) -> FakeObject:
         return self.world.buckets[copy_source["Bucket"]][copy_source["Key"]]
 
-    def copy_object(self, *, CopySource: dict[str, str], Bucket: str, Key: str) -> dict[str, Any]:
+    def copy_object(
+        self, *, CopySource: dict[str, str], Bucket: str, Key: str, TaggingDirective: str
+    ) -> dict[str, Any]:
+        # The copy carries no tags, whatever the source has.
+        assert TaggingDirective == "REPLACE"
         self.call("CopyObject", CopySource=CopySource, Bucket=Bucket, Key=Key)
         source = self._source(CopySource)
         with self.world.lock:
@@ -1214,6 +1218,7 @@ def test_real_clients_send_server_side_copies_with_quoted_keys() -> None:
     assert [region for region, _ in by_operation["HeadObject"]] == [WEST]
     ((copy_region, copy),) = by_operation["CopyObject"]
     assert copy_region == EAST
+    assert copy["headers"]["x-amz-tagging-directive"] == "REPLACE"
     assert copy["headers"]["x-amz-copy-source"] == quote(
         f"source-data/{_AnsweredS3.SMALL}", safe="/"
     )
