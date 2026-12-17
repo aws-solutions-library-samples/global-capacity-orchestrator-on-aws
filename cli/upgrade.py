@@ -35,6 +35,13 @@ regional-shared bucket unless retained). ``docs/UPGRADING.md`` describes the
 back-up-to-the-cluster-shared-bucket / upgrade / restore procedure; the
 command's confirmation prompt repeats the essentials.
 
+``gco upgrade --in-place`` replaces step 4 with :func:`run_in_place_cycle`:
+no teardown, and each stack, in deploy-all order, is updated through a change
+set that is judged (:mod:`cli.stacks.change_safety`) before it runs. The first
+change set that can delete or replace a stateful resource is deleted unrun and
+stops the upgrade; nothing falls back to the teardown. ``--check --in-place``
+runs the same cycle as a preview that judges and deletes every change set.
+
 The functions here take plain arguments and return dataclasses so the Click
 layer (:mod:`cli.commands.upgrade_cmd`) stays a thin veneer and every branch
 can be exercised without git, pip, or AWS.
@@ -52,12 +59,15 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from importlib import metadata
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from gco.cdk_json_paths import enclosing_checkout_root, is_checkout_root, run_from_checkout_root
 
 from . import __version__
 from ._container_runtime import container_runtime_error_message, detect_container_runtime
+
+if TYPE_CHECKING:
+    from .stacks.change_safety import ChangeSetVerdict
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
 # Flowchart(s) generated from this file:
@@ -774,6 +784,57 @@ def check_preserved_configuration(
     )
 
 
+def _check_before_the_stacks(
+    manager: Any,
+    *,
+    cdk_context: Mapping[str, str] | None,
+    log: Logger,
+    warn: Logger | None,
+    stopped: str,
+    rerun: str,
+    check_tls: bool = True,
+) -> None:
+    """The checks before the first stack changes: sources, cdk.json, and the APIs' TLS policy.
+
+    The checkout's deployable sources must be readable by every user
+    (:meth:`cli.stacks.StackManager.ensure_asset_sources_readable`), the
+    checked-out release's configuration loader must accept the preserved
+    cdk.json (:func:`check_preserved_configuration`, with the run's
+    ``cdk_context``; each warning goes to ``warn``, ``log`` when not given),
+    and, with ``check_tls``, API Gateway must accept each API's TLS security
+    policy (:meth:`cli.stacks.StackManager.check_api_tls_policies`). A failed
+    check raises :class:`UpgradeError` whose message starts with ``stopped``
+    and names ``rerun`` (the command, and what it does) as the way to go on.
+
+    Raises:
+        cli.stacks.AssetPermissionError: a deployable source is owner-only.
+        UpgradeError: cdk.json is rejected, or a TLS security policy refused.
+    """
+    manager.ensure_asset_sources_readable()
+
+    log("Checking cdk.json with the checked-out release's configuration loader...")
+    configuration = check_preserved_configuration(Path(manager.project_root), cdk_context)
+    for warning in configuration.warnings:
+        (warn or log)(f"cdk.json: {warning}")
+    if configuration.error is not None:
+        raise UpgradeError(
+            f"{stopped}: {configuration.error.rstrip('.')}. No stack was "
+            "changed. Fix cdk.json (the upgrade kept it byte for byte), then run "
+            f"{rerun} on this checkout."
+        )
+    if not check_tls:
+        return
+    from cli.stacks import ApiTlsPolicyRefusedError
+
+    try:
+        manager.check_api_tls_policies(log=log)
+    except ApiTlsPolicyRefusedError as exc:
+        raise UpgradeError(
+            f"{stopped}: {exc} The upgrade kept cdk.json byte for byte; "
+            f"after the change, run {rerun} on this checkout."
+        ) from exc
+
+
 @dataclass
 class StackCycleResult:
     """Outcome of the teardown/redeploy half of the upgrade."""
@@ -846,30 +907,16 @@ def run_stack_cycle(
     wait = sleep or time.sleep
     result = StackCycleResult()
 
-    manager.ensure_asset_sources_readable()
-
-    log("Checking cdk.json with the checked-out release's configuration loader...")
-    configuration = check_preserved_configuration(Path(manager.project_root), cdk_context)
-    for warning in configuration.warnings:
-        (warn or log)(f"cdk.json: {warning}")
-    if configuration.error is not None:
-        raise UpgradeError(
-            f"Stopped before the teardown: {configuration.error.rstrip('.')}. No stack was "
-            "changed. Fix cdk.json (the upgrade kept it byte for byte), then run "
-            "'gco upgrade --skip-checkout' to cycle the stacks on this checkout."
-        )
     # The redeploy names each API's TLS security policy; a Region whose API
     # Gateway refuses it must stop the upgrade here, not after the teardown.
-    from cli.stacks import ApiTlsPolicyRefusedError
-
-    try:
-        manager.check_api_tls_policies(log=log)
-    except ApiTlsPolicyRefusedError as exc:
-        raise UpgradeError(
-            f"Stopped before the teardown: {exc} The upgrade kept cdk.json byte for byte; "
-            "after the change, run 'gco upgrade --skip-checkout' to cycle the stacks on "
-            "this checkout."
-        ) from exc
+    _check_before_the_stacks(
+        manager,
+        cdk_context=cdk_context,
+        log=log,
+        warn=warn,
+        stopped="Stopped before the teardown",
+        rerun="'gco upgrade --skip-checkout' to cycle the stacks",
+    )
 
     log("Phase 1/2: scaling the workload tier to zero (control plane stays)...")
     ok = False
@@ -912,3 +959,256 @@ def run_stack_cycle(
         result.failed = list(failed)
         result.phase_failed = "deploy"
     return result
+
+
+# =============================================================================
+# The in-place stack cycle (--in-place)
+# =============================================================================
+
+#: The outcomes that stop an in-place run: the stack is left as it was (or, for
+#: ``failed`` after an execution, as CloudFormation's rollback left it).
+_IN_PLACE_STOPPING_OUTCOMES = frozenset({"unsafe", "not-updatable", "failed"})
+
+#: Stack statuses after an executed change set succeeded.
+_IN_PLACE_EXECUTED_STATUSES = frozenset({"CREATE_COMPLETE", "UPDATE_COMPLETE"})
+
+
+@dataclass
+class InPlaceStackResult:
+    """What the in-place cycle did with, or found for, one stack.
+
+    ``outcome`` is one of: ``updated`` and ``created`` (its change set ran),
+    ``unchanged`` (nothing to change), ``safe`` (a preview's change set that
+    could run), ``unsafe`` (a change set that can delete or replace a stateful
+    resource; it was deleted unrun), ``not-updatable`` (CloudFormation cannot
+    update the stack from its status), ``not-deployed`` (a preview's stack
+    the upgrade would create) and ``failed`` (the change set could not be
+    prepared, or did not complete).
+    """
+
+    stack: str
+    outcome: str
+    #: The stack's status before the cycle reached it; ``None`` when it did not exist.
+    status_before: str | None = None
+    detail: str = ""
+    verdict: ChangeSetVerdict | None = None
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def stops(self) -> bool:
+        """Whether this outcome stops an in-place run (a preview carries on)."""
+        return self.outcome in _IN_PLACE_STOPPING_OUTCOMES
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "stack": self.stack,
+            "outcome": self.outcome,
+            "status_before": self.status_before,
+            "detail": self.detail,
+            "verdict": None if self.verdict is None else self.verdict.to_dict(),
+            "warnings": list(self.warnings),
+        }
+
+
+@dataclass
+class InPlaceCycleResult:
+    """Outcome of an in-place run, or of its preview, stack by stack."""
+
+    preview: bool = False
+    #: Every stack, in the deploy-all order the cycle goes through them.
+    order: list[str] = field(default_factory=list)
+    stacks: list[InPlaceStackResult] = field(default_factory=list)
+    #: The stack an in-place run stopped at, and the ones after it.
+    stopped_at: str | None = None
+    not_reached: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        """A run that reached every stack, or a preview in which no stack would stop one."""
+        return not any(stack.stops for stack in self.stacks)
+
+    def stacks_with(self, *outcomes: str) -> list[str]:
+        """The stacks whose outcome is one of ``outcomes``, in order."""
+        return [stack.stack for stack in self.stacks if stack.outcome in outcomes]
+
+    @property
+    def stopping(self) -> InPlaceStackResult | None:
+        """The result of the stack the run stopped at."""
+        return next((stack for stack in self.stacks if stack.stack == self.stopped_at), None)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "mode": "in-place",
+            "preview": self.preview,
+            "ok": self.ok,
+            "order": list(self.order),
+            "updated": self.stacks_with("updated", "created"),
+            "unchanged": self.stacks_with("unchanged"),
+            "stopped_at": self.stopped_at,
+            "not_reached": list(self.not_reached),
+            "stacks": [stack.to_dict() for stack in self.stacks],
+        }
+
+
+def in_place_change_set_token(target: ReleaseTag) -> str:
+    """The run token in every in-place change-set name: the same for each run toward ``target``."""
+    return f"in-place-{target.name}"
+
+
+def run_in_place_cycle(
+    manager: Any,
+    *,
+    token: str,
+    preview: bool = False,
+    on_stack_start: Callable[[str], None] | None = None,
+    on_stack_result: Callable[[InPlaceStackResult], None] | None = None,
+    log: Logger = _quiet,
+    warn: Logger | None = None,
+    cdk_context: Mapping[str, str] | None = None,
+) -> InPlaceCycleResult:
+    """Update every stack in place, one change set at a time, in deploy-all order.
+
+    First the checks :func:`run_stack_cycle` makes before its teardown
+    (:func:`_check_before_the_stacks`; a preview skips the TLS policy probe).
+    Then, for each stack of :func:`cli.stacks.get_deploy_all_order`, CDK
+    prepares a change set named after ``token``, which is judged with
+    :func:`cli.stacks.classify_change_set` and executed only when it is safe
+    (:func:`_in_place_stack`). A stack with nothing to change is skipped. The
+    first stack whose outcome stops the run (an unsafe change set, a status
+    CloudFormation cannot update from, a change set that failed) ends it:
+    its change set is deleted unrun, and the stacks after it are reported as
+    not reached. Nothing is torn down, whatever happens.
+
+    ``preview`` judges every deployed stack's change set and deletes it; a
+    stack that is not deployed is reported, not prepared, and no outcome
+    stops the preview. Each stack's change set is judged against the stacks
+    as they are now, before the earlier ones are updated, so a preview is
+    indicative only.
+
+    An error while one stack is prepared, judged or executed is that stack's
+    ``failed`` outcome (``on_stack_result`` sees it, and the run stops), not
+    an exception.
+
+    Raises:
+        cli.stacks.AssetPermissionError: before any stack is touched, when a
+            deployable source is owner-only.
+        UpgradeError: before any stack is touched, when the checked-out
+            release cannot deploy the preserved cdk.json, or API Gateway refuses
+            an API's TLS security policy.
+    """
+    from cli.stacks import get_deploy_all_order
+
+    _check_before_the_stacks(
+        manager,
+        cdk_context=cdk_context,
+        log=log,
+        warn=warn,
+        stopped="Stopped before the first stack update",
+        rerun="'gco upgrade --in-place --skip-checkout' to update the stacks",
+        check_tls=not preview,
+    )
+    order = get_deploy_all_order(manager.list_stacks(), project_name=manager.config.project_name)
+    result = InPlaceCycleResult(preview=preview, order=list(order))
+    for index, stack in enumerate(order):
+        if on_stack_start is not None:
+            on_stack_start(stack)
+        try:
+            outcome = _in_place_stack(manager, stack, token=token, preview=preview)
+        except Exception as exc:  # reported as the stack's outcome; see the docstring
+            outcome = InPlaceStackResult(
+                stack, "failed", detail=str(exc).strip() or type(exc).__name__
+            )
+        for warning in outcome.warnings:
+            (warn or log)(warning)
+        result.stacks.append(outcome)
+        if on_stack_result is not None:
+            on_stack_result(outcome)
+        if outcome.stops and not preview:
+            result.stopped_at = stack
+            result.not_reached = list(order[index + 1 :])
+            break
+    return result
+
+
+def _in_place_stack(manager: Any, stack: str, *, token: str, preview: bool) -> InPlaceStackResult:
+    """Prepare, judge, and execute or delete one stack's change set."""
+    from cli.stacks import (
+        IN_PLACE_CREATABLE_STATUSES,
+        IN_PLACE_UPDATABLE_STATUSES,
+        classify_change_set,
+    )
+
+    status = manager.in_place_stack_status(stack)
+    creating = status is None or status in IN_PLACE_CREATABLE_STATUSES
+    if not creating and status not in IN_PLACE_UPDATABLE_STATUSES:
+        return InPlaceStackResult(
+            stack,
+            "not-updatable",
+            status_before=status,
+            detail=(
+                f"the stack is {status}, and CloudFormation updates a stack only from a "
+                "completed operation; the in-place upgrade deletes no stack, so bring it back "
+                "to one first"
+            ),
+        )
+    if creating and preview:
+        return InPlaceStackResult(
+            stack,
+            "not-deployed",
+            status_before=status,
+            detail="not deployed: the upgrade creates it, which deletes and replaces nothing",
+        )
+    prepared = manager.prepare_in_place_change_set(
+        stack,
+        change_set_name=manager.in_place_change_set_name(stack, token),
+        preview=preview,
+        creates_stack=creating,
+    )
+    warnings: list[str] = []
+
+    def discard() -> None:
+        warning = manager.discard_in_place_change_set(prepared)
+        if warning:
+            warnings.append(warning)
+
+    if prepared.empty:
+        discard()
+        return InPlaceStackResult(
+            stack, "unchanged", status_before=status, detail="no changes", warnings=warnings
+        )
+    failure = prepared.failure
+    if failure is not None:
+        discard()
+        return InPlaceStackResult(
+            stack, "failed", status_before=status, detail=failure, warnings=warnings
+        )
+    verdict = classify_change_set(prepared.changes, nested=prepared.nested)
+    if preview or not verdict.safe:
+        discard()
+        return InPlaceStackResult(
+            stack,
+            "safe" if verdict.safe else "unsafe",
+            status_before=status,
+            detail=verdict.summary,
+            verdict=verdict,
+            warnings=warnings,
+        )
+    settled = manager.execute_in_place_change_set(prepared)
+    if settled not in _IN_PLACE_EXECUTED_STATUSES:
+        return InPlaceStackResult(
+            stack,
+            "failed",
+            status_before=status,
+            detail=(
+                "the change set ran and CloudFormation left the stack "
+                f"{settled or 'in a status it could not read'}; the events above say why"
+            ),
+            verdict=verdict,
+        )
+    return InPlaceStackResult(
+        stack,
+        "created" if creating else "updated",
+        status_before=status,
+        detail=verdict.summary,
+        verdict=verdict,
+    )

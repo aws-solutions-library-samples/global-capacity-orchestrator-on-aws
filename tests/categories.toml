@@ -35,6 +35,7 @@ modules = [
     "test_storage_reserved_prefixes.py",
     "test_storage_s3_inventory.py",
     "test_upgrade.py",
+    "test_upgrade_in_place.py",
 ]
 
 [[category]]
@@ -156,6 +157,7 @@ modules = [
     "test_regional_stack_tracing.py",
     "test_stack_change_safety.py",
     "test_stack_enabled_flags.py",
+    "test_stack_in_place.py",
     "test_stack_state_matrix.py",
     "test_stacks.py",
     "test_stacks_destroy_hardening.py",

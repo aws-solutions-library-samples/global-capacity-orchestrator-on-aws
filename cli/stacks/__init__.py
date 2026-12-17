@@ -24,6 +24,8 @@ its own module of this package:
                           backup recovery points and SSM parameters
     orchestrated_deploy   ``gco stacks deploy-all``
     orchestrated_destroy  ``gco stacks destroy-all`` (and the teardown of ``gco upgrade``)
+    in_place              one stack's update through a change set read before it runs
+                          (``gco upgrade --in-place``)
 
 The functions outside the manager live beside them: ``assets`` (the build
 manifest that proves a generated asset current, its locks and atomic
@@ -181,11 +183,18 @@ from .file_locks import (
     _release_file_lock,
     _try_shared_file_lock,
 )
+from .in_place import (
+    IN_PLACE_CREATABLE_STATUSES,
+    IN_PLACE_UPDATABLE_STATUSES,
+    InPlaceUpdateMixin,
+    PreparedChangeSet,
+)
 from .orchestrated_deploy import OrchestratedDeployMixin
 from .orchestrated_destroy import OrchestratedDestroyMixin
 from .ordering import (
     _is_pre_regional_stack,
     _persistent_stack_region,
+    get_deploy_all_order,
     get_stack_deployment_order,
     get_stack_destroy_order,
 )
@@ -195,7 +204,7 @@ if TYPE_CHECKING:
     from ..config import GCOConfig
 
 
-class StackManager(OrchestratedDestroyMixin, OrchestratedDeployMixin):
+class StackManager(OrchestratedDestroyMixin, OrchestratedDeployMixin, InPlaceUpdateMixin):
     """Manages CDK stack operations."""
 
 
@@ -215,6 +224,8 @@ __all__ = [
     "CDK_TERMINATE_GRACE_SECONDS",
     "DEV_CONTAINER_ENV_VAR",
     "DEV_CONTAINER_NPM_PREFIX",
+    "IN_PLACE_CREATABLE_STATUSES",
+    "IN_PLACE_UPDATABLE_STATUSES",
     "STATEFUL_RESOURCE_TYPES",
     "_ASSET_LOCK_TIMEOUT_SECONDS_DEFAULT",
     "_ASSET_SOURCE_EXCLUDED",
@@ -244,6 +255,7 @@ __all__ = [
     "CleanupOutcomeCallback",
     "ConfigMutationLockError",
     "EcrRepositoryCreatedCallback",
+    "PreparedChangeSet",
     "PreparedChangeSetAuthority",
     "ReplacementCause",
     "StackAuthorizationCallback",
@@ -300,6 +312,7 @@ __all__ = [
     "get_analytics_config",
     "get_aurora_config",
     "get_cluster_observability_config",
+    "get_deploy_all_order",
     "get_eks_cluster_config",
     "get_fsx_config",
     "get_hyperpod_config",
