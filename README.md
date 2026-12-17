@@ -122,6 +122,7 @@ GCO packages all of it as one platform you deploy with a single command:
 - **Capacity-aware placement.**
   `gco capacity` reads spot placement scores, spot price history, On-Demand Capacity Reservations, Capacity Blocks for ML and SageMaker Training Plans, and auto-Region submission builds on them.
   For guaranteed capacity it buys a Capacity Block or creates an ODCR, and `gco nodepools` generates the NodePool that runs your pods on it; for GPU capacity with health monitoring and automatic node replacement, a [SageMaker HyperPod](docs/HYPERPOD.md) instance group joins the cluster as nodes.
+  It can also weigh where the job's data is: `--data s3://...` or `--dataset NAME` on `gco capacity recommend-region` and `gco jobs submit-sqs --auto-region` adds what pulling the input into each Region would cost, priced with the AWS Price List, so the job runs next to its data unless another Region has clearly more capacity ([CLI.md](docs/CLI.md#gco-capacity-recommend-region)).
 - **One authenticated front door.**
   A SigV4 [API](docs/API.md), the `gco` [CLI](docs/CLI.md) and an [MCP server](gco_mcp/README.md) reach every Region with the AWS credentials you already have, with no kubeconfig distribution.
 - **Accelerators on demand.** EKS Auto Mode NodePools for NVIDIA GPU (x86 and Arm), EFA, Trainium, Inferentia and CPU launch nodes only when a workload needs them.
@@ -619,6 +620,8 @@ Everything GCO does, grouped by area; expand one for the details and its guide.
   Each message covers one Region and gives the `gco capacity find-blocks` command for each new offer ([Capacity Block alerts](lambda/capacity-poller/README.md#capacity-block-alerts))
 - **Slurm on AWS PCS**: the `pcs` block has the regional stack create a managed [AWS Parallel Computing Service](docs/PCS.md) cluster (node groups with EFA, placement groups, Spot and Capacity Blocks, queues, a login node over SSM, shared EFS home) or connect to one you run;
   `gco slurm <command> --backend pcs`, the `/api/v1/slurm/*` routes and the `slurm_*` MCP tools work against it exactly as against Slinky
+- **Capacity-aware Slurm placement**: `gco slurm submit --auto-region` and `gco capacity recommend-region --backend pcs` rank the Regions running AWS PCS on cluster health, node-group headroom and the Slurm queue, and, where no Slurm node is idle, on how likely EC2 is to launch the nodes.
+  They read the Spot placement score for a Spot node group and the On-Demand estimate (this account's own launch outcomes first) for an On-Demand one; a signal that cannot be read is listed and never counts against a Region ([Across Regions](docs/PCS.md#using-the-cluster))
 - **SageMaker HyperPod capacity**: the `hyperpod` block has the regional stack create an EKS-orchestrated [HyperPod](docs/HYPERPOD.md) cluster whose instance groups join the cluster as labelled, tainted GPU nodes with deep health checks, a health-monitoring agent and automatic node replacement;
   work reaches them through the `gco-hyperpod` Kueue queue or `gco inference deploy --capacity-type hyperpod`, and `gco capacity find-training-plans` finds the reserved capacity they can launch into
 - **Multiple submission methods**: API Gateway, SQS queues, DynamoDB job queue, or direct kubectl
@@ -635,6 +638,8 @@ Everything GCO does, grouped by area; expand one for the details and its guide.
 - **Multi-region inference**: Deploy endpoints across regions with a single command.
   Each supported framework has an example whose header carries the `gco inference deploy` command, plus a single-Region manifest for a quick test:
   [vLLM](https://docs.vllm.ai/en/latest/) ([example](examples/inference-vllm.yaml)), [SGLang](https://docs.sglang.ai/) ([example](examples/inference-sglang.yaml)), and [Triton](https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/index.html) ([example](examples/inference-triton.yaml))
+- **Requests reach a Region that runs the endpoint**: for an endpoint deployed to only some Regions, `gco inference invoke` and `gco inference health` send the request to the regional API of one of those Regions instead of letting Global Accelerator pick one without it.
+  A Region that does not run an endpoint answers with a 404 that names the Regions that do ([Requests That Name No Region](docs/INFERENCE.md#requests-that-name-no-region))
 - **Canary deployments**: A/B test new model versions with weighted traffic routing
 - **Model weight management**: [Central S3 bucket](docs/INFERENCE.md#model-weight-management) with [KMS](https://docs.aws.amazon.com/kms/latest/developerguide/overview.html) encryption, automatic sync to each region
 - **Spot instance support**: Run inference on spot GPUs for significant cost savings

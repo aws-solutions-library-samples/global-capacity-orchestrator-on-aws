@@ -95,6 +95,9 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [`fsx_lustre.data_repository_associations` links FSx directories to S3](#fsx_lustredata_repository_associations-links-fsx-directories-to-s3)
   - [The capacity poller records launch outcomes from CloudTrail, and can alert on new Capacity Blocks](#the-capacity-poller-records-launch-outcomes-from-cloudtrail-and-can-alert-on-new-capacity-blocks)
   - [`gco datasets` keeps copies of a dataset under `datasets/` in the persistent buckets](#gco-datasets-keeps-copies-of-a-dataset-under-datasets-in-the-persistent-buckets)
+  - [`gco capacity recommend-region` weighs where a job's input data is](#gco-capacity-recommend-region-weighs-where-a-jobs-input-data-is)
+  - [The AWS PCS Region ranking reads an EC2 launch outlook](#the-aws-pcs-region-ranking-reads-an-ec2-launch-outlook)
+  - [`gco inference invoke` and `health` send a request to a Region that runs the endpoint](#gco-inference-invoke-and-health-send-a-request-to-a-region-that-runs-the-endpoint)
   - [`gco stacks synth --no-quiet`](#gco-stacks-synth---no-quiet)
   - [`gco tasks`, `gco mission` and `gco swarm` error lines](#gco-tasks-gco-mission-and-gco-swarm-error-lines)
   - [AWS calls that give up sooner on an unreachable endpoint](#aws-calls-that-give-up-sooner-on-an-unreachable-endpoint)
@@ -2720,6 +2723,50 @@ Since the release after v9.11.1.
 - **What to do.** Nothing, unless you keep objects of your own under `datasets/` in a persistent bucket.
   `gco datasets list` shows each folder there as an incomplete dataset, and `gco datasets sync NAME ... --delete` or `gco datasets delete NAME` deletes objects in the folder of that name.
   Move such objects under another prefix (for example with `gco storage sync`) before you use `gco datasets`.
+
+### `gco capacity recommend-region` weighs where a job's input data is
+
+Since the release after v9.11.1.
+
+- **What happened.** The Region recommendation ranked Regions on capacity signals only, so `gco capacity recommend-region` and `gco jobs submit-sqs --auto-region` could place a job in a Region that has to pull hundreds of GB of input across Regions, billed per GB and slow, when a Region next to the data would do.
+- **What changed.** `--data s3://BUCKET/PREFIX` and `--dataset NAME` (both repeatable) name the input a job reads, `--data-size-gb` gives its total size and `--data-weight` (default 0.25) sets how much it counts; `gco jobs submit-sqs` takes the first three with `--auto-region`, and the MCP `recommend_region` tool takes `data`, `datasets` and `data_size_gb`.
+  The EKS ranking then adds what moving the inputs into each Region would cost, relative to the costliest Region, priced with the AWS Price List; every Region's numbers are under `data_locality` in the JSON, and the reason says when the data changed the pick.
+  The HyperPod and PCS rankings report the numbers without reordering.
+  Without any data option, every command and the MCP tool return what they did before.
+- **What to do.** Nothing for a running deployment: the options are opt-in, nothing is deployed, and the MCP server role's permissions are unchanged.
+  For sizes, whoever runs the command needs `s3:ListBucket` on the input bucket (or passes `--data-size-gb`); for prices, `pricing:GetProducts`.
+  Without them the ranking compares the GB or the number of inputs each Region would move and says so in `data_locality.notes` ([CLI.md → recommend-region](CLI.md#gco-capacity-recommend-region)).
+
+### The AWS PCS Region ranking reads an EC2 launch outlook
+
+Since the release after v9.11.1.
+
+- **What happened.** `gco slurm submit --auto-region` and `gco capacity recommend-region --backend pcs` ranked PCS Regions on the cluster's health, the node groups' headroom and the Slurm queue only.
+  They read no EC2 capacity signal, so they kept choosing a Region whose nodes EC2 could not supply until jobs were already pending there.
+- **What changed.** For a Region with no idle Slurm node, the ranking now reads how likely EC2 is to launch the nodes, for each compute node group that can still launch: the Spot placement score of the instance pool of a `SPOT` group's types, and the On-Demand estimate of `gco capacity check` (the account's launch outcomes first) for an `ONDEMAND` group.
+  A poor outlook adds 250 to the Region's score and a fair one 100, as much as 25 and 10 pending Slurm jobs; a good or unreadable one adds nothing, and `CAPACITY_BLOCK` and `INTERRUPTIBLE_CAPACITY_RESERVATION` groups are not assessed.
+  Each ranked entry and the result gain `launch_outlook` (the outlook, its penalty, the node groups and readings it came from, and `not_known`), and the reason names the winner's outlook and the Region it passed when the outlook changed the pick.
+- **What to do.** Nothing is required: the change is in the CLI, and no stack changes.
+  The outlook makes the read-only calls of `gco capacity check` with your credentials (`ec2:GetSpotPlacementScores`, `ec2:DescribeSpotPriceHistory`, `ec2:DescribeInstanceTypes`, `ec2:DescribeInstanceTypeOfferings`, `ec2:DescribeAvailabilityZones`, `pricing:GetProducts`, and `dynamodb:Query` on the capacity history table); a refused call leaves that signal unknown, and an unknown outlook ranks as before.
+  Scripts that read the `-o json` output see the new `launch_outlook` key, and the `score` of a Region with no idle Slurm node can be up to 250 higher than before.
+
+### `gco inference invoke` and `health` send a request to a Region that runs the endpoint
+
+Since the release after v9.11.1.
+
+- **What happened.** Without `-r`, `gco inference invoke` and `gco inference health` sent the request to the global API, where Global Accelerator picks a healthy Region without knowing which Regions run the endpoint.
+  For an endpoint deployed to some Regions with `-r`, or deployed before a Region was added to the deployment, the request could land in a Region without it and get `404` "Inference endpoint is not deployed in this region".
+  Outside the commercial `aws` partition, where the global API has no inference route, the commands failed without `-r`, and in regional API mode the request went to the default Region whether or not it ran the endpoint.
+- **What changed.** When the request could reach a Region without the endpoint, the two commands send it to the regional API of one of the endpoint's Regions, the path `-r` takes: the first, in the endpoint's Region order, that is running with ready replicas, or the first when none is.
+  One line on stderr names the Region and the reason; stdout, `-o json` output and the shape of the MCP inference tools' replies are unchanged.
+  An endpoint deployed to every Region, an explicit `-r` and `--global-api` keep the old path.
+  In `aws`, the deployed Regions are the Regions `cdk.json` lists that have a regional stack, so a CLI run outside a checkout keeps the old path too.
+  The inference proxy's 404 now names this Region and the Regions that run the endpoint, for example `Inference endpoint 'my-llm' is not deployed in eu-west-1; it runs in us-east-1, us-west-2`; a running deployment serves it once `gco stacks deploy-all -y` has rolled out the new service images.
+- **What to do.** Nothing for endpoints deployed to every Region.
+  For the others, the CLI's credentials need `execute-api:Invoke` on the chosen Region's regional API bridge, as `-r` already required; administrator credentials and GCO's MCP server and SageMaker Studio roles have it.
+  To keep the global path for one command, pass `--global-api` (`gco --global-api inference invoke my-llm -p "Hello"`).
+  A script that matched the old 404 text must match the new detail.
+  See [Requests That Name No Region](INFERENCE.md#requests-that-name-no-region).
 
 ### `gco stacks synth --no-quiet`
 
