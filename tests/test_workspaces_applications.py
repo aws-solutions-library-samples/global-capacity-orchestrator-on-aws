@@ -23,15 +23,12 @@ from cli import workspaces_applications as wsa
 from cli.capacity.multi_region import BACKENDS
 from cli.commands import workspaces_cmd
 from cli.main import cli
+from tests._aws import client_error
 
 ROOT = Path(__file__).resolve().parent.parent
 NOW = datetime.datetime(2026, 12, 16, 12, 0, tzinfo=datetime.UTC)
 CALLER = "arn:aws:sts::111122223333:assumed-role/Engineers/alice@example.com"
 URL = "https://appstream2.us-east-1.aws.amazon.com/authenticate?parameters=CANARY-URL-SECRET"
-
-
-def _client_error(code: str, operation: str = "Op") -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": "no"}}, operation)
 
 
 def _fleet(
@@ -291,7 +288,7 @@ class TestCapacity:
 
     def test_a_denied_describe_is_unknown_never_zero(self) -> None:
         client = FakeAppStream(
-            _fleet(), errors={"describe_fleets": _client_error("AccessDeniedException")}
+            _fleet(), errors={"describe_fleets": client_error("AccessDeniedException")}
         )
         row = _row(client)
         assert row["status"] == "unknown" and row["error"] == "AccessDeniedException"
@@ -314,7 +311,7 @@ class TestCapacity:
 
     def test_a_denied_association_read_keeps_the_counts_but_is_unknown(self) -> None:
         client = FakeAppStream(
-            _fleet(), errors={"list_associated_stacks": _client_error("AccessDenied")}
+            _fleet(), errors={"list_associated_stacks": client_error("AccessDenied")}
         )
         row = _row(client)
         assert row["status"] == "unknown" and row["session_fit"] == wsa.FIT_UNKNOWN
@@ -341,7 +338,7 @@ class TestCapacity:
 
     def test_read_capacity_reports_a_client_that_cannot_be_built(self) -> None:
         def factory(service: str, region: str) -> Any:
-            raise _client_error("UnrecognizedClientException")
+            raise client_error("UnrecognizedClientException")
 
         config = _config()
         row = wsa.read_capacity(config, config["fleets"], factory)["fleets"][0]
@@ -449,9 +446,7 @@ class TestConnect:
         assert client.called("describe_sessions")[0]["AuthenticationType"] == "API"
 
     def test_an_unreadable_session_list_is_unknown_and_does_not_block(self) -> None:
-        client = FakeAppStream(
-            _fleet(), errors={"describe_sessions": _client_error("AccessDenied")}
-        )
+        client = FakeAppStream(_fleet(), errors={"describe_sessions": client_error("AccessDenied")})
         config = _config()
         assert (
             wsa.connect(config, config["fleets"][0], _factory(client))["existing_session"] is None
@@ -474,7 +469,7 @@ class TestConnect:
             (FakeAppStream(_fleet(), stacks=[["other"]]), "is not associated"),
             (FakeAppStream(_fleet("ELASTIC")), "reports type ELASTIC"),
             (
-                FakeAppStream(_fleet(), errors={"describe_fleets": _client_error("AccessDenied")}),
+                FakeAppStream(_fleet(), errors={"describe_fleets": client_error("AccessDenied")}),
                 "cannot confirm fleet cad is usable",
             ),
             (FakeAppStream(None), "cannot confirm"),
@@ -499,7 +494,7 @@ class TestConnect:
     def test_an_api_refusal_is_reported_and_no_other_fleet_is_tried(
         self, code: str, hint: bool
     ) -> None:
-        client = FakeAppStream(_fleet(), errors={"create_streaming_url": _client_error(code)})
+        client = FakeAppStream(_fleet(), errors={"create_streaming_url": client_error(code)})
         config = _config(_entry(), _entry(stack="backup"))
         with pytest.raises(wsa.WorkspacesApplicationsError, match=code) as excinfo:
             wsa.connect(config, config["fleets"][0], _factory(client))
@@ -515,7 +510,7 @@ class TestConnect:
         with pytest.raises(wsa.WorkspacesApplicationsError, match="cannot reach"):
             wsa.connect(config, config["fleets"][0], broken)
         sts_down = FakeAppStream(
-            _fleet(), errors={"get_caller_identity": _client_error("ExpiredToken")}
+            _fleet(), errors={"get_caller_identity": client_error("ExpiredToken")}
         )
         with pytest.raises(wsa.WorkspacesApplicationsError, match="ExpiredToken"):
             wsa.connect(config, config["fleets"][0], _factory(sts_down))
@@ -617,7 +612,7 @@ class TestCommands:
         assert client.called("create_streaming_url") == []
 
     def test_connect_reports_a_refusal(self, allowlist: str, client: FakeAppStream) -> None:
-        client.errors["create_streaming_url"] = _client_error("ResourceNotAvailableException")
+        client.errors["create_streaming_url"] = client_error("ResourceNotAvailableException")
         result = CliRunner().invoke(
             cli,
             [
