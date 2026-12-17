@@ -8,6 +8,7 @@ back up before you run it, and how to put the data back afterwards.
 
 **Read the "What is destroyed" section before the first run.** The upgrade
 recreates every regional stack, and the data inside those stacks goes with them.
+`gco upgrade --in-place` updates the stacks instead, and stops before any change that would delete or replace a stateful resource ([In place, without a teardown](#in-place-without-a-teardown)).
 
 ## Table of Contents
 
@@ -20,6 +21,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [4. Restore the data you staged](#4-restore-the-data-you-staged)
 - [If it stops halfway](#if-it-stops-halfway)
 - [Variations](#variations)
+  - [In place, without a teardown](#in-place-without-a-teardown)
 - [Rolling back](#rolling-back)
 - [What the command does not do](#what-the-command-does-not-do)
 - [How the upgrade path is tested](#how-the-upgrade-path-is-tested)
@@ -140,7 +142,8 @@ in them.
 A release can change the workload tier in ways CloudFormation cannot apply in
 place (cluster configuration, add-on wiring, storage layout), so the upgrade
 does not try. It scales the workload tier to zero and builds it again on the new
-release, while the control plane is updated in place and keeps its state:
+release, while the control plane is updated in place and keeps its state
+(`--in-place` tries instead, and stops at the first change it cannot make without deleting or replacing a stateful resource; see [In place, without a teardown](#in-place-without-a-teardown)):
 
 1. **Resolve the release.** Fetch the tags of the git remote and pick the highest
    `vMAJOR.MINOR.PATCH` (or the tag named with `--ref`).
@@ -396,15 +399,61 @@ Every step reports what it did, and the command tells you where it stopped.
   --keep-control-plane` is the teardown half on its own; see
   [Scaling to zero workload Regions](CUSTOMIZATION.md#scaling-to-zero-workload-regions).
 
+### In place, without a teardown
+
+`gco upgrade --in-place` resolves the release, moves the checkout and refreshes the local install as the default upgrade does, and then updates every stack in place instead of destroying and recreating the regional stacks.
+It takes the stacks one at a time, in the order `gco stacks deploy-all` deploys them: the global tier, each Region's stack, the regional API bridges, then the monitoring stack.
+For each stack, CDK prepares a change set without running it, and the command reads every change in it (every page, and the change sets of nested stacks) before it decides.
+A safe change set runs, and a stack with nothing to change is skipped.
+
+A change set is unsafe when one of its changes can delete or replace a stateful resource: a `Remove`, a `Modify` whose `Replacement` is `True` or `Conditional`, or any action other than `Add` and `Import`.
+`Conditional` counts because CloudFormation decides it only while the change set runs, so a replacement cannot be ruled out beforehand.
+Stateful means a resource that holds data, or an identity a new one does not bring back: file systems, buckets, tables, databases, caches, queues, log groups, keys, secrets, the Cognito user pool, the Studio domain, and the EKS, PCS and HyperPod clusters.
+The REST APIs (their invoke URLs), Elastic IPs, the accelerator and SNS topics (their subscriptions) count too, and so does every custom resource, whose deletion runs code that can remove what it created, such as Helm releases or a bucket's objects.
+`STATEFUL_RESOURCE_TYPES` in [`cli/stacks/change_safety.py`](../cli/stacks/change_safety.py) is the list.
+A change the check cannot read, and a nested stack whose own change set it was not given, are unsafe as well.
+
+What stops the upgrade (nothing is torn down, and nothing falls back to the default upgrade):
+
+- **An unsafe change set.** It is deleted without running. The command prints each blocking resource with the reason and the properties CloudFormation names as the cause, then the stacks it updated and the ones it did not reach, and exits 1.
+  To finish, stage the data of the listed resources ([The procedure](#the-procedure), steps 2 to 4) and run `gco upgrade --skip-checkout`: it recreates the regional stacks and updates the others in place, so it makes the same change.
+- **A stack CloudFormation cannot update from its status**, such as `UPDATE_ROLLBACK_FAILED`, a failed delete, or an operation in progress. The in-place upgrade deletes no stack: bring the stack back to a completed state, then run `gco upgrade --in-place --skip-checkout`.
+- **A change set CloudFormation could not create, or one that ran and rolled back.** The stack's failure events are printed. Fix the cause and run `gco upgrade --in-place --skip-checkout`; the stacks it already updated then have no changes.
+
+What it guarantees, and what it cannot know:
+
+- No change set that can delete or replace a stateful resource runs, so the data the default upgrade asks you to stage stays where it is.
+- Nodes, add-ons and pods can still restart while their stack updates, and an EKS version change takes as long as it does in any update.
+- The check judges CloudFormation resources only. A change inside a cluster that a stack update triggers, such as a Helm chart upgrade, is not one, and neither is the data inside a resource that an update changes in place, such as a database engine upgrade.
+- A custom resource's provider decides while it runs whether an update replaces the resource. The change set cannot show that, so a custom resource blocks only when CloudFormation reports it removed or replaced.
+
+`gco upgrade --check --in-place` previews the cycle: it prepares the change set of every deployed stack, judges it, deletes it, and prints the verdict for each stack without changing any (CDK still builds and uploads the release's assets, as for a deploy).
+It judges the templates of the release the checkout holds, so it runs with `--skip-checkout` or when the checkout is already at the target, and otherwise says why it did not.
+Each change set is judged against the stacks as they are, before the ones ahead of it update, so the preview is indicative: the upgrade judges every change set again before it runs it.
+`gco -o json upgrade --check --in-place` reports the preview as `in_place.preview`, and an in-place run reports every stack's outcome and verdict under `steps.stacks`, also when it stops.
+
+The default upgrade stays the teardown: `--in-place` is opt-in, and it does not combine with `--parallel`.
+The stack cycle runs in the process that started the upgrade, which still runs the release you upgrade from ([Run the upgrade](#3-run-the-upgrade)), so `--in-place` is there only when you upgrade from a release that has it.
+From an earlier release, move the checkout yourself, keeping your `cdk.json`, refresh the install as step 3 of [How an upgrade works](#how-an-upgrade-works) describes, and run the new release's in-place cycle from a new shell:
+
+```bash
+cp cdk.json ../cdk.json.mine && git checkout -- cdk.json
+git fetch --tags origin && git checkout --detach v<new>
+cp ../cdk.json.mine cdk.json
+pip install -e '.[cdk]'
+gco upgrade --in-place --skip-checkout
+```
+
 ## Rolling back
 
-There is no one-step rollback for an upgrade that completed, for the same reason
-there is no in-place upgrade: the regional stacks were recreated. To go back,
-run the same procedure toward the previous release — `gco upgrade --ref
-v<previous>` — after staging data again. `gco upgrade` treats any tagged release
-as a valid target, so a downgrade is the same command with an older tag. Release
-notes on the GitHub Releases page say when a release changes shared-state
-schemas in a way that makes going back unsafe.
+There is no one-step rollback for an upgrade that completed: the regional
+stacks were recreated. To go back, run the same procedure toward the previous
+release — `gco upgrade --ref v<previous>` — after staging data again.
+`gco upgrade` treats any tagged release as a valid target, so a downgrade is the
+same command with an older tag. Release notes on the GitHub Releases page say
+when a release changes shared-state schemas in a way that makes going back
+unsafe.
+After an in-place upgrade, `gco upgrade --in-place --ref v<previous>` can go back in place too; like any in-place run, it stops at a change set that is not safe.
 
 ## What the command does not do
 
