@@ -3,8 +3,10 @@ spot-price and short/long Capacity Block probes, Capacity Block calls paced
 under EC2's rate with refusals recorded and asked again after a day,
 authoritative/unknown Region enablement, omission of failed metrics, no write
 when every signal fails, successful empty Capacity Block responses kept as
-real zeros, and Capacity Block alerts: one SNS message per Region for the
-pairs newly offered, after a first run that records a baseline silently.
+real zeros, Capacity Block alerts (one SNS message per Region for the pairs
+newly offered, after a first run that records a baseline silently), and launch
+outcomes counted from CloudTrail CreateFleet events by a paced, capped read
+that records nothing unless complete.
 
 Tests for lambda/capacity-poller/handler.py -- Historical Capacity Surface
 poller. Drives the env parsing, the pooled/batched/multi-capacity SPS collector

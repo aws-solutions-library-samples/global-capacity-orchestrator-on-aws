@@ -1274,11 +1274,11 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     target_capacities = _parse_target_capacities(os.environ.get("SPOT_SCORE_TARGET_CAPACITIES"))
     pools = _parse_instance_pools(os.environ.get("INSTANCE_POOLS"))
     alert_topic_arn = os.environ.get("CAPACITY_BLOCK_ALERT_TOPIC_ARN", "").strip()
+    alert_types = set(_split_csv(os.environ.get("CAPACITY_BLOCK_ALERT_INSTANCE_TYPES")))
     poll_interval_minutes = int(
         os.environ.get("CAPACITY_POLL_INTERVAL_MINUTES", str(DEFAULT_POLL_INTERVAL_MINUTES))
     )
     read_launch_outcomes = os.environ.get("LAUNCH_OUTCOMES_ENABLED", "").strip().lower() == "true"
-    alert_types = set(_split_csv(os.environ.get("CAPACITY_BLOCK_ALERT_INSTANCE_TYPES")))
 
     if not instance_types:
         logger.warning("WATCH_INSTANCE_TYPES is empty; nothing to poll")
