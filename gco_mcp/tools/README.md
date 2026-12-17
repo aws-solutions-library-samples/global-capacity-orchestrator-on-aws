@@ -92,7 +92,7 @@ Tools marked `(gated)` in the [Files](#files) table register only when their fea
 | `list_reservations` | List On-Demand Capacity Reservations (ODCRs) across regions. |
 | `list_training_plans` | `gco capacity training-plans` — the SageMaker Training Plans the account holds, with their reserved capacity, windows and ARNs. |
 | `recommend_capacity` | Recommend spot or on-demand capacity for a workload. |
-| `recommend_region` | Get optimal region recommendation based on capacity; `backend` (`eks`, `hyperpod`, `pcs`) ranks only the Regions running that backend on its own capacity. |
+| `recommend_region` | Get optimal region recommendation based on capacity; `backend` (`eks`, `hyperpod`, `pcs`) ranks only the Regions running that backend on its own capacity; `data` (S3 URIs), `datasets` and `data_size_gb` add what each Region would pay to pull the job's input data. |
 | `reservation_check` | Check ODCR and Capacity Block availability (multi-region, date-window, duration in hours or days). |
 | `reserve_capacity` | Purchase a Capacity Block offering by its ID. |
 | `runai_capacity` | Read GPU capacity from the NVIDIA Run:ai control plane configured on the MCP host (read-only, outside the AWS Region ranking; gated by `GCO_ENABLE_RUNAI_CAPACITY`, no URL or credential argument). |

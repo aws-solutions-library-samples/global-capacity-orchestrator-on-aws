@@ -10,6 +10,7 @@ Submodules:
     multi_region  — Multi-region checking and weighted scoring
     backends      — Per-Region SageMaker HyperPod and AWS PCS capacity
     placement     — What a manifest asks of a Region (HyperPod routing, GPUs)
+    data_locality — Where a job's input data is and what moving it costs
     advisor       — Bedrock-powered AI capacity recommendations
 """
 

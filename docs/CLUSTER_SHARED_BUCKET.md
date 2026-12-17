@@ -359,6 +359,7 @@ Recommendations:
 - **Bulk uploads**: batch many small objects into one tarball or
   [Parquet](https://parquet.apache.org/docs/) file before uploading — one cross-region `PUT` is cheaper
   than thousands.
+- **Choosing where a job runs**: `gco capacity recommend-region --data s3://BUCKET/PREFIX` (and `gco jobs submit-sqs --auto-region --data ...`) weighs what each Region would pay to pull that data, priced with the AWS Price List, against its capacity ([CLI.md → recommend-region](CLI.md#gco-capacity-recommend-region)).
 - **Multi-region read patterns**: if every region needs the same
   large dataset, copy it into each region's
   [persistent bucket](REGIONAL_PERSISTENT_BUCKET.md#datasets) with

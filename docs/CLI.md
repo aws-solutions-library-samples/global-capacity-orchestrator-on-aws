@@ -987,6 +987,38 @@ compute nodes its node groups can launch, and Slurm's pending jobs. Both fail wh
 Region runs the backend instead of falling back to the default Region; `--verbose` lists
 the ranked Regions with the signals they were scored on and the Regions left out.
 
+`--data s3://BUCKET/PREFIX` names input data the job reads, and `--dataset NAME` a dataset that [`gco datasets`](#datasets-commands) keeps copies of; both are repeatable.
+The EKS ranking, with or without `--instance-type`, then adds a data term to each Region's score: `--data-weight` (default 0.25) times what moving the inputs into that Region would cost, relative to the costliest Region compared.
+A Region that holds every input adds nothing, and the costliest adds the whole weight.
+What the term is made of:
+
+- **Where an input is.**
+  The bucket's Region comes from the `x-amz-bucket-region` header of `HeadBucket`, which S3 also sends when it refuses the call, so no permission on the bucket is needed.
+  A dataset is in every Region whose copy is complete (has its manifest).
+- **How big it is.**
+  The prefix is read as a folder (`s3://bucket/train` counts the objects under `train/`, or the object `train` when that folder is empty) and listed for at most 10 pages, 10,000 objects; a longer listing is reported as a lower bound.
+  Listing needs `s3:ListBucket`.
+  A dataset's size is the `total_bytes` of a copy's manifest.
+  `--data-size-gb` gives the total instead, split evenly between the inputs.
+- **What moving it costs.**
+  The price per GB comes from the AWS Price List (`pricing:GetProducts`, service `AWSDataTransfer`, `InterRegion Outbound` between the two Regions), and each input moves from its cheapest copy.
+  It covers the transfer only, not S3 requests.
+- **What is not known.**
+  Without prices (no permission, or a partition the Price List does not serve) the Regions are compared on the GB they would move; with an unknown size, on the number of inputs they would move.
+  An input whose Region is unknown (a bucket that does not exist) is not weighed.
+  Each of these is reported in `data_locality.notes`; nothing is guessed.
+
+The weighted ranking's score runs from 0 to 1 and its six signal weights add up to 1, so the default 0.25 weighs the data as much as the Spot placement score, its heaviest signal: the Region next to the data wins unless another Region scores at least 0.25 better on capacity.
+The simple ranking scores load points (queue depth × 10 + GPU utilization % + running jobs × 5), so its data term is converted at the rate GPU utilization has in both rankings (every GPU busy is 100 points there and 0.15 in the weighted score): 0.25 is worth about 167 points, about a cluster with every GPU busy and seven jobs queued.
+`--data-weight 0` reports the numbers without changing the order.
+A Region missing telemetry still ranks after Regions that report it, whatever its data, and Regions the data term leaves tied keep their capacity order.
+When no Region has telemetry, the data decides before the fallback to the default Region.
+
+The reason leads with the data when it changed the pick (`120 GB of input is in us-east-1; us-west-2 would move 120 GB for about $2.40`), and the table adds what each Region would move and its estimated cost, followed by the notes.
+In JSON, each `all_regions` entry keeps its `capacity_score`, its `score` includes the data term, and its `data_locality` holds `gb_to_move`, `gb_is_lower_bound`, `estimated_usd`, `inputs_to_move`, `inputs_of_unknown_size`, `all_local`, `relative_cost` and the `score` the term added.
+The top-level `data_locality` holds `weighed`, `weight`, `basis` (`usd`, `gb` or `inputs`), `capacity_pick` (the Region capacity alone would have picked), `inputs` and `notes`.
+`--backend hyperpod` and `--backend pcs` do not weigh the data: they keep their own order and report the same numbers with `weighed: false`.
+
 **Example:**
 
 ```bash
@@ -995,6 +1027,8 @@ gco capacity recommend-region -i g5.xlarge
 gco capacity recommend-region -i p4d.24xlarge --gpu-count 8
 gco capacity recommend-region --backend hyperpod --gpu-count 8
 gco capacity recommend-region --backend pcs
+gco capacity recommend-region -i p5.48xlarge --data s3://my-training-data/tokens/
+gco capacity recommend-region --dataset imagenet --data-size-gb 150 --data-weight 0.5
 ```
 
 #### `gco capacity ai-recommend`
@@ -5135,11 +5169,16 @@ them with `--gpu-count` set to the `nvidia.com/gpu` the manifest requests; the c
 fails when no Region runs HyperPod rather than queueing the Job where it could never
 start. Any other manifest is placed on the default ranking.
 
+With `--auto-region`, `--data`, `--dataset` and `--data-size-gb` name the input the job reads, and the ranking weighs what each Region would have to move of it at the default weight, as [`gco capacity recommend-region`](#gco-capacity-recommend-region) describes; the notes on what could not be read print as warnings.
+A manifest routed to HyperPod keeps the HyperPod ranking's order.
+Without `--auto-region` the three options are refused, since nothing would weigh them.
+
 **Example:**
 
 ```bash
 gco jobs submit-sqs examples/simple-job.yaml --region us-east-1
 gco jobs submit-sqs job.yaml --auto-region --priority 10
+gco jobs submit-sqs job.yaml --auto-region --data s3://my-training-data/tokens/
 ```
 
 #### `gco jobs submit-direct`
