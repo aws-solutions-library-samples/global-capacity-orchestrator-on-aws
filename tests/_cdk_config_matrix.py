@@ -365,6 +365,35 @@ CONFIGS.extend(
             },
         ),
         (
+            # PERSISTENT_2 links to S3 through data repository associations:
+            # one importing (the defaults) and one exporting only, each an
+            # AWS::FSx::DataRepositoryAssociation, read by drift detection.
+            "fsx-persistent-2-data-repository-associations",
+            {
+                "fsx_lustre": {
+                    "enabled": True,
+                    "storage_capacity_gib": 2400,
+                    "deployment_type": "PERSISTENT_2",
+                    "file_system_type_version": "2.15",
+                    "per_unit_storage_throughput": 250,
+                    "data_compression_type": "LZ4",
+                    "data_repository_associations": [
+                        {
+                            "file_system_path": "/datasets",
+                            "data_repository_path": "s3://my-bucket/datasets",
+                        },
+                        {
+                            "file_system_path": "/results",
+                            "data_repository_path": "s3://my-bucket/results",
+                            "auto_import": [],
+                            "auto_export": ["NEW", "CHANGED", "DELETED"],
+                            "batch_import_metadata_on_create": False,
+                        },
+                    ],
+                }
+            },
+        ),
+        (
             "high-api-limits",
             {
                 "api_gateway": {

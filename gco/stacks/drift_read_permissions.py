@@ -122,6 +122,7 @@ DRIFT_READ_ACTIONS: Mapping[str, tuple[str, ...]] = {
         "events:ListTargetsByRule",
         "events:ListTagsForResource",
     ),
+    "AWS::FSx::DataRepositoryAssociation": ("fsx:DescribeDataRepositoryAssociations",),
     "AWS::FSx::FileSystem": ("fsx:DescribeFileSystems",),
     "AWS::IAM::InstanceProfile": ("iam:GetInstanceProfile",),
     "AWS::IAM::OIDCProvider": ("iam:GetOpenIDConnectProvider",),

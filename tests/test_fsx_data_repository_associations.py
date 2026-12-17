@@ -20,8 +20,11 @@ import json
 import re
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock, patch
 
+import aws_cdk as cdk
 import pytest
+from aws_cdk import assertions
 from click.testing import CliRunner
 
 from cli.main import cli
@@ -32,8 +35,14 @@ from gco.fsx_lustre_config import (
     FsxConfigError,
     resolve_data_repository_associations,
 )
+from gco.stacks import regional_stack as rs
+from gco.stacks.regional.file_systems import data_repository_association_id
+from tests._cdk_app_builder import load_context
+from tests._cdk_config_matrix import CONFIGS
 from tests._config_fakes import ContextApp
 from tests._minimal_cdk_context import minimal_context
+from tests.test_regional_stack import MockConfigLoader
+from tests.test_regional_stack import TestRegionalStackFsxConfigurations as _FsxStackFixtures
 
 PATH = "fsx_lustre.data_repository_associations"
 
@@ -410,6 +419,202 @@ class TestLoaderResolvesTheAssociations:
             r"fsx_lustre\.data_repository_associations instead",
         ):
             _loader(fsx_lustre={"deployment_type": "PERSISTENT_2", "import_path": "s3://b/in"})
+
+
+# =============================================================================
+# The regional stack: one AWS::FSx::DataRepositoryAssociation per entry
+# =============================================================================
+
+_ACCOUNT = "123456789012"
+_REGION = "us-east-1"
+
+#: One association per shape of its S3 property: import only (the defaults),
+#: export only, both, and neither (no S3 property at all).
+STACK_ASSOCIATIONS = [
+    _association("/datasets", "s3://datasets-bucket/training"),
+    _association(
+        "/results",
+        "s3://results-bucket/runs",
+        auto_import=[],
+        auto_export=["NEW", "CHANGED", "DELETED"],
+        batch_import_metadata_on_create=False,
+    ),
+    _association(
+        "/shared/",
+        "s3://shared-bucket",
+        auto_import=["NEW"],
+        auto_export=["DELETED", "NEW"],
+        imported_file_chunk_size_mib=2048,
+    ),
+    _association("/archive", "s3://archive-bucket/2026", auto_import=[]),
+]
+
+
+class _AssociationsConfig(MockConfigLoader):
+    """The regional stack's config double with a PERSISTENT_2 file system and ``associations``."""
+
+    def __init__(self, associations: list[dict[str, Any]]) -> None:
+        super().__init__(fsx_enabled=True)
+        self._associations = associations
+
+    def get_fsx_lustre_config(self, region: str | None = None) -> dict[str, Any]:
+        return {
+            "enabled": True,
+            "storage_capacity_gib": 2400,
+            "deployment_type": "PERSISTENT_2",
+            "file_system_type_version": "2.15",
+            "per_unit_storage_throughput": 250,
+            "data_compression_type": "LZ4",
+            "import_path": None,
+            "export_path": None,
+            "auto_import_policy": "NEW_CHANGED_DELETED",
+            "data_repository_associations": resolve_data_repository_associations(
+                self._associations, PATH
+            ),
+        }
+
+
+def _synth(associations: list[dict[str, Any]], name: str) -> dict[str, Any]:
+    """The resources of a regional stack synthesized with ``associations``."""
+    app = cdk.App()
+    with (
+        patch("gco.stacks.regional.images.ecr_assets.DockerImageAsset") as mock_docker,
+        patch.object(
+            rs.GCORegionalStack,
+            "_create_helm_installer_lambda",
+            _FsxStackFixtures._mock_helm_installer,
+        ),
+    ):
+        mock_docker.return_value = MagicMock(
+            image_uri=f"{_ACCOUNT}.dkr.ecr.{_REGION}.amazonaws.com/test:latest"
+        )
+        stack = rs.GCORegionalStack(
+            app,
+            name,
+            config=_AssociationsConfig(associations),
+            region=_REGION,
+            auth_secret_arn=(
+                f"arn:aws:secretsmanager:us-east-2:{_ACCOUNT}:secret:gco-test/api-gateway-auth-token"
+            ),
+            env=cdk.Environment(account=_ACCOUNT, region=_REGION),
+        )
+    resources: dict[str, Any] = assertions.Template.from_stack(stack).to_json()["Resources"]
+    return resources
+
+
+def _associations_of(resources: dict[str, Any]) -> dict[str, Any]:
+    """The association resources among ``resources``, by logical ID."""
+    return {
+        logical_id: resource
+        for logical_id, resource in resources.items()
+        if resource["Type"] == "AWS::FSx::DataRepositoryAssociation"
+    }
+
+
+@pytest.fixture(scope="module")
+def synthesized() -> dict[str, Any]:
+    """One regional stack with :data:`STACK_ASSOCIATIONS`, shared by the tests below."""
+    return _synth(STACK_ASSOCIATIONS, "test-fsx-data-repository-associations")
+
+
+class TestRegionalStackAssociations:
+    """What CloudFormation creates, and the logical IDs that keep it from replacing anything."""
+
+    def test_each_entry_becomes_an_association_of_the_file_system(
+        self, synthesized: dict[str, Any]
+    ) -> None:
+        file_systems = [
+            logical_id
+            for logical_id, resource in synthesized.items()
+            if resource["Type"] == "AWS::FSx::FileSystem"
+        ]
+        assert file_systems == ["GCOFsxLustre"]
+        by_path = {
+            resource["Properties"]["FileSystemPath"]: resource["Properties"]
+            for resource in _associations_of(synthesized).values()
+        }
+        common = {
+            "FileSystemId": {"Ref": "GCOFsxLustre"},
+            "Tags": [{"Key": "Project", "Value": "gco"}],
+        }
+        assert by_path == {
+            "/datasets": {
+                **common,
+                "FileSystemPath": "/datasets",
+                "DataRepositoryPath": "s3://datasets-bucket/training/",
+                "BatchImportMetaDataOnCreate": True,
+                "S3": {"AutoImportPolicy": {"Events": ["NEW", "CHANGED", "DELETED"]}},
+            },
+            "/results": {
+                **common,
+                "FileSystemPath": "/results",
+                "DataRepositoryPath": "s3://results-bucket/runs/",
+                "BatchImportMetaDataOnCreate": False,
+                "S3": {"AutoExportPolicy": {"Events": ["NEW", "CHANGED", "DELETED"]}},
+            },
+            "/shared": {
+                **common,
+                "FileSystemPath": "/shared",
+                "DataRepositoryPath": "s3://shared-bucket/",
+                "BatchImportMetaDataOnCreate": True,
+                "ImportedFileChunkSize": 2048,
+                "S3": {
+                    "AutoImportPolicy": {"Events": ["NEW"]},
+                    "AutoExportPolicy": {"Events": ["NEW", "DELETED"]},
+                },
+            },
+            "/archive": {
+                **common,
+                "FileSystemPath": "/archive",
+                "DataRepositoryPath": "s3://archive-bucket/2026/",
+                "BatchImportMetaDataOnCreate": True,
+            },
+        }
+
+    def test_each_logical_id_is_a_hash_of_the_directory(self, synthesized: dict[str, Any]) -> None:
+        """Pinned: a change to these names would replace every deployed association."""
+        logical_ids = {
+            resource["Properties"]["FileSystemPath"]: logical_id
+            for logical_id, resource in _associations_of(synthesized).items()
+        }
+        assert logical_ids == {
+            "/datasets": "FsxDataRepositoryAssociationcb6de1dbe4",
+            "/results": "FsxDataRepositoryAssociation6e59d036a8",
+            "/shared": "FsxDataRepositoryAssociationc39bdf6073",
+            "/archive": "FsxDataRepositoryAssociation81c619711b",
+        }
+        assert data_repository_association_id("/") == "FsxDataRepositoryAssociation8a5edab282"
+
+    def test_drift_detection_can_read_the_associations(self, synthesized: dict[str, Any]) -> None:
+        """CloudFormation reads each resource with the drift Lambda's own credentials."""
+        (policy,) = [
+            resource
+            for logical_id, resource in synthesized.items()
+            if logical_id.startswith("DriftDetectionReadPolicy")
+        ]
+        actions: set[str] = set()
+        for statement in policy["Properties"]["PolicyDocument"]["Statement"]:
+            granted = statement["Action"]
+            actions.update([granted] if isinstance(granted, str) else granted)
+        assert "fsx:DescribeDataRepositoryAssociations" in actions
+
+    def test_reordering_the_list_changes_nothing(self, synthesized: dict[str, Any]) -> None:
+        reordered = _synth(list(reversed(STACK_ASSOCIATIONS)), "test-fsx-dra-reordered")
+        assert _associations_of(reordered) == _associations_of(synthesized)
+
+    def test_the_synthesis_matrix_overlay_is_a_valid_configuration(self) -> None:
+        """CI synthesizes this overlay of ``tests/_cdk_config_matrix.py`` for the whole app."""
+        overrides = dict(CONFIGS)["fsx-persistent-2-data-repository-associations"]
+        loader = ConfigLoader.from_context(load_context(overrides))
+        for region in loader.get_regions():
+            resolved = loader.get_fsx_lustre_config(region)
+            assert resolved["deployment_type"] == "PERSISTENT_2"
+            assert [
+                entry["file_system_path"] for entry in resolved["data_repository_associations"]
+            ] == [
+                "/datasets",
+                "/results",
+            ]
 
 
 # =============================================================================

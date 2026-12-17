@@ -1977,6 +1977,8 @@ class TestRegionalStackWithFsx:
 
             template = assertions.Template.from_stack(stack)
             template.resource_count_is("AWS::FSx::FileSystem", 1)
+            # A config without data_repository_associations links nothing to S3.
+            template.resource_count_is("AWS::FSx::DataRepositoryAssociation", 0)
 
     def test_regional_stack_no_fsx_when_disabled(self):
         """Test that RegionalStack does not create FSx when disabled."""
