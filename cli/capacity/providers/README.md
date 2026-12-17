@@ -153,6 +153,7 @@ acme = "acme_capacity.provider:AcmeProvider"
 ```
 
 The module imports the contract from `cli.capacity.providers`, which the GCO installation it runs next to provides.
+It reads its address from the environment, and a credential belongs there too (or in a file the environment names), never in an option: `--option` values end up in shell history and process listings.
 `tests/test_capacity_providers.py` runs this example, so it stays a working provider.
 
 ## Installing a Provider

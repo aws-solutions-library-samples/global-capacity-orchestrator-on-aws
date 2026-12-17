@@ -1966,8 +1966,9 @@ def capacity_providers(config: Any) -> None:
     imports none of them, so a package's provider is described by the
     package's summary. A package's provider that takes a built-in name is
     shadowed and ignored, a name two packages register runs for neither
-    (duplicate), and a name that is not lowercase letters, digits and hyphens
-    is ignored (invalid-name); stderr says why for each one ignored.
+    (duplicate), and a name that is not lowercase letters and digits with
+    single hyphens between them is ignored (invalid-name); stderr says why
+    for each one ignored.
 
     \b
     Examples:
