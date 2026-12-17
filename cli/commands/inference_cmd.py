@@ -1308,7 +1308,14 @@ _SGLANG_SERVER_INFO_IDENTITY_KEYS = (
         "segments, literal or percent-encoded (default: auto-detect from framework)"
     ),
 )
-@click.option("--region", "-r", help="Target region for the request")
+@click.option(
+    "--region",
+    "-r",
+    help=(
+        "Target region for the request (default: the global endpoint, or a Region that "
+        "runs the endpoint when it runs in only some Regions)"
+    ),
+)
 @click.option(
     "--max-tokens", type=int, default=100, help="Maximum tokens to generate (default: 100)"
 )
@@ -1334,6 +1341,11 @@ def inference_invoke(  # noqa: C901 - predates the complexity limit
     Automatically discovers the endpoint's stored API path (the legacy
     ``ingress_path`` record field) and routes the request through API Gateway
     with SigV4 authentication.
+
+    Without --region, a request for an endpoint that runs in only some of the
+    deployed Regions goes to the regional API of one of them, the first that
+    is running with ready replicas, and a line on stderr names it. The root
+    option --global-api keeps the global endpoint.
 
     \b
     Examples:
@@ -1745,12 +1757,22 @@ def inference_rollback(config: Any, endpoint_name: Any, yes: Any) -> None:
 
 @inference.command("health")
 @click.argument("endpoint_name")
-@click.option("--region", "-r", help="Target region to check")
+@click.option(
+    "--region",
+    "-r",
+    help=(
+        "Target region to check (default: the global endpoint, or a Region that runs "
+        "the endpoint when it runs in only some Regions)"
+    ),
+)
 @pass_config
 def inference_health(config: Any, endpoint_name: Any, region: Any) -> None:
     """Check if an inference endpoint is healthy and ready to serve.
 
     Hits the endpoint's health check path and reports status and latency.
+    Without --region, the request goes where 'gco inference invoke' would
+    send it: for an endpoint that runs in only some of the deployed Regions,
+    the regional API of one of them, named in a line on stderr.
 
     \b
     Examples:

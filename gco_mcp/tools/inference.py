@@ -535,7 +535,9 @@ def invoke_inference(
         max_tokens: Maximum tokens to generate (default: 100).
         api_path: Override the API sub-path, starting with ``/`` (default:
             auto-detect from framework). A ``.`` or ``..`` segment is refused.
-        region: Target region for the request (default: nearest via Global Accelerator).
+        region: Target region for the request (default: the global
+            endpoint, or a Region that runs the endpoint when it runs in only
+            some Regions, as ``gco inference invoke`` chooses).
 
     This MCP tool intentionally returns one buffered string because the MCP
     runner has no incremental output contract. The API Gateway/Lambda route
@@ -602,7 +604,9 @@ def inference_health(name: str, region: str | None = None) -> str:
 
     Args:
         name: Endpoint name.
-        region: Target region to check (default: nearest via Global Accelerator).
+        region: Target region to check (default: the global
+            endpoint, or a Region that runs the endpoint when it runs in only
+            some Regions, as ``gco inference invoke`` chooses).
     """
     args = ["inference", "health", name]
     if region:

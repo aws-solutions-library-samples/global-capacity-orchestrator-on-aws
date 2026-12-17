@@ -2608,7 +2608,7 @@ the inference-proxy deployment:
 
 | Status | Meaning |
 |--------|---------|
-| `404` | Unknown endpoint name, invalid DNS label, or a path outside the allowlist |
+| `404` | Unknown endpoint name, invalid DNS label, a path outside the allowlist, or an endpoint that does not run in this Region (the detail names the Regions that run it; see [Requests That Name No Region](INFERENCE.md#requests-that-name-no-region)) |
 | `400` | Path contained `.` or `..` segments |
 | `502` | The upstream endpoint could not be reached, its certificate did not verify against the internal CA, or the proxy's CA bundle is missing |
 | `503` | The endpoint record exists but its spec is unusable |

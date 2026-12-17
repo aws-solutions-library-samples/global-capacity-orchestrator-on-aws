@@ -1153,6 +1153,7 @@ Container images must include the Neuron runtime. Use images from `public.ecr.aw
 ## Invoking Endpoints
 
 Once an endpoint is running, you can send prompts and chat conversations directly from the CLI or via MCP tools.
+Without `-r`, a request for an endpoint that runs in only some Regions goes to one of those Regions ([Requests That Name No Region](#requests-that-name-no-region)).
 
 ### Single-Turn Completions
 
@@ -1213,7 +1214,7 @@ The MCP server exposes a dedicated `chat_inference` tool that accepts a messages
 Verify an endpoint is ready before sending requests:
 
 ```bash
-# Check health (API Gateway authentication, then GA healthy-region routing)
+# Check health (global endpoint, or a Region that runs the endpoint)
 gco inference health my-llm
 
 # Check a specific region (requires authorized direct regional API access)
@@ -1221,6 +1222,7 @@ gco --regional-api inference health my-llm -r us-east-1
 ```
 
 Returns HTTP status and round-trip latency in milliseconds.
+Without `-r`, `health` checks the Region `invoke` would send the request to ([Requests That Name No Region](#requests-that-name-no-region)).
 
 ### Model Introspection
 
@@ -1346,8 +1348,9 @@ By default, `gco inference deploy` targets all deployed Regions.
 This keeps endpoint availability consistent everywhere.
 In the commercial `aws` partition, a global request reaches Global Accelerator from the inference-streaming Lambda in the `deployment_regions.api_gateway` Region.
 Global Accelerator sends it to the healthy registered Region nearest that Lambda, or to another one where [traffic dials](CUSTOMIZATION.md#traffic-dial-controller) move part of the traffic, and it does not know which Regions run the endpoint ([Global Routing](CONCEPTS.md#global-routing)).
-A Region where the endpoint is absent answers `404` with `Inference endpoint is not deployed in this region`.
+A Region where the endpoint is absent answers `404` with a detail that names that Region and the Regions that run the endpoint, for example `Inference endpoint 'my-llm' is not deployed in eu-west-1; it runs in us-east-1, us-west-2`.
 In other partitions, callers choose an IAM-authenticated regional API directly and must choose a Region where the endpoint is deployed.
+`gco inference invoke` and `gco inference health` without `-r` choose such a Region themselves ([Requests That Name No Region](#requests-that-name-no-region)).
 
 ```bash
 # Deploy to all Regions (recommended — ensures consistent availability)
@@ -1360,10 +1363,40 @@ gco inference deploy my-llm \
   -r us-east-1 -r eu-west-1
 ```
 
-> **Routing caveat:** In `aws`, Global Accelerator may route users to a Region where a subset deployment does not exist; the CLI warns about this.
-> Outside `aws`, callers must select a deployed regional endpoint.
+> **Routing caveat:** In `aws`, Global Accelerator may route a global request to a Region where a subset deployment does not exist; `deploy -r`, `add-region` and `remove-region` warn about this.
+> `gco inference invoke` and `health` send their requests to a Region that runs the endpoint instead ([Requests That Name No Region](#requests-that-name-no-region)).
+> Outside `aws`, other callers must select a deployed regional endpoint.
 > For production inference, deploy to every configured Region or ensure clients use only Regions where the endpoint exists.
 > A subset that includes the Region nearest the `api_gateway` Region answers global requests while that Region is healthy, and `gco inference invoke my-llm -r us-east-1` calls one Region's API directly.
+
+### Requests That Name No Region
+
+`gco inference invoke` and `gco inference health` without `-r` check where the request would go before they send it.
+When it could reach a Region that does not run the endpoint, they send it to the regional API of a Region that does, the path `-r` takes:
+
+| Without a choice, the request goes to | The CLI sends it to |
+|---------------------------------------|---------------------|
+| The global API in `aws`, for an endpoint in every deployed Region | The global API, as before |
+| The global API in `aws`, for an endpoint in only some deployed Regions | One of the endpoint's Regions |
+| The global API in another partition, which has no inference route | One of the endpoint's Regions |
+| The default Region in [regional API mode](CLI.md#regional-api-mode), which runs the endpoint | The default Region, as before |
+| The default Region in regional API mode, which does not run the endpoint | One of the endpoint's Regions |
+
+The Region is the first of the endpoint's `target_regions`, in the order the endpoint lists them, whose status is `running` with ready replicas, or the first of them when none is (`gco -o json inference status my-llm` shows both).
+A line on stderr names the Region and the reason:
+
+```text
+ℹ my-llm runs in 2 of 3 Regions; sending the request to us-east-1 (pass --global-api to use the global endpoint)
+```
+
+stdout is unchanged, so `-o json` and piped output stay the same.
+The request then needs `execute-api:Invoke` on that Region's regional API bridge, as `-r` does ([Regional API Mode](CLI.md#regional-api-mode)).
+`gco --global-api inference invoke ...` keeps the global endpoint, and so does a choice the CLI cannot make, when it cannot list the deployed Regions or find the chosen Region's regional API bridge.
+The choice follows the status each Region records, not Global Accelerator's health checks, so a Region that stops serving without its monitor reporting it keeps receiving these requests; pass `-r` to choose another one.
+The MCP inference tools run these commands and choose the same way.
+
+Other HTTP clients choose the Region themselves.
+Send the request to the `RegionalApiEndpoint` output of the `<project>-regional-api-<region>` stack of a Region that runs the endpoint (`gco stacks outputs gco-regional-api-us-east-1 -r us-east-1` prints it), or deploy the endpoint to every Region.
 
 ### Adding or Removing a Region on an Endpoint
 
