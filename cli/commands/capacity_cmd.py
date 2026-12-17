@@ -489,11 +489,17 @@ def _ranked_region_line(backend: str, entry: dict[str, Any]) -> str:
         cluster = entry.get("pcs") or {}
         pending = cluster.get("slurm_pending_jobs")
         headroom = entry.get("headroom")
-        return (
+        outlook = entry.get("launch_outlook") or {}
+        lines = [
             f"{line}, pcs={cluster.get('status') or 'unknown'}, "
             f"pending={'?' if pending is None else pending}, "
-            f"headroom={'?' if headroom is None else headroom}"
-        )
+            f"headroom={'?' if headroom is None else headroom}, "
+            f"outlook={outlook.get('outlook') or '?'}"
+        ]
+        if outlook.get("summary"):
+            lines.append(f"      {outlook['summary']}")
+        lines.extend(f"      not known: {item}" for item in outlook.get("not_known") or [])
+        return "\n".join(lines)
     gpu = _gpu_cell(entry["gpu_utilization"], entry.get("total_gpus"))
     return f"{line}, queue={entry['queue_depth']}, gpu={gpu}"
 
@@ -650,7 +656,8 @@ def data_locality_lines(recommendation: dict[str, Any]) -> list[str]:
     help=(
         "Capacity pool to place on: eks (the Region's EKS cluster), hyperpod (only Regions "
         "running SageMaker HyperPod, ranked on the cluster's health and GPU pool), pcs (only "
-        "Regions running AWS PCS, ranked on node-group headroom and the Slurm queue)"
+        "Regions running AWS PCS, ranked on node-group headroom, the Slurm queue and how likely "
+        "EC2 is to launch the nodes)"
     ),
 )
 @data_option
@@ -695,8 +702,11 @@ def recommend_region(
     pool fits --gpu-count (and has --instance-type, if given), and the
     Region's job queue. --backend pcs considers only Regions running AWS PCS
     and ranks them on the cluster's health, how many more compute nodes its
-    node groups can launch, and Slurm's pending jobs. Either fails when no
-    Region runs the backend instead of falling back to the default Region.
+    node groups can launch and how likely EC2 is to supply them (the Spot
+    placement score of a Spot node group's instance pool, the On-Demand
+    estimate for an On-Demand group), and Slurm's pending jobs. Either fails
+    when no Region runs the backend instead of falling back to the default
+    Region.
 
     --data names S3 data the job reads and --dataset a gco datasets
     dataset (both repeatable). The EKS ranking then adds to each Region's

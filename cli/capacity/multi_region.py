@@ -42,6 +42,7 @@ from .data_locality import (
     TransferPriceList,
     plan_data_placement,
 )
+from .launch_outlook import LaunchOutlook, LaunchOutlookReader, outlook_reason
 from .models import CapacityCheckError
 
 logger = logging.getLogger(__name__)
@@ -1145,11 +1146,18 @@ class MultiRegionCapacityChecker:
         its node groups and their instances, Slurm through the regional API);
         500 when its compute node groups are at their maximum with no idle
         Slurm node, so new work would wait; then ``pending Slurm jobs x 10 +
-        running Slurm jobs x 5``. Ties go to the larger headroom (instances the
-        node groups may still launch), then more idle nodes, then the Region
-        name. The Region's EKS job queue plays no part: Slurm work never goes
-        through it.
+        running Slurm jobs x 5``; then the EC2 launch outlook of the nodes it
+        would launch (:mod:`cli.capacity.launch_outlook`): 250 when poor, 100
+        when fair, nothing when good or unknown. A poor outlook so weighs as
+        much as 25 pending jobs and stays below the 500 and 1000 penalties. A
+        Region with an idle Slurm node needs no launch, and its outlook is
+        not read. Ties go to the larger headroom (instances the node groups
+        may still launch), then more idle nodes, then the Region name. The
+        Region's EKS job queue plays no part: Slurm work never goes through
+        it.
         """
+        reader = LaunchOutlookReader(lambda: CapacityChecker(self.config))
+        outlooks: dict[str, LaunchOutlook] = {}
         eligible: list[tuple[tuple[float, int, int, str], dict[str, Any]]] = []
         ineligible: list[dict[str, str]] = []
         for cap in capacities:
@@ -1161,6 +1169,7 @@ class MultiRegionCapacityChecker:
             headroom = pcs.headroom
             idle = pcs.slurm_idle_nodes
             exhausted = headroom == 0 and not idle
+            outlook = outlooks[cap.region] = reader.region_outlook(cap.region, pcs)
             penalty = 0.0
             if not pcs.healthy:
                 penalty += _TELEMETRY_MISSING_SIGNAL_PENALTY
@@ -1171,6 +1180,7 @@ class MultiRegionCapacityChecker:
                 + len(pcs.unavailable_signals) * _TELEMETRY_MISSING_SIGNAL_PENALTY
                 + (pcs.slurm_pending_jobs or 0) * 10
                 + (pcs.slurm_running_jobs or 0) * 5
+                + outlook.penalty
             )
             entry = {
                 "region": cap.region,
@@ -1183,6 +1193,7 @@ class MultiRegionCapacityChecker:
                 "healthy": pcs.healthy,
                 "headroom": headroom,
                 "exhausted": exhausted,
+                "launch_outlook": asdict(outlook),
                 "pcs": asdict(pcs),
             }
             eligible.append(((score, -(headroom or 0), -(idle or 0), cap.region), entry))
@@ -1221,6 +1232,7 @@ class MultiRegionCapacityChecker:
                 reasons.append(f"{pcs.slurm_idle_nodes} idle Slurm nodes")
         if best["exhausted"]:
             reasons.append("at capacity: new work would wait")
+        reasons.extend(_launch_outlook_reasons(eligible, outlooks, best["region"]))
 
         return {
             "region": best["region"],
@@ -1232,10 +1244,41 @@ class MultiRegionCapacityChecker:
             "gpu_utilization": best["gpu_utilization"],
             "telemetry_status": best["telemetry_status"],
             "telemetry_errors": best["telemetry_errors"],
+            "launch_outlook": best["launch_outlook"],
             "pcs": best["pcs"],
             "all_regions": ranked,
             "ineligible_regions": ineligible,
         }
+
+
+def _launch_outlook_reasons(
+    ranked: list[tuple[tuple[float, int, int, str], dict[str, Any]]],
+    outlooks: dict[str, LaunchOutlook],
+    winner: str,
+) -> list[str]:
+    """The PCS ranking's notes on EC2 capacity: the winner's launch outlook, and whom it passed.
+
+    ``ranked`` holds each Region's sort key and entry. The Region that would
+    have won had no launch outlook been scored is named when it is not the
+    winner, since the outlook then decided the pick.
+    """
+    reasons = []
+    note = outlook_reason(outlooks[winner])
+    if note is not None:
+        reasons.append(note)
+
+    def without_outlook(
+        item: tuple[tuple[float, int, int, str], dict[str, Any]],
+    ) -> tuple[float, int, int, str]:
+        (score, headroom, idle, region), _entry = item
+        return (score - outlooks[region].penalty, headroom, idle, region)
+
+    passed = min(ranked, key=without_outlook)[0][3]
+    if passed != winner:
+        reasons.append(
+            f"ranked ahead of {passed}, whose EC2 launch outlook is {outlooks[passed].outlook}"
+        )
+    return reasons
 
 
 def compute_price_trend(prices: list[float]) -> dict[str, Any]:

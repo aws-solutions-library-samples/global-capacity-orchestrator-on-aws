@@ -49,6 +49,7 @@ faked.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
@@ -1188,6 +1189,7 @@ def _pcs(
     idle: int | None = 1,
     unavailable: list[str] | None = None,
     errors: list[str] | None = None,
+    groups: list[PcsNodeGroup] | None = None,
 ) -> PcsCapacity:
     headroom = None if max_nodes is None or running is None else max(0, max_nodes - running)
     return PcsCapacity(
@@ -1197,6 +1199,7 @@ def _pcs(
         mode="managed",
         status=status or None,
         healthy=status == "ACTIVE",
+        node_groups=list(groups or []),
         max_nodes=max_nodes,
         running_nodes=running,
         headroom=headroom,
@@ -1338,6 +1341,128 @@ def test_pcs_ranking_refuses_when_no_region_qualifies() -> None:
     assert "Turn on pcs in cdk.json" in str(excinfo.value)
 
 
+def _spot_gpu_group(max_nodes: int = 4) -> PcsNodeGroup:
+    return PcsNodeGroup(
+        "pcs_gpu0000000000",
+        "gpu",
+        "ACTIVE",
+        ["g6e.12xlarge"],
+        0,
+        max_nodes,
+        running=0,
+        purchase_option="SPOT",
+    )
+
+
+def _launch_checker(scores: dict[str, int]) -> MagicMock:
+    """A capacity checker whose one instance pool scores as ``scores`` says in each Region."""
+    capacity_checker = MagicMock()
+    capacity_checker.instance_pool_for.return_value = ("multi-gpu-4x", ("g6e.12xlarge",))
+    capacity_checker.get_spot_placement_score.side_effect = lambda _type, region, **_kw: {
+        "regional": scores[region]
+    }
+    return capacity_checker
+
+
+def test_pcs_ranking_scores_the_launch_outlook_and_says_when_it_decided() -> None:
+    checker = _checker()
+    regions = [
+        # The most headroom, but EC2 is unlikely to supply the nodes.
+        _region("us-west-2", pcs=_pcs(max_nodes=8, running=0, idle=0, groups=[_spot_gpu_group(8)])),
+        _region("eu-west-1", pcs=_pcs(max_nodes=4, running=0, idle=0, groups=[_spot_gpu_group()])),
+        # An idle node needs no launch, so EC2 is not asked about it.
+        _region("ap-south-1", pcs=_pcs(pending=1, groups=[_spot_gpu_group()])),
+    ]
+    capacity_checker = _launch_checker({"us-west-2": 2, "eu-west-1": 9})
+    with patch(
+        "cli.capacity.multi_region.CapacityChecker", return_value=capacity_checker
+    ) as factory:
+        result = _recommend(checker, regions, backend=BACKEND_PCS)
+    factory.assert_called_once_with(checker.config)
+    # Without the outlook us-west-2 would win the tie on headroom.
+    assert [r["region"] for r in result["all_regions"]] == ["eu-west-1", "ap-south-1", "us-west-2"]
+    assert [r["score"] for r in result["all_regions"]] == [0.0, 10.0, 250.0]
+    assert [r["launch_outlook"]["outlook"] for r in result["all_regions"]] == [
+        "good",
+        "not_assessed",
+        "poor",
+    ]
+    assert result["reason"] == (
+        "PCS cluster ACTIVE, 0 of 4 compute nodes launched, 4 more can launch, "
+        "no pending Slurm jobs, EC2 launch outlook good (node group gpu, g6e.12xlarge: "
+        "Spot placement score 9 of 10 for pool multi-gpu-4x), ranked ahead of us-west-2, "
+        "whose EC2 launch outlook is poor"
+    )
+    assert result["launch_outlook"] == result["all_regions"][0]["launch_outlook"]
+    assert result["launch_outlook"]["groups"][0]["readings"][0]["value"] == 9
+    # One Spot placement score request in each Region that needed a launch, for one instance.
+    assert [
+        (call.args[1], call.kwargs) for call in capacity_checker.get_spot_placement_score.mock_calls
+    ] == [("us-west-2", {"target_capacity": 1}), ("eu-west-1", {"target_capacity": 1})]
+
+
+def test_a_poor_launch_outlook_weighs_as_much_as_25_pending_jobs() -> None:
+    checker = _checker()
+    regions = [
+        _region("us-west-2", pcs=_pcs(idle=0, groups=[_spot_gpu_group()])),
+        _region("eu-west-1", pcs=_pcs(pending=24, idle=0, groups=[_spot_gpu_group()])),
+        _region("ap-south-1", pcs=_pcs(pending=26, idle=0, groups=[_spot_gpu_group()])),
+        # At its maximum: the 500 stands, and no outlook is read.
+        _region("us-east-2", pcs=_pcs(max_nodes=4, running=4, idle=0)),
+    ]
+    capacity_checker = _launch_checker({"us-west-2": 1, "eu-west-1": 10, "ap-south-1": 10})
+    with patch("cli.capacity.multi_region.CapacityChecker", return_value=capacity_checker):
+        result = _recommend(checker, regions, backend=BACKEND_PCS)
+    assert [(r["region"], r["score"]) for r in result["all_regions"]] == [
+        ("eu-west-1", 240.0),
+        ("us-west-2", 250.0),
+        ("ap-south-1", 260.0),
+        ("us-east-2", 500.0),
+    ]
+    assert result["all_regions"][3]["launch_outlook"]["summary"] == (
+        "no compute node group can launch more instances"
+    )
+    assert result["reason"].endswith(
+        "24 pending Slurm jobs, EC2 launch outlook good (node group gpu, g6e.12xlarge: "
+        "Spot placement score 10 of 10 for pool multi-gpu-4x), ranked ahead of us-west-2, "
+        "whose EC2 launch outlook is poor"
+    )
+
+
+def test_pcs_ranking_says_when_the_winners_launch_outlook_is_unknown() -> None:
+    checker = _checker()
+    capacity_checker = MagicMock()
+    capacity_checker.instance_pool_for.return_value = None
+    capacity_checker.estimate_on_demand_capacity.side_effect = RuntimeError("denied")
+    cpu = PcsNodeGroup("pcs_cpu0000000000", "cpu", "ACTIVE", ["c6i.large"], 0, 4, running=0)
+    regions = [_region("us-east-1", pcs=_pcs(idle=0, groups=[cpu]))]
+    with patch("cli.capacity.multi_region.CapacityChecker", return_value=capacity_checker):
+        result = _recommend(checker, regions, backend=BACKEND_PCS)
+    # An outlook that could not be read costs nothing and says so.
+    assert result["score"] == 0.0
+    assert result["reason"].endswith(", EC2 launch outlook unknown (no signal could be read)")
+    assert result["launch_outlook"]["not_known"] == [
+        "cpu c6i.large On-Demand estimate: the estimate failed: denied"
+    ]
+    capacity_checker.get_spot_placement_score.assert_not_called()
+
+
+def test_pcs_ranking_asks_ec2_nothing_when_no_region_needs_a_launch() -> None:
+    checker = _checker()
+    regions = [
+        _region("us-east-1", pcs=_pcs(groups=[_spot_gpu_group()])),
+        _region("eu-west-1", pcs=_pcs(max_nodes=2, running=2, idle=0)),
+    ]
+    with patch("cli.capacity.multi_region.CapacityChecker") as factory:
+        result = _recommend(checker, regions, backend=BACKEND_PCS)
+    factory.assert_not_called()
+    assert [r["launch_outlook"]["outlook"] for r in result["all_regions"]] == [
+        "not_assessed",
+        "not_assessed",
+    ]
+    assert "EC2 launch outlook" not in result["reason"]
+
+
 def test_queue_reasons_cover_every_band() -> None:
     checker = _checker()
     assert checker._queue_reasons(_region("r", unavailable=["queue", "jobs"])) == [
@@ -1428,6 +1553,11 @@ def test_recommend_region_backend_pcs_verbose_lists_the_pcs_signals(runner: CliR
                 "score": 0.0,
                 "headroom": 6,
                 "pcs": {"status": "ACTIVE", "slurm_pending_jobs": 0},
+                "launch_outlook": {
+                    "outlook": "good",
+                    "summary": "node group gpu, g6e.12xlarge: Spot placement score 9 of 10",
+                    "not_known": ["cpu c6i.large Spot placement score: in no instance pool"],
+                },
             },
             {"region": "us-east-1", "score": 3000.0, "headroom": None, "pcs": {}},
         ],
@@ -1438,8 +1568,31 @@ def test_recommend_region_backend_pcs_verbose_lists_the_pcs_signals(runner: CliR
             cli, ["--verbose", "capacity", "recommend-region", "--backend", "pcs"]
         )
     assert result.exit_code == 0, result.output
-    assert "  eu-west-1: score=0.0000, pcs=ACTIVE, pending=0, headroom=6" in result.output
-    assert "  us-east-1: score=3000.0000, pcs=unknown, pending=?, headroom=?" in result.output
+    assert (
+        "  eu-west-1: score=0.0000, pcs=ACTIVE, pending=0, headroom=6, outlook=good\n"
+        "      node group gpu, g6e.12xlarge: Spot placement score 9 of 10\n"
+        "      not known: cpu c6i.large Spot placement score: in no instance pool\n"
+        "  us-east-1: score=3000.0000, pcs=unknown, pending=?, headroom=?, outlook=?\n"
+    ) in result.output
+
+
+def test_recommend_region_backend_pcs_json_carries_the_launch_outlook(runner: CliRunner) -> None:
+    checker = MagicMock()
+    outlook = {"outlook": "poor", "penalty": 250.0, "summary": "s", "groups": [], "not_known": []}
+    checker.recommend_region_for_job.return_value = {
+        "region": "eu-west-1",
+        "reason": "PCS cluster ACTIVE",
+        "launch_outlook": outlook,
+        "all_regions": [{"region": "eu-west-1", "score": 250.0, "launch_outlook": outlook}],
+    }
+    with patch("cli.capacity.get_multi_region_capacity_checker", return_value=checker):
+        result = runner.invoke(
+            cli, ["-o", "json", "capacity", "recommend-region", "--backend", "pcs"]
+        )
+    assert result.exit_code == 0, result.output
+    document = json.loads(result.output)
+    assert document["launch_outlook"] == outlook
+    assert document["all_regions"][0]["launch_outlook"]["penalty"] == 250.0
 
 
 def test_recommend_region_rejects_an_unknown_backend(runner: CliRunner) -> None:

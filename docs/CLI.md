@@ -953,7 +953,7 @@ gco capacity recommend-region [OPTIONS]
 | `--min-gpus` |  | Minimum GPUs required. Default: `0`. |
 | `--instance-type` | `-i` | Specific instance type for workload-aware scoring; with --backend hyperpod, the instance group type a Region must have. |
 | `--gpu-count` |  | Number of GPUs required. Default: `0`. |
-| `--backend` |  | Capacity pool to place on: eks (the Region's EKS cluster), hyperpod (only Regions running SageMaker HyperPod, ranked on the cluster's health and GPU pool), pcs (only Regions running AWS PCS, ranked on node-group headroom and the Slurm queue). One of: `eks`, `hyperpod`, `pcs`. Default: `eks`. |
+| `--backend` |  | Capacity pool to place on: eks (the Region's EKS cluster), hyperpod (only Regions running SageMaker HyperPod, ranked on the cluster's health and GPU pool), pcs (only Regions running AWS PCS, ranked on node-group headroom, the Slurm queue and how likely EC2 is to launch the nodes). One of: `eks`, `hyperpod`, `pcs`. Default: `eks`. |
 | `--data` |  | Input data the job reads, as s3://BUCKET/PREFIX (repeatable): the EKS ranking prefers Regions that would move less of it, priced with the AWS Price List. Value: `S3_URI`. |
 | `--dataset` |  | A gco datasets dataset the job reads (repeatable): every Region with a complete copy holds it. Value: `NAME`. |
 | `--data-size-gb` |  | Total size in GB of the --data and --dataset inputs, split evenly between them; skips listing the objects and reading the dataset manifests. Range: `x>0`. |
@@ -7781,7 +7781,7 @@ gco slurm submit [OPTIONS] SCRIPT
 | `--env` | `-e` | Extra environment (repeatable). Value: `NAME=VALUE`. |
 | `--comment` |  | Free-text comment stored with the job, after gco:\<caller\>. |
 | `--exclusive` |  | Whole-node allocation. |
-| `--auto-region` |  | Pick the Region among those running AWS PCS, ranked as gco capacity recommend-region --backend pcs ranks them (each cluster's health, the compute nodes its node groups can still launch, its pending Slurm jobs); implies --backend pcs and fails when no Region runs PCS. Ignored with --region; refused with --backend slinky, which has no cross-Region recommendation. |
+| `--auto-region` |  | Pick the Region among those running AWS PCS, ranked as gco capacity recommend-region --backend pcs ranks them (each cluster's health, the compute nodes its node groups can still launch and how likely EC2 is to supply them, its pending Slurm jobs); implies --backend pcs and fails when no Region runs PCS. Ignored with --region; refused with --backend slinky, which has no cross-Region recommendation. |
 
 <!-- END CLI REFERENCE: gco slurm submit -->
 
