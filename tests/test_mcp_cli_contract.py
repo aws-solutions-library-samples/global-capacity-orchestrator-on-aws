@@ -123,6 +123,8 @@ _VALUES = {
     "metrics_from_job_logs.aggregation": "last",
     "metrics_from_job_logs.regex": None,
     "queue_list.status": "queued",
+    # recommend-region --data refuses anything but an S3 URI.
+    "recommend_region.data": ["s3://example-bucket/train/"],
     "set_codex_reasoning_effort.reasoning_effort": "high",
     "set_deployment_region.role": "global",
     "set_eks_endpoint_access.mode": "private",

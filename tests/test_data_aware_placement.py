@@ -290,6 +290,7 @@ def test_no_capacity_reports_the_data_unweighed(errors: list[str], reason: str) 
     summary = result["data_locality"]
     assert (summary["weighed"], summary["basis"], summary["capacity_pick"]) == (False, None, None)
     assert prices.asked == []
+    assert "data_locality" not in checker.recommend_region_for_job()
 
 
 def test_a_negative_data_weight_is_refused() -> None:
@@ -412,3 +413,323 @@ def test_a_backend_ranking_reports_the_data_without_reordering(backend: str) -> 
         f"The {backend} ranking does not weigh input data: the numbers are for reference and "
         "the order is the ranking's own"
     ]
+
+
+# ---------------------------------------------------------------------------
+# gco capacity recommend-region
+# ---------------------------------------------------------------------------
+
+
+def _record(**numbers: Any) -> dict[str, Any]:
+    record = {
+        "gb_to_move": 0.0,
+        "gb_is_lower_bound": False,
+        "estimated_usd": 0.0,
+        "inputs_to_move": 0,
+        "inputs_of_unknown_size": 0,
+        "all_local": True,
+        "relative_cost": 0.0,
+        "score": 0.0,
+    }
+    return record | numbers
+
+
+def _recommendation(summary: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {
+        "region": EAST,
+        "reason": "120 GB of input is in us-east-1; us-west-2 would move 120 GB for about $2.40",
+        "score": 30.0,
+        "all_regions": [
+            {
+                "region": EAST,
+                "score": 30.0,
+                "queue_depth": 0,
+                "gpu_utilization": 30.0,
+                "data_locality": _record(),
+            },
+            {
+                "region": WEST,
+                "score": 166.6667,
+                "queue_depth": 0,
+                "gpu_utilization": 0.0,
+                "data_locality": _record(
+                    gb_to_move=120.0,
+                    estimated_usd=2.4,
+                    inputs_to_move=1,
+                    all_local=False,
+                    relative_cost=1.0,
+                ),
+            },
+        ],
+        "data_locality": summary
+        or {
+            "weighed": True,
+            "weight": 0.5,
+            "basis": "usd",
+            "capacity_pick": WEST,
+            "inputs": [TRAIN.to_dict()],
+            "notes": ["dataset:imagenet: no Region has a complete copy; not weighed"],
+        },
+    }
+
+
+def _config(output_format: str = "table") -> Any:
+    from cli.config import GCOConfig
+
+    return GCOConfig(project_name="test-gco", default_region=EAST, output_format=output_format)
+
+
+def _recommend(args: list[str], recommendation: dict[str, Any], output_format: str = "table"):
+    from click.testing import CliRunner
+
+    from cli.commands.capacity_cmd import capacity
+
+    checker = MagicMock()
+    checker.recommend_region_for_job.return_value = recommendation
+    config = _config(output_format)
+    with (
+        patch("cli.capacity.get_multi_region_capacity_checker", return_value=checker),
+        patch("cli.commands.capacity_cmd.resolve_data_inputs", return_value=[TRAIN]) as resolve,
+    ):
+        result = CliRunner().invoke(capacity, ["recommend-region", *args], obj=config)
+    return result, checker, resolve, config
+
+
+def test_recommend_region_weighs_the_data_and_shows_its_columns() -> None:
+    result, checker, resolve, config = _recommend(
+        [
+            "--data",
+            "s3://train-data/set/",
+            "--data",
+            "s3://train-data/set/",
+            "--dataset",
+            "imagenet",
+            "--data-size-gb",
+            "50",
+            "--data-weight",
+            "0.5",
+        ],
+        _recommendation(),
+    )
+
+    assert result.exit_code == 0, result.output
+    resolve.assert_called_once_with(
+        ("s3://train-data/set/",),
+        ("imagenet",),
+        probe_region=EAST,
+        total_size_gb=50.0,
+        config=config,
+    )
+    checker.recommend_region_for_job.assert_called_once_with(
+        gpu_required=False,
+        min_gpus=0,
+        instance_type=None,
+        gpu_count=0,
+        backend="eks",
+        data=[TRAIN],
+        data_weight=0.5,
+    )
+    lines = result.output.splitlines()
+    assert "Input data (weight 0.5, compared on estimated transfer cost)" in lines
+    assert f"  {'REGION':<15} {'TO MOVE':<36} EST. COST" in lines
+    assert f"  {EAST:<15} {'nothing':<36} $0.00" in lines
+    assert f"  {WEST:<15} {'120 GB':<36} $2.40" in lines
+    assert "  Note: dataset:imagenet: no Region has a complete copy; not weighed" in lines
+
+
+def test_recommend_region_without_data_shows_no_data_columns() -> None:
+    plain = _recommendation()
+    del plain["data_locality"]
+
+    result, checker, resolve, _ = _recommend([], plain)
+
+    assert result.exit_code == 0, result.output
+    assert "Input data" not in result.output
+    resolve.assert_not_called()
+    assert "data" not in checker.recommend_region_for_job.call_args.kwargs
+
+
+def test_recommend_region_json_carries_the_numbers() -> None:
+    result, _, _, _ = _recommend(["--data", "s3://train-data/set/"], _recommendation(), "json")
+
+    assert result.exit_code == 0, result.output
+    document = json.loads(result.output)
+    assert document["data_locality"]["basis"] == "usd"
+    assert document["all_regions"][1]["data_locality"]["estimated_usd"] == 2.4
+    assert "Input data" not in result.output
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["--data", "train-data/set"], "is not an S3 URI"),
+        (["--data", "s3://Bad_Bucket/x"], "does not name an S3 bucket"),
+        (["--dataset", "Not A Name"], "is not a dataset name"),
+        (["--data-size-gb", "5"], "--data-size-gb is the size of the --data and --dataset inputs"),
+        (["--data", "s3://train-data", "--data-size-gb", "0"], "--data-size-gb"),
+        (["--data", "s3://train-data", "--data-weight", "-1"], "--data-weight"),
+    ],
+)
+def test_recommend_region_refuses_bad_data_options(args: list[str], message: str) -> None:
+    result, checker, _, _ = _recommend(args, _recommendation())
+
+    assert result.exit_code == 2, result.output
+    assert message in result.output
+    checker.recommend_region_for_job.assert_not_called()
+
+
+def test_the_data_columns_of_an_unweighed_or_unlocated_ranking() -> None:
+    from cli.commands.capacity_cmd import data_locality_lines
+
+    backend = _recommendation({"weighed": False, "weight": 0.25, "basis": "gb", "notes": []})
+    unsized = _record(
+        gb_to_move=12.5,
+        gb_is_lower_bound=True,
+        estimated_usd=None,
+        inputs_to_move=2,
+        inputs_of_unknown_size=1,
+        all_local=False,
+    )
+    backend["all_regions"][1]["data_locality"] = unsized
+    lines = data_locality_lines(backend)
+    assert lines[0] == "Input data (for reference: this ranking does not weigh it)"
+    assert f"  {WEST:<15} {'at least 12.5 GB and 1 input of unknown size':<36} -" in lines
+
+    lost = {"data_locality": {"weighed": True, "weight": 0.25, "basis": None, "notes": ["n"]}}
+    assert data_locality_lines(lost) == [
+        "Input data (not weighed: no input's Region is known)",
+        "  Note: n",
+    ]
+    assert data_locality_lines({"region": EAST}) == []
+
+
+def test_data_inputs_resolve_nothing_without_data_options() -> None:
+    from cli.commands.capacity_cmd import data_inputs
+
+    with patch("cli.commands.capacity_cmd.resolve_data_inputs") as resolve:
+        assert data_inputs(_config(), (), (), None) == []
+
+    resolve.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# gco jobs submit-sqs --auto-region
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def manifest_path(tmp_path: Any) -> str:
+    path = tmp_path / "job.yaml"
+    path.write_text("apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: trainer\n")
+    return str(path)
+
+
+def _submit(args: list[str], recommendation: dict[str, Any] | None = None):
+    from click.testing import CliRunner
+
+    from cli.commands.jobs_cmd import jobs
+
+    manager = MagicMock()
+    manager.load_manifests.return_value = [{"apiVersion": "batch/v1", "kind": "Job"}]
+    manager.submit_job_sqs.return_value = {"message_id": "m-1"}
+    checker = MagicMock()
+    checker.recommend_region_for_job.return_value = recommendation or {
+        "region": EAST,
+        "reason": "120 GB of input is in us-east-1",
+        "data_locality": {"notes": ["s3://more-data: size unknown"]},
+    }
+    with (
+        patch("cli.commands.jobs_cmd.get_job_manager", return_value=manager),
+        patch("cli.capacity.get_capacity_checker", return_value=checker),
+        patch("cli.commands.capacity_cmd.resolve_data_inputs", return_value=[TRAIN]) as resolve,
+    ):
+        result = CliRunner().invoke(jobs, ["submit-sqs", *args], obj=_config())
+    return result, checker, resolve, manager
+
+
+def test_submit_sqs_weighs_the_data_when_it_picks_the_region(manifest_path: str) -> None:
+    result, checker, resolve, manager = _submit(
+        [manifest_path, "--auto-region", "--data", "s3://train-data/set/", "--dataset", "imagenet"]
+    )
+
+    assert result.exit_code == 0, result.output
+    resolve.assert_called_once()
+    assert resolve.call_args.args == (("s3://train-data/set/",), ("imagenet",))
+    checker.recommend_region_for_job.assert_called_once_with(
+        gpu_required=False, gpu_count=0, backend="eks", data=[TRAIN]
+    )
+    assert manager.submit_job_sqs.call_args.kwargs["region"] == EAST
+    assert "Selected region: us-east-1 (120 GB of input is in us-east-1)" in result.output
+    assert "Input data: s3://more-data: size unknown" in result.output
+
+
+def test_submit_sqs_without_data_asks_as_before(manifest_path: str) -> None:
+    result, checker, resolve, _ = _submit(
+        [manifest_path, "--auto-region"], {"region": WEST, "reason": "empty queue"}
+    )
+
+    assert result.exit_code == 0, result.output
+    resolve.assert_not_called()
+    checker.recommend_region_for_job.assert_called_once_with(
+        gpu_required=False, gpu_count=0, backend="eks"
+    )
+    assert "Input data" not in result.output
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["--data", "s3://train-data"], "add --auto-region"),
+        (["--dataset", "imagenet", "-r", EAST], "add --auto-region"),
+        (["--data-size-gb", "5"], "add --auto-region"),
+        (["--auto-region", "--data-size-gb", "5"], "--data-size-gb is the size of"),
+    ],
+)
+def test_submit_sqs_refuses_data_it_would_not_weigh(
+    manifest_path: str, args: list[str], message: str
+) -> None:
+    result, checker, _, manager = _submit([manifest_path, *args])
+
+    assert result.exit_code == 2, result.output
+    assert message in result.output
+    checker.recommend_region_for_job.assert_not_called()
+    manager.submit_job_sqs.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# The MCP recommend_region tool
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "argv"),
+    [
+        pytest.param(
+            {"data": "s3://train-data/set/", "datasets": "imagenet, coco", "data_size_gb": 12.5},
+            [
+                "--data",
+                "s3://train-data/set/",
+                "--dataset",
+                "imagenet",
+                "--dataset",
+                "coco",
+                "--data-size-gb",
+                "12.5",
+            ],
+            id="one-uri",
+        ),
+        pytest.param(
+            {"data": ["s3://train-data/a b/", "s3://more-data"], "datasets": ["imagenet"]},
+            ["--data", "s3://train-data/a b/", "--data", "s3://more-data", "--dataset", "imagenet"],
+            id="lists",
+        ),
+        pytest.param({}, [], id="no-data"),
+    ],
+)
+def test_the_mcp_tool_passes_the_data_to_the_cli(kwargs: dict[str, Any], argv: list[str]) -> None:
+    import gco_mcp.run_mcp as run_mcp
+
+    with patch("gco_mcp.cli_runner._run_cli", return_value="{}") as run_cli:
+        run_mcp.recommend_region(**kwargs)
+
+    assert list(run_cli.call_args.args) == ["capacity", "recommend-region", *argv]

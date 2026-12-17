@@ -15,6 +15,15 @@ from gco.bedrock import BEDROCK_FTU_REMEDIATION, is_bedrock_ftu_form_error
 
 from ..capacity import get_capacity_checker
 from ..capacity.blocks import group_rejections
+from ..capacity.data_locality import (
+    BASIS_LABELS,
+    DEFAULT_DATA_WEIGHT,
+    DataInput,
+    format_amount,
+    format_usd,
+    parse_s3_uri,
+    resolve_data_inputs,
+)
 from ..capacity.history import METRIC_FIELDS
 from ..capacity.multi_region import NO_GPU_NODES_REASON
 from ..config import GCOConfig
@@ -489,6 +498,130 @@ def _ranked_region_line(backend: str, entry: dict[str, Any]) -> str:
     return f"{line}, queue={entry['queue_depth']}, gpu={gpu}"
 
 
+def _data_uris(
+    ctx: click.Context, param: click.Parameter, value: tuple[str, ...]
+) -> tuple[str, ...]:
+    """Refuse a ``--data`` value that is not an S3 URI; drop repeats."""
+    for uri in value:
+        try:
+            parse_s3_uri(uri)
+        except ValueError as exc:
+            raise click.BadParameter(str(exc), ctx=ctx, param=param) from exc
+    return tuple(dict.fromkeys(value))
+
+
+def _dataset_names(
+    ctx: click.Context, param: click.Parameter, value: tuple[str, ...]
+) -> tuple[str, ...]:
+    """Refuse a ``--dataset`` value that cannot name a dataset; drop repeats."""
+    from ..datasets import validate_name
+
+    for name in value:
+        try:
+            validate_name(name)
+        except ValueError as exc:
+            raise click.BadParameter(str(exc), ctx=ctx, param=param) from exc
+    return tuple(dict.fromkeys(value))
+
+
+#: ``--data``, ``--dataset`` and ``--data-size-gb``, shared with ``gco jobs submit-sqs``.
+data_option = click.option(
+    "--data",
+    "data_uris",
+    multiple=True,
+    metavar="S3_URI",
+    callback=_data_uris,
+    help=(
+        "Input data the job reads, as s3://BUCKET/PREFIX (repeatable): the EKS ranking prefers "
+        "Regions that would move less of it, priced with the AWS Price List"
+    ),
+)
+dataset_option = click.option(
+    "--dataset",
+    "dataset_names",
+    multiple=True,
+    metavar="NAME",
+    callback=_dataset_names,
+    help=(
+        "A gco datasets dataset the job reads (repeatable): every Region with a complete copy "
+        "holds it"
+    ),
+)
+data_size_option = click.option(
+    "--data-size-gb",
+    type=click.FloatRange(min=0, min_open=True),
+    default=None,
+    help=(
+        "Total size in GB of the --data and --dataset inputs, split evenly between them; "
+        "skips listing the objects and reading the dataset manifests"
+    ),
+)
+
+
+def check_data_size(
+    data_uris: tuple[str, ...], dataset_names: tuple[str, ...], data_size_gb: float | None
+) -> None:
+    """Refuse ``--data-size-gb`` without an input to size."""
+    if data_size_gb is not None and not (data_uris or dataset_names):
+        raise click.UsageError(
+            "--data-size-gb is the size of the --data and --dataset inputs: name at least one"
+        )
+
+
+def data_inputs(
+    config: GCOConfig,
+    data_uris: tuple[str, ...],
+    dataset_names: tuple[str, ...],
+    data_size_gb: float | None,
+) -> list[DataInput]:
+    """The ``--data`` and ``--dataset`` inputs, located and sized; empty without either."""
+    if not (data_uris or dataset_names):
+        return []
+    return resolve_data_inputs(
+        data_uris,
+        dataset_names,
+        probe_region=config.default_region,
+        total_size_gb=data_size_gb,
+        config=config,
+    )
+
+
+def data_locality_lines(recommendation: dict[str, Any]) -> list[str]:
+    """The table output's data columns, shown only when data was given.
+
+    What each ranked Region would move and its estimated cost, then the notes
+    on what could not be read.
+    """
+    summary = recommendation.get("data_locality")
+    if not summary:
+        return []
+    basis = summary.get("basis")
+    if not summary.get("weighed"):
+        header = "Input data (for reference: this ranking does not weigh it)"
+    elif basis:
+        header = f"Input data (weight {summary['weight']:g}, compared on {BASIS_LABELS[basis]})"
+    else:
+        header = "Input data (not weighed: no input's Region is known)"
+    lines = [header]
+    entries = [entry for entry in recommendation.get("all_regions", []) if "data_locality" in entry]
+    if entries:
+        lines.append(f"  {'REGION':<15} {'TO MOVE':<36} EST. COST")
+    for entry in entries:
+        numbers = entry["data_locality"]
+        moved = "nothing"
+        if numbers["inputs_to_move"]:
+            moved = format_amount(
+                numbers["gb_to_move"],
+                lower_bound=numbers["gb_is_lower_bound"],
+                unsized=numbers["inputs_of_unknown_size"],
+            )
+        usd = numbers["estimated_usd"]
+        cost = "-" if usd is None else format_usd(usd)
+        lines.append(f"  {entry['region']:<15} {moved:<36} {cost}")
+    lines.extend(f"  Note: {note}" for note in summary.get("notes", []))
+    return lines
+
+
 @capacity.command("recommend-region")
 @click.option(
     "--gpu",
@@ -520,9 +653,31 @@ def _ranked_region_line(backend: str, entry: dict[str, Any]) -> str:
         "Regions running AWS PCS, ranked on node-group headroom and the Slurm queue)"
     ),
 )
+@data_option
+@dataset_option
+@data_size_option
+@click.option(
+    "--data-weight",
+    type=click.FloatRange(min=0),
+    default=DEFAULT_DATA_WEIGHT,
+    show_default=True,
+    help=(
+        "How much the input data counts against capacity, on the weighted ranking's 0-1 "
+        "scale; 0 reports the data without changing the order"
+    ),
+)
 @pass_config
 def recommend_region(
-    config: Any, gpu: Any, min_gpus: Any, instance_type: Any, gpu_count: Any, backend: Any
+    config: Any,
+    gpu: Any,
+    min_gpus: Any,
+    instance_type: Any,
+    gpu_count: Any,
+    backend: Any,
+    data_uris: tuple[str, ...],
+    dataset_names: tuple[str, ...],
+    data_size_gb: float | None,
+    data_weight: float,
 ) -> None:
     """Recommend optimal region for job placement.
 
@@ -543,6 +698,14 @@ def recommend_region(
     node groups can launch, and Slurm's pending jobs. Either fails when no
     Region runs the backend instead of falling back to the default Region.
 
+    --data names S3 data the job reads and --dataset a gco datasets
+    dataset (both repeatable). The EKS ranking then adds to each Region's
+    score what moving that data there would cost, relative to the costliest
+    Region, times --data-weight. The bucket's Region comes from HeadBucket,
+    the size from listing the prefix (or --data-size-gb) and the price from
+    the AWS Price List; what cannot be read is reported, not guessed.
+    --backend hyperpod and pcs report the numbers without reordering.
+
     \b
     Examples:
         gco capacity recommend-region
@@ -551,24 +714,34 @@ def recommend_region(
         gco capacity recommend-region -i p4d.24xlarge --gpu-count 8
         gco capacity recommend-region --backend hyperpod --gpu-count 8
         gco capacity recommend-region --backend pcs
+        gco capacity recommend-region -i p5.48xlarge --data s3://my-training-data/tokens/
+        gco capacity recommend-region --dataset imagenet --data-size-gb 150
     """
     from ..capacity import get_multi_region_capacity_checker
 
     formatter = get_output_formatter(config)
+    check_data_size(data_uris, dataset_names, data_size_gb)
 
     try:
         checker = get_multi_region_capacity_checker(config)
+        inputs = data_inputs(config, data_uris, dataset_names, data_size_gb)
+        weighed: dict[str, Any] = {"data": inputs, "data_weight": data_weight} if inputs else {}
         recommendation = checker.recommend_region_for_job(
             gpu_required=gpu,
             min_gpus=min_gpus,
             instance_type=instance_type,
             gpu_count=gpu_count,
             backend=backend,
+            **weighed,
         )
 
         if config.output_format == "table":
             formatter.print_success(f"Recommended region: {recommendation['region']}")
             formatter.print_info(f"Reason: {recommendation['reason']}")
+            data_lines = data_locality_lines(recommendation)
+            if data_lines:
+                print()
+                print("\n".join(data_lines))
 
             if config.verbose:
                 print("\nAll regions ranked:")

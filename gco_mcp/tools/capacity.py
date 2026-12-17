@@ -113,6 +113,9 @@ def recommend_region(
     instance_type: str | None = None,
     gpu_count: int = 0,
     backend: str | None = None,
+    data: str | list[str] | None = None,
+    datasets: str | list[str] | None = None,
+    data_size_gb: float | None = None,
 ) -> str:
     """Get optimal region recommendation based on capacity.
 
@@ -132,6 +135,18 @@ def recommend_region(
             Regions running AWS PCS, ranked on the cluster's health, the compute
             nodes its node groups can still launch and Slurm's pending jobs.
             Both fail when no Region runs the backend.
+        data: S3 URI (``s3://bucket/prefix``), or a list of them, of the input
+            data the job reads. The EKS ranking then prefers Regions that would
+            move less of it; every entry of ``all_regions`` reports the GB it
+            would move and the estimated cost under ``data_locality``, and the
+            top-level ``data_locality.notes`` says what could not be read (a
+            bucket's size needs ``s3:ListBucket``, prices need
+            ``pricing:GetProducts``). The hyperpod and pcs rankings report the
+            numbers without reordering.
+        datasets: ``gco datasets`` dataset name(s) the job reads; every Region
+            with a complete copy holds it.
+        data_size_gb: Total size of the inputs in GB, used instead of listing
+            the objects (give it when the caller may not list the bucket).
     """
     args = ["capacity", "recommend-region"]
     if gpu:
@@ -142,6 +157,12 @@ def recommend_region(
         args += ["--gpu-count", str(gpu_count)]
     if backend:
         args += ["--backend", backend]
+    for uri in [data] if isinstance(data, str) else data or []:
+        args += ["--data", uri]
+    for name in _names(datasets):
+        args += ["--dataset", name]
+    if data_size_gb is not None:
+        args += ["--data-size-gb", str(data_size_gb)]
     return cli_runner._run_cli(*args)
 
 

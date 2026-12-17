@@ -954,6 +954,10 @@ gco capacity recommend-region [OPTIONS]
 | `--instance-type` | `-i` | Specific instance type for workload-aware scoring; with --backend hyperpod, the instance group type a Region must have. |
 | `--gpu-count` |  | Number of GPUs required. Default: `0`. |
 | `--backend` |  | Capacity pool to place on: eks (the Region's EKS cluster), hyperpod (only Regions running SageMaker HyperPod, ranked on the cluster's health and GPU pool), pcs (only Regions running AWS PCS, ranked on node-group headroom and the Slurm queue). One of: `eks`, `hyperpod`, `pcs`. Default: `eks`. |
+| `--data` |  | Input data the job reads, as s3://BUCKET/PREFIX (repeatable): the EKS ranking prefers Regions that would move less of it, priced with the AWS Price List. Value: `S3_URI`. |
+| `--dataset` |  | A gco datasets dataset the job reads (repeatable): every Region with a complete copy holds it. Value: `NAME`. |
+| `--data-size-gb` |  | Total size in GB of the --data and --dataset inputs, split evenly between them; skips listing the objects and reading the dataset manifests. Range: `x>0`. |
+| `--data-weight` |  | How much the input data counts against capacity, on the weighted ranking's 0-1 scale; 0 reports the data without changing the order. Range: `x>=0`. Default: `0.25`. |
 
 <!-- END CLI REFERENCE: gco capacity recommend-region -->
 
@@ -5116,6 +5120,9 @@ gco jobs submit-sqs [OPTIONS] MANIFEST_PATH
 | `--local-zone` |  | Run every pod in this AWS Local Zone of the target Region, such as us-west-2-lax-1a (cdk.json local_zones): adds the topology.kubernetes.io/zone node selector and the gco.aws/local-zone toleration. The zone names its Region, so --region may be left out. A zone cdk.json local_zones does not deploy is refused. See docs/LOCAL_ZONES.md. Value: `ZONE`. |
 | `--allow-local-zones` |  | Let pods run in the target Region's Local Zones when its Availability Zones cannot place them: adds the gco.aws/local-zone toleration and a preference for nodes outside Local Zones. See docs/LOCAL_ZONES.md. |
 | `--auto-region` |  | Auto-select optimal region based on capacity (a manifest routed to SageMaker HyperPod is placed only where HyperPod is deployed); ignored with --region. |
+| `--data` |  | Input data the job reads, as s3://BUCKET/PREFIX (repeatable): the EKS ranking prefers Regions that would move less of it, priced with the AWS Price List. Value: `S3_URI`. |
+| `--dataset` |  | A gco datasets dataset the job reads (repeatable): every Region with a complete copy holds it. Value: `NAME`. |
+| `--data-size-gb` |  | Total size in GB of the --data and --dataset inputs, split evenly between them; skips listing the objects and reading the dataset manifests. Range: `x>0`. |
 
 <!-- END CLI REFERENCE: gco jobs submit-sqs -->
 

@@ -62,6 +62,7 @@ import re
 import statistics
 import sys
 import threading
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -76,6 +77,7 @@ from gco.ec2_accelerators import gpu_entries
 from gco.services.structured_logging import sanitize_log_value
 
 from . import blocks
+from .data_locality import DEFAULT_DATA_WEIGHT, DataInput
 from .models import (
     CapacityCheckError,
     CapacityEstimate,
@@ -2945,6 +2947,8 @@ class CapacityChecker:
         gpu_count: int = 0,
         *,
         backend: str = "eks",
+        data: Sequence[DataInput] | None = None,
+        data_weight: float = DEFAULT_DATA_WEIGHT,
     ) -> dict[str, Any]:
         """
         Recommend the optimal region for job placement.
@@ -2958,6 +2962,8 @@ class CapacityChecker:
             gpu_count: Number of GPUs required
             backend: ``eks`` (default), or ``hyperpod`` / ``pcs`` to rank only
                 the Regions running that backend on its own capacity
+            data: The job's input data, which the EKS ranking weighs
+            data_weight: How much the input data counts against capacity
 
         Returns:
             Dictionary with recommended region and justification
@@ -2971,6 +2977,8 @@ class CapacityChecker:
             instance_type=instance_type,
             gpu_count=gpu_count,
             backend=backend,
+            data=data,
+            data_weight=data_weight,
         )
 
 
