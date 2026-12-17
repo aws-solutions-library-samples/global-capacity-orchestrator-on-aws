@@ -2242,8 +2242,7 @@ _FSX_THROUGHPUT_CHOICES: dict[str, tuple[tuple[int, ...], int]] = {
 )
 @click.option(
     "--export-path",
-    help="S3 path for data export in the import bucket (s3://bucket/prefix); "
-    "not with PERSISTENT_2",
+    help="S3 path for data export in the import bucket (s3://bucket/prefix); not with PERSISTENT_2",
 )
 @click.option("--yes", "-y", is_flag=True, help="Skip confirmation")
 @pass_config
