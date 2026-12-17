@@ -21,6 +21,7 @@ read back.
 - [Regions without a cluster](#regions-without-a-cluster)
 - [What it records](#what-it-records)
 - [Capacity Block pacing and refusals](#capacity-block-pacing-and-refusals)
+- [Capacity Block alerts](#capacity-block-alerts)
 - [Spot Placement Score collection](#spot-placement-score-collection)
 - [History discontinuity](#history-discontinuity)
 - [IAM permissions](#iam-permissions)
@@ -52,10 +53,13 @@ All knobs live under the `historical` block in `cdk.json`:
 | `watch_instance_types` | 81 NVIDIA GPU / AWS Neuron types | Instance types to snapshot. Must exactly match `gco/config/accelerator_catalog.json`; offline validation guards both `cdk.json` and the `ConfigLoader` fallback. |
 | `enabled_regions` | `[]` (all deployed) | Regions to poll; when set, they replace the deployed Regions. |
 | `additional_regions` | `[]` | Regions polled after the ones above, such as Regions with no cluster. Each must be in the global stack's partition. |
+| `capacity_block_alerts` | `{"enabled": false, "instance_types": []}` | `enabled: true` adds an SNS topic the poller notifies when Capacity Block offerings appear for a watched type; `instance_types` narrows the alerts to some watched types (see [Capacity Block alerts](#capacity-block-alerts)). |
 
 The Lambda reads these via environment variables `CAPACITY_HISTORY_TABLE_NAME`,
 `WATCH_INSTANCE_TYPES`, `ENABLED_REGIONS`, `CAPACITY_HISTORY_RETENTION_DAYS`,
-`CAPACITY_BLOCK_DURATION_HOURS`, and `CAPACITY_BLOCK_LONG_DURATION_HOURS`, plus
+`CAPACITY_BLOCK_DURATION_HOURS`, and `CAPACITY_BLOCK_LONG_DURATION_HOURS`
+(with the alerts on, also `CAPACITY_BLOCK_ALERT_TOPIC_ARN` and
+`CAPACITY_BLOCK_ALERT_INSTANCE_TYPES`), plus
 two values the stack serializes at synth time so their sources of truth stay
 single: `SPOT_SCORE_TARGET_CAPACITIES` (the configured capacities paired with
 their metric field names from `cli/capacity/history.py`) and `INSTANCE_POOLS`
@@ -169,6 +173,71 @@ one account:
   The next made 92 in 72 seconds, paced by us-west-2, which offers ten of the
   types (20 calls).
 
+## Capacity Block alerts
+
+With `historical.capacity_block_alerts.enabled` set to `true`, the global
+stack adds an [SNS](https://docs.aws.amazon.com/sns/latest/dg/welcome.html)
+topic, exported as its `CapacityBlockAlertTopicArn` output, and the poller
+publishes to it when Capacity Block offerings appear for a watched instance
+type. `instance_types` narrows the alerts to some of the watched types; an
+empty list means every watched type, and a type the poller does not watch
+fails `cdk synth`.
+
+```json
+"historical": {
+  "enabled": true,
+  "capacity_block_alerts": {
+    "enabled": true,
+    "instance_types": ["p5.48xlarge", "p5en.48xlarge"]
+  }
+}
+```
+
+After the global stack deploys, read the topic's ARN from its outputs and
+subscribe an endpoint to it, for example an email address (SNS sends a
+confirmation message first):
+
+```bash
+gco stacks outputs gco-global -r us-east-2
+aws sns subscribe --region us-east-2 --protocol email \
+  --notification-endpoint ops@example.com \
+  --topic-arn <CapacityBlockAlertTopicArn>
+```
+
+The poller keeps each Region's offered (instance type, duration) pairs in one
+item of the history table, under the partition key
+`_capacity-block-offers#<region>`, with the time each pair was first seen
+offered. Like the refusal record, the item has no `instance_type` attribute,
+so the history readers never see it. After a Region's Capacity Block pass:
+
+- A pair EC2 answered with at least one instance is offered. A pair the record
+  does not hold yet is newly offered.
+- A pair EC2 answered with no offering leaves the record, so a later offering
+  is announced again.
+- A pair EC2 did not answer in the run (refused, throttled, deferred or
+  failed) keeps what the record says: unknown is not gone.
+- The first run after the alerts are turned on finds no record for the Region.
+  It records what is offered as a baseline and sends nothing, so turning the
+  alerts on does not announce offerings that were already there. A pair that
+  run could not ask, such as one deferred to the next run, is announced when a
+  later run first finds it offered.
+
+Each Region gets at most one message a run, listing every newly offered pair
+with its block length, offering count and instance count. Its subject reads
+like `GCO: Capacity Blocks offered in us-east-1 (2 new)`, and its body ends
+with a `gco capacity find-blocks -i <type> -r <region> --duration-hours
+<hours>` command for each pair, which shows the offerings with their dates and
+prices. Offerings can be bought by other accounts at any time, so look soon.
+
+A failed publish is a warning and leaves the record as it was, so the next run
+announces the pairs again; a record that cannot be read skips the Region's
+alerts for that run. Neither fails the poll. The record is written every run
+while the alerts are on, which keeps it from expiring, and it expires like the
+snapshots once they are turned off. The return payload counts the alerts under
+`capacity_block_alerts` (`alerts_published`, `pairs_newly_offered`,
+`regions_baselined`, `failures`), and the `capacity poll complete` log line
+carries `cb_alerts_published` and `cb_pairs_newly_offered`.
+
 ## Spot Placement Score collection
 
 AWS documents that `GetSpotPlacementScores` needs **at least three instance
@@ -244,7 +313,9 @@ A least-privilege role: [CloudWatch Logs](https://docs.aws.amazon.com/AmazonClou
 [EC2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/concepts.html)
 capacity APIs `DescribeSpotPriceHistory`, `GetSpotPlacementScores`,
 `DescribeCapacityBlockOfferings`, `DescribeCapacityReservations`,
-`DescribeAvailabilityZones`, and `DescribeRegions`.
+`DescribeAvailabilityZones`, and `DescribeRegions`. With
+[Capacity Block alerts](#capacity-block-alerts) on, it may also call
+`sns:Publish` on the alert topic, and on no other topic.
 
 ## Cost model
 
@@ -266,6 +337,7 @@ pair snapshots:
 | EventBridge schedule | scheduled rule on the default bus | $0 |
 | [CloudWatch](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/WhatIsCloudWatch.html) Logs | a few MB/month | < $0.05 (mostly free tier) |
 | [SQS](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html) DLQ | only on delivery failure | ~$0 |
+| Capacity Block alerts (off by default) | one offer-record read and write per Region per run, and a message only when offerings appear | < $0.01 per Region for the record; SNS publishes and deliveries are priced per [Amazon SNS pricing](https://aws.amazon.com/sns/pricing/) |
 
 **Total: under $0.50/month while the function stays within the Lambda free
 tier, and about $1.20/month beyond it.** DynamoDB cost scales roughly linearly

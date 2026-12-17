@@ -43,10 +43,13 @@ Control flow is phased because the signals have different shapes:
         does not offer as Capacity Blocks, or a duration it does not offer for
         the type, answers ``InvalidParameterValue``. The refusals are kept in
         one record per Region in the history table and asked again after
-        ``CAPACITY_BLOCK_REFUSAL_RECHECK``. The handler's thread writes every
-        pair's snapshot, in Region then watch-list order. Failed probes stay
-        absent rather than becoming zero; when every signal for a pair fails,
-        no history item is written and the summary records an error.
+        ``CAPACITY_BLOCK_REFUSAL_RECHECK``. With Capacity Block alerts on,
+        the handler's thread then compares the Region's answers with its offer
+        record, also kept in the history table, and publishes one SNS message
+        listing the pairs newly offered. It writes every pair's snapshot, in
+        Region then watch-list order. Failed probes stay absent rather than
+        becoming zero; when every signal for a pair fails, no history item is
+        written and the summary records an error.
 
 ``MaxConfigLimitExceeded`` (the account has asked SPS about too many distinct
 configurations in the rolling window) is detected by error code, logged at
@@ -82,6 +85,13 @@ Environment variables:
         ``spot_pool`` attribute. Watched types in no pool get price/Capacity
         Block metrics but no placement score (deliberate; see
         UNPOOLED_INSTANCE_TYPES in the catalog). Default: no pools, no SPS.
+    CAPACITY_BLOCK_ALERT_TOPIC_ARN
+        SNS topic for Capacity Block alerts. The stack sets it when
+        ``historical.capacity_block_alerts.enabled`` is true; unset or empty
+        means no alerts.
+    CAPACITY_BLOCK_ALERT_INSTANCE_TYPES
+        comma-separated watched types the alerts cover; empty means every
+        watched type.
 
 Note: queue_depth is intentionally not collected here; it is a cluster-level signal
 that requires EKS access, which this EC2-only poller does not have. The history
@@ -177,6 +187,18 @@ CAPACITY_BLOCK_REFUSAL_RECHECK = timedelta(days=1)
 # Region (no instance type is named "*").
 REFUSALS_SK = "capacity-block-refusals"
 REGION_REFUSAL_KEY = "*"
+
+# The sort key of a Region's Capacity Block offer record, which the alerts
+# compare each run's answers with.
+OFFERS_SK = "capacity-block-offers"
+
+# The Capacity Block alert counters, reported in the summary.
+CAPACITY_BLOCK_ALERT_COUNTERS = (
+    "alerts_published",
+    "pairs_newly_offered",
+    "regions_baselined",
+    "failures",
+)
 
 # The Capacity Block passes stop asking this long before the function's
 # timeout, which leaves time to write every snapshot.
@@ -586,7 +608,8 @@ class _Pacer:
         self._tokens = 0.0
 
 
-def _refusal_key(instance_type: str, duration_hours: int) -> str:
+def _pair_key(instance_type: str, duration_hours: int) -> str:
+    """The key of a (type, duration) pair in a Region's refusal and offer records."""
     return f"{instance_type}#{duration_hours}"
 
 
@@ -681,15 +704,15 @@ def _capacity_block_pass(
     run. Refusals of pairs no longer polled are dropped.
     """
     pairs = [(instance_type, hours) for instance_type in instance_types for hours in durations]
-    polled = {REGION_REFUSAL_KEY, *(_refusal_key(*pair) for pair in pairs)}
+    polled = {REGION_REFUSAL_KEY, *(_pair_key(*pair) for pair in pairs)}
     refused = {key: value for key, value in refused.items() if key in polled}
     results: dict[tuple[str, int], tuple[int, int]] = {}
     counters = dict.fromkeys(CAPACITY_BLOCK_COUNTERS, 0)
-    queue = deque(sorted(pairs, key=lambda pair: _refusal_key(*pair) in refused))
+    queue = deque(sorted(pairs, key=lambda pair: _pair_key(*pair) in refused))
     throttled_once: set[tuple[str, int]] = set()
     while queue:
         instance_type, hours = pair = queue.popleft()
-        key = _refusal_key(instance_type, hours)
+        key = _pair_key(instance_type, hours)
         if _recently_refused(refused, REGION_REFUSAL_KEY, now) or _recently_refused(
             refused, key, now
         ):
@@ -715,7 +738,7 @@ def _capacity_block_pass(
             elif code == "InvalidParameterValue":
                 type_wide = "not supported for Capacity Blocks" in str(exc)
                 refused_keys = [
-                    _refusal_key(instance_type, refused_hours)
+                    _pair_key(instance_type, refused_hours)
                     for refused_hours in (durations if type_wide else (hours,))
                 ]
             else:
@@ -738,6 +761,168 @@ def _capacity_block_pass(
             refused.pop(key, None)
             refused.pop(REGION_REFUSAL_KEY, None)
     return results, refused, counters
+
+
+def _offers_pk(region: str) -> str:
+    """The partition key of ``region``'s Capacity Block offer record.
+
+    Like the refusal record, it starts with ``_`` and has no ``instance_type``
+    attribute, so the ``by-timestamp`` index leaves it out.
+    """
+    return f"_capacity-block-offers#{region}"
+
+
+def _load_offers(table: Any, region: str) -> dict[str, str] | None:
+    """``region``'s recorded offers: each offered pair's key and when it was first seen offered.
+
+    ``None`` when the Region has no record yet, or one that is not the
+    expected shape: the run then records a baseline and sends no alert. A read
+    failure raises, so the caller skips the Region's alerts for the run rather
+    than alerting from a guess.
+    """
+    response = table.get_item(Key={"pk": _offers_pk(region), "sk": OFFERS_SK})
+    item = response.get("Item") if isinstance(response, dict) else None
+    offered = item.get("offered") if isinstance(item, dict) else None
+    if not isinstance(offered, dict):
+        return None
+    return {str(key): value for key, value in offered.items() if isinstance(value, str)}
+
+
+def _save_offers(
+    table: Any, region: str, offered: dict[str, str], now: datetime, retention_days: int
+) -> None:
+    """Record ``region``'s offers; the record expires like the snapshots beside it."""
+    table.put_item(
+        Item={
+            "pk": _offers_pk(region),
+            "sk": OFFERS_SK,
+            "offered": offered,
+            "updated_at": now.isoformat(),
+            "ttl": int((now + timedelta(days=retention_days)).timestamp()),
+        }
+    )
+
+
+def _update_offers(
+    recorded: dict[str, str],
+    pairs: list[tuple[str, int]],
+    block_results: dict[tuple[str, int], tuple[int, int]],
+    now: datetime,
+) -> tuple[dict[str, str], list[tuple[str, int]]]:
+    """A Region's offers after this run's pass, and the pairs newly offered in it.
+
+    A pair is offered when EC2 answered it this run with at least one
+    instance: it keeps the time it was first seen offered, or takes ``now``
+    and is newly offered. A pair answered with none leaves the record, so a
+    later offer is new again. A pair EC2 did not answer this run (refused,
+    throttled, deferred or failed) keeps what the record says: unknown is not
+    gone. Offers of pairs no longer in ``pairs`` are dropped.
+    """
+    keys = {_pair_key(*pair) for pair in pairs}
+    offered = {key: seen for key, seen in recorded.items() if key in keys}
+    newly: list[tuple[str, int]] = []
+    for pair in pairs:
+        answer = block_results.get(pair)
+        if answer is None:
+            continue
+        key = _pair_key(*pair)
+        _offerings, instances = answer
+        if instances <= 0:
+            offered.pop(key, None)
+        elif key not in offered:
+            offered[key] = now.isoformat()
+            newly.append(pair)
+    return offered, newly
+
+
+def _counted(count: int, noun: str) -> str:
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+
+
+def _alert_message(
+    region: str, offers: list[tuple[str, int, int, int]], now: datetime
+) -> tuple[str, str]:
+    """The subject and body of ``region``'s alert for its newly offered pairs.
+
+    Each offer is (instance type, duration in hours, offerings, instances).
+    SNS takes an ASCII subject shorter than 100 characters; this one stays
+    near 50. The body ends with the command that lists each offer.
+    """
+    subject = f"GCO: Capacity Blocks offered in {region} ({len(offers)} new)"
+    lines = [
+        f"The GCO capacity poller found new Capacity Block offerings in {region} "
+        f"at {now.isoformat()}:",
+        "",
+        *(
+            f"- {instance_type}, {hours}-hour blocks: {_counted(offerings, 'offering')}, "
+            f"{_counted(instances, 'instance')}"
+            for instance_type, hours, offerings, instances in offers
+        ),
+        "",
+        "To see them with their dates and prices, run:",
+        *(
+            f"gco capacity find-blocks -i {instance_type} -r {region} --duration-hours {hours}"
+            for instance_type, hours, _offerings, _instances in offers
+        ),
+    ]
+    return subject, "\n".join(lines)
+
+
+def _alert_new_offers(
+    table: Any,
+    sns: Any,
+    topic_arn: str,
+    region: str,
+    pairs: list[tuple[str, int]],
+    block_results: dict[tuple[str, int], tuple[int, int]],
+    now: datetime,
+    retention_days: int,
+) -> dict[str, int]:
+    """Publish one alert for ``region``'s newly offered pairs and record its offers.
+
+    ``pairs`` are the (type, duration) pairs the alerts cover. A Region with
+    no record yet records a baseline and sends nothing. A failed publish
+    leaves the record as it was, so the next run announces the pairs again,
+    and a failed read skips the Region for the run. A failure is a warning
+    and a ``failures`` count, never a failed poll. Returns the
+    ``CAPACITY_BLOCK_ALERT_COUNTERS``.
+    """
+    counters = dict.fromkeys(CAPACITY_BLOCK_ALERT_COUNTERS, 0)
+    try:
+        recorded = _load_offers(table, region)
+    except Exception as exc:
+        counters["failures"] += 1
+        logger.warning(
+            "could not read the Capacity Block offers for %s, so it gets no alert this run: %s",
+            region,
+            exc,
+        )
+        return counters
+    offered, newly = _update_offers(recorded or {}, pairs, block_results, now)
+    if recorded is None:
+        counters["regions_baselined"] += 1
+    elif newly:
+        counters["pairs_newly_offered"] += len(newly)
+        subject, message = _alert_message(
+            region, [(*pair, *block_results[pair]) for pair in newly], now
+        )
+        try:
+            sns.publish(TopicArn=topic_arn, Subject=subject, Message=message)
+        except Exception as exc:
+            counters["failures"] += 1
+            logger.warning(
+                "could not publish the Capacity Block alert for %s; the next run tries again: %s",
+                region,
+                exc,
+            )
+            return counters
+        counters["alerts_published"] += 1
+    try:
+        _save_offers(table, region, offered, now, retention_days)
+    except Exception as exc:
+        counters["failures"] += 1
+        logger.warning("could not record the Capacity Block offers for %s: %s", region, exc)
+    return counters
 
 
 def _capacity_block_deadline(context: Any) -> float:
@@ -829,6 +1014,8 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     )
     target_capacities = _parse_target_capacities(os.environ.get("SPOT_SCORE_TARGET_CAPACITIES"))
     pools = _parse_instance_pools(os.environ.get("INSTANCE_POOLS"))
+    alert_topic_arn = os.environ.get("CAPACITY_BLOCK_ALERT_TOPIC_ARN", "").strip()
+    alert_types = set(_split_csv(os.environ.get("CAPACITY_BLOCK_ALERT_INSTANCE_TYPES")))
 
     if not instance_types:
         logger.warning("WATCH_INSTANCE_TYPES is empty; nothing to poll")
@@ -886,8 +1073,9 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     # spot price workers, and a Capacity Block worker in a pool the Regions
     # share. Only this thread uses the table resource (boto3 resources are not
     # thread-safe): it reads a Region's refusals before the Region's pass
-    # starts, and afterwards records them if they changed and writes the
-    # Region's snapshots, in Region then watch-list order. The long tier is
+    # starts, and afterwards records them if they changed, reads and records
+    # its offers when alerts are on, and writes the Region's snapshots, in
+    # Region then watch-list order. The long tier is
     # asked only when it is on and differs from the short tier; when the two
     # are equal, the long fields repeat the short tier's answer.
     table = boto3.resource("dynamodb").Table(table_name)
@@ -897,6 +1085,17 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     deadline = _capacity_block_deadline(context)
     block_counters = dict.fromkeys(CAPACITY_BLOCK_COUNTERS, 0)
     regions_not_offered: list[str] = []
+    # Capacity Block alerts, when a topic is configured, cover the pairs of
+    # the alert list's types, or of every watched type when the list is
+    # empty. This thread publishes them after each Region's pass.
+    sns = boto3.client("sns") if alert_topic_arn else None
+    alert_pairs = [
+        (instance_type, hours)
+        for instance_type in instance_types
+        if not alert_types or instance_type in alert_types
+        for hours in durations
+    ]
+    alert_counters = dict.fromkeys(CAPACITY_BLOCK_ALERT_COUNTERS, 0)
     with contextlib.ExitStack() as running:
         block_pool = running.enter_context(
             ThreadPoolExecutor(max_workers=max(1, len(regions)), thread_name_prefix="blocks")
@@ -953,6 +1152,18 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 region,
                 " ".join(f"{name}={count}" for name, count in region_counters.items()),
             )
+            if sns is not None:
+                for name, count in _alert_new_offers(
+                    table,
+                    sns,
+                    alert_topic_arn,
+                    region,
+                    alert_pairs,
+                    block_results,
+                    now,
+                    retention_days,
+                ).items():
+                    alert_counters[name] += count
             for instance_type in instance_types:
                 try:
                     spot_price, az_count = prices[(region, instance_type)].result()
@@ -1032,11 +1243,13 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             "durations_hours": list(durations),
             "regions_not_offered": regions_not_offered,
         },
+        "capacity_block_alerts": {"enabled": sns is not None, **alert_counters},
     }
     logger.info(
         "capacity poll complete: written=%d errors=%d sps_requests=%d sps_received=%d/%d "
         "sps_missing=%d config_limit_refusals=%d regions_skipped=%d "
-        "regions_enablement_unknown=%d %s cb_regions_not_offered=%d",
+        "regions_enablement_unknown=%d %s cb_regions_not_offered=%d "
+        "cb_alerts_published=%d cb_pairs_newly_offered=%d",
         written,
         errors,
         summary["sps"]["requests_issued"],
@@ -1048,5 +1261,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         len(regions_enablement_unknown),
         " ".join(f"cb_{name}={block_counters[name]}" for name in CAPACITY_BLOCK_COUNTERS),
         len(regions_not_offered),
+        alert_counters["alerts_published"],
+        alert_counters["pairs_newly_offered"],
     )
     return summary

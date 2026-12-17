@@ -2016,12 +2016,24 @@ controls it:
 | `historical.watch_instance_types` | 81 NVIDIA GPU and AWS Neuron types | The instance types to snapshot |
 | `historical.enabled_regions` | `[]` | AWS Regions to poll; empty means every Region in `deployment_regions.regional` |
 | `historical.additional_regions` | `[]` | AWS Regions to poll as well, such as Regions with no cluster. Each must be in the global Region's partition |
+| `historical.capacity_block_alerts.enabled` | `false` | JSON boolean. Adds an SNS topic that gets a message when Capacity Block offerings appear for a watched instance type |
+| `historical.capacity_block_alerts.instance_types` | `[]` | The watched instance types the alerts cover; empty means every one in `historical.watch_instance_types` |
 
 The poller runs in the global stack, so a Region needs no cluster to get a
 history. List the Regions you have not deployed to, for example to compare
 them before you add one, in `historical.additional_regions` and redeploy the
 global stack with `gco stacks deploy <project>-global -y`. A control-plane-only
 deployment, with no `regional` Regions, can keep a history this way too.
+
+With `historical.capacity_block_alerts.enabled` set to `true`, the global
+stack exports the alert topic as its `CapacityBlockAlertTopicArn` output;
+subscribe an endpoint, such as an email address, to it. Each polled Region
+gets at most one message a run, listing the watched instance types and block
+lengths whose Capacity Block offerings appeared since the poller last asked,
+with a `gco capacity find-blocks` command for each. The first run after the
+alerts are turned on records what is already offered and sends nothing.
+`historical.capacity_block_alerts.instance_types` may list only types in
+`historical.watch_instance_types`; `cdk synth` refuses any other.
 
 What a snapshot holds, the poller's permissions and its cost are in
 [`lambda/capacity-poller/README.md`](../lambda/capacity-poller/README.md).

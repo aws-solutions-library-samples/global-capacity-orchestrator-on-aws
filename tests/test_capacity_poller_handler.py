@@ -2,8 +2,9 @@
 spot-price and short/long Capacity Block probes, Capacity Block calls paced
 under EC2's rate with refusals recorded and asked again after a day,
 authoritative/unknown Region enablement, omission of failed metrics, no write
-when every signal fails, and successful empty Capacity Block responses kept as
-real zeros.
+when every signal fails, successful empty Capacity Block responses kept as
+real zeros, and Capacity Block alerts: one SNS message per Region for the
+pairs newly offered, after a first run that records a baseline silently.
 
 Tests for lambda/capacity-poller/handler.py -- Historical Capacity Surface
 poller. Drives the env parsing, the pooled/batched/multi-capacity SPS collector
@@ -1701,3 +1702,334 @@ class TestParallelRegions:
         assert [call.kwargs["Item"]["pk"] for call in table.put_item.call_args_list] == [
             "g6.xlarge#us-east-1"
         ]
+
+
+# ---------------------------------------------------------------------------
+# Capacity Block alerts
+# ---------------------------------------------------------------------------
+
+TOPIC_ARN = "arn:aws:sns:us-east-1:123456789012:gco-global-CapacityBlockAlertTopic"
+EARLIER = (NOW - timedelta(hours=1)).isoformat()
+
+
+class TestOfferRecord:
+    KEY = {"pk": "_capacity-block-offers#us-east-1", "sk": "capacity-block-offers"}
+
+    def test_a_saved_record_loads_back(self, handler):
+        table = MagicMock()
+        handler._save_offers(table, "us-east-1", {"p5.48xlarge#24": EARLIER}, NOW, 90)
+        item = table.put_item.call_args.kwargs["Item"]
+        assert item == {
+            **self.KEY,
+            "offered": {"p5.48xlarge#24": EARLIER},
+            "updated_at": NOW.isoformat(),
+            "ttl": int((NOW + timedelta(days=90)).timestamp()),
+        }
+        # No instance_type attribute, so the by-timestamp index leaves it out.
+        assert "instance_type" not in item
+
+        table.get_item.return_value = {"Item": item}
+        assert handler._load_offers(table, "us-east-1") == {"p5.48xlarge#24": EARLIER}
+        assert table.get_item.call_args.kwargs == {"Key": self.KEY}
+
+    def test_a_record_with_nothing_offered_is_not_a_baseline(self, handler):
+        table = MagicMock()
+        table.get_item.return_value = {"Item": {**self.KEY, "offered": {}}}
+        assert handler._load_offers(table, "us-east-1") == {}
+
+    @pytest.mark.parametrize(
+        "response", [{}, {"Item": {}}, {"Item": {"offered": "p5.48xlarge#24"}}, {"Item": "x"}, "x"]
+    )
+    def test_no_record_or_a_malformed_one_reads_as_none(self, handler, response):
+        table = MagicMock()
+        table.get_item.return_value = response
+        assert handler._load_offers(table, "us-east-1") is None
+
+    def test_an_offer_time_that_is_not_a_string_is_dropped(self, handler):
+        table = MagicMock()
+        table.get_item.return_value = {
+            "Item": {"offered": {"p5.48xlarge#24": EARLIER, "p5en.48xlarge#24": 7}}
+        }
+        assert handler._load_offers(table, "us-east-1") == {"p5.48xlarge#24": EARLIER}
+
+    def test_a_read_failure_raises_for_the_caller(self, handler):
+        table = MagicMock()
+        table.get_item.side_effect = RuntimeError("table unreachable")
+        with pytest.raises(RuntimeError, match="table unreachable"):
+            handler._load_offers(table, "us-east-1")
+
+
+class TestUpdateOffers:
+    PAIRS = [("p5.48xlarge", 24), ("p5.48xlarge", 168), ("p5en.48xlarge", 24)]
+
+    def test_a_pair_answered_with_instances_is_newly_offered_once(self, handler):
+        offered, newly = handler._update_offers(
+            {}, self.PAIRS, {("p5.48xlarge", 24): (1, 4), ("p5.48xlarge", 168): (0, 0)}, NOW
+        )
+        assert offered == {"p5.48xlarge#24": NOW.isoformat()}
+        assert newly == [("p5.48xlarge", 24)]
+
+        # A later run keeps the time it was first seen, and the pair is not new.
+        later = NOW + timedelta(minutes=15)
+        again, newly = handler._update_offers(
+            offered, self.PAIRS, {("p5.48xlarge", 24): (2, 8)}, later
+        )
+        assert (again, newly) == (offered, [])
+
+    def test_a_pair_answered_with_none_leaves_the_record_and_can_be_new_again(self, handler):
+        offered, newly = handler._update_offers(
+            {"p5.48xlarge#24": EARLIER}, self.PAIRS, {("p5.48xlarge", 24): (0, 0)}, NOW
+        )
+        assert (offered, newly) == ({}, [])
+        _offered, newly = handler._update_offers(
+            offered, self.PAIRS, {("p5.48xlarge", 24): (1, 1)}, NOW
+        )
+        assert newly == [("p5.48xlarge", 24)]
+
+    def test_a_pair_ec2_did_not_answer_keeps_what_the_record_says(self, handler):
+        # Refused, throttled, deferred or failed this run: unknown is not gone.
+        recorded = {"p5.48xlarge#24": EARLIER, "p5en.48xlarge#24": EARLIER}
+        assert handler._update_offers(recorded, self.PAIRS, {}, NOW) == (recorded, [])
+
+    def test_offers_of_pairs_no_longer_covered_are_dropped(self, handler):
+        recorded = {"p5.48xlarge#24": EARLIER, "g5.xlarge#24": EARLIER, "p5.48xlarge#1512": EARLIER}
+        offered, _newly = handler._update_offers(recorded, self.PAIRS, {}, NOW)
+        assert offered == {"p5.48xlarge#24": EARLIER}
+
+    def test_new_pairs_come_in_the_order_given(self, handler):
+        answers = dict.fromkeys(self.PAIRS, (1, 1))
+        _offered, newly = handler._update_offers({}, list(reversed(self.PAIRS)), answers, NOW)
+        assert newly == list(reversed(self.PAIRS))
+
+    def test_the_recorded_offers_are_left_untouched(self, handler):
+        recorded = {"p5.48xlarge#24": EARLIER}
+        snapshot = dict(recorded)
+        handler._update_offers(
+            recorded,
+            self.PAIRS,
+            {("p5.48xlarge", 24): (0, 0), ("p5en.48xlarge", 24): (1, 1)},
+            NOW,
+        )
+        assert recorded == snapshot
+
+
+class TestAlertMessage:
+    def test_one_line_per_pair_and_a_command_to_look_at_each(self, handler):
+        subject, body = handler._alert_message(
+            "us-east-1", [("p5.48xlarge", 24, 3, 8), ("p5en.48xlarge", 168, 1, 1)], NOW
+        )
+        assert subject == "GCO: Capacity Blocks offered in us-east-1 (2 new)"
+        lines = body.splitlines()
+        assert NOW.isoformat() in lines[0]
+        assert "- p5.48xlarge, 24-hour blocks: 3 offerings, 8 instances" in lines
+        assert "- p5en.48xlarge, 168-hour blocks: 1 offering, 1 instance" in lines
+        assert lines[-2:] == [
+            "gco capacity find-blocks -i p5.48xlarge -r us-east-1 --duration-hours 24",
+            "gco capacity find-blocks -i p5en.48xlarge -r us-east-1 --duration-hours 168",
+        ]
+
+    def test_the_subject_suits_sns_in_every_region(self, handler):
+        # SNS takes an ASCII subject shorter than 100 characters.
+        from gco.stacks.constants import cloudformation_region_partitions
+
+        longest = max(cloudformation_region_partitions(), key=len)
+        subject, _body = handler._alert_message(longest, [("p5.48xlarge", 24, 1, 1)] * 999, NOW)
+        assert subject.isascii()
+        assert len(subject) < 100
+
+
+def _offer_table(offered=None, *, read_error=None, write_error=None):
+    """A table whose offer records hold ``offered`` (``None``: no record yet).
+
+    Every other record reads as absent. ``read_error`` and ``write_error`` are
+    raised for the offer records only.
+    """
+    table = MagicMock()
+
+    def get_item(Key):
+        if not Key["pk"].startswith("_capacity-block-offers#"):
+            return {}
+        if read_error is not None:
+            raise read_error
+        return {} if offered is None else {"Item": {**Key, "offered": dict(offered)}}
+
+    def put_item(Item):
+        if write_error is not None and Item["pk"].startswith("_capacity-block-offers#"):
+            raise write_error
+
+    table.get_item.side_effect = get_item
+    table.put_item.side_effect = put_item
+    return table
+
+
+def _offer_writes(table):
+    return [
+        call.kwargs["Item"]
+        for call in table.put_item.call_args_list
+        if call.kwargs["Item"]["pk"].startswith("_capacity-block-offers#")
+    ]
+
+
+class TestAlertsInTheHandler:
+    """With a topic configured, each Region's newly offered pairs get one message.
+
+    ``_fake_ec2`` answers every (type, duration) pair with two offerings of
+    five instances, so both of g5.xlarge's pairs (24 and 168 hours) are offered.
+    """
+
+    def _run(self, handler, monkeypatch, table, *, sns=None, ec2=None, env=None):
+        _set_env(monkeypatch)
+        monkeypatch.setenv("CAPACITY_BLOCK_ALERT_TOPIC_ARN", TOPIC_ARN)
+        for name, value in (env or {}).items():
+            monkeypatch.setenv(name, value)
+        ec2 = ec2 or _fake_ec2()
+        sns = sns or MagicMock()
+        fake = _fake_boto3(table, ec2)
+        fake.client.side_effect = lambda service, region_name=None: sns if service == "sns" else ec2
+        with patch.object(handler, "boto3", fake):
+            return handler.lambda_handler({}, None), sns, fake
+
+    def test_without_a_topic_no_offer_record_is_read_or_written(self, handler, monkeypatch):
+        _set_env(monkeypatch)
+        table = _offer_table({})
+        fake = _fake_boto3(table, _fake_ec2())
+        with patch.object(handler, "boto3", fake):
+            result = handler.lambda_handler({}, None)
+
+        assert "sns" not in [call.args[0] for call in fake.client.call_args_list]
+        assert [call.kwargs["Key"]["pk"] for call in table.get_item.call_args_list] == [
+            "_capacity-block-refusals#us-east-1"
+        ]
+        assert _offer_writes(table) == []
+        assert result["capacity_block_alerts"] == {
+            "enabled": False,
+            "alerts_published": 0,
+            "pairs_newly_offered": 0,
+            "regions_baselined": 0,
+            "failures": 0,
+        }
+
+    def test_the_first_run_records_a_baseline_and_sends_nothing(self, handler, monkeypatch):
+        table = _offer_table(None)
+        result, sns, _fake = self._run(handler, monkeypatch, table)
+
+        sns.publish.assert_not_called()
+        (record,) = _offer_writes(table)
+        assert set(record["offered"]) == {"g5.xlarge#24", "g5.xlarge#168"}
+        assert result["capacity_block_alerts"]["regions_baselined"] == 1
+        assert result["capacity_block_alerts"]["alerts_published"] == 0
+        assert result["written"] == 1
+
+    def test_newly_offered_pairs_are_announced_in_one_message(self, handler, monkeypatch, caplog):
+        table = _offer_table({})
+        with caplog.at_level(logging.INFO):
+            result, sns, _fake = self._run(handler, monkeypatch, table)
+
+        (call,) = sns.publish.call_args_list
+        assert call.kwargs["TopicArn"] == TOPIC_ARN
+        assert call.kwargs["Subject"] == "GCO: Capacity Blocks offered in us-east-1 (2 new)"
+        message = call.kwargs["Message"]
+        assert "- g5.xlarge, 24-hour blocks: 2 offerings, 5 instances" in message
+        assert message.endswith(
+            "gco capacity find-blocks -i g5.xlarge -r us-east-1 --duration-hours 168"
+        )
+        (record,) = _offer_writes(table)
+        assert set(record["offered"]) == {"g5.xlarge#24", "g5.xlarge#168"}
+        assert result["capacity_block_alerts"] == {
+            "enabled": True,
+            "alerts_published": 1,
+            "pairs_newly_offered": 2,
+            "regions_baselined": 0,
+            "failures": 0,
+        }
+        assert "cb_alerts_published=1 cb_pairs_newly_offered=2" in caplog.text
+
+    def test_pairs_still_offered_are_not_announced_again(self, handler, monkeypatch):
+        recorded = {"g5.xlarge#24": EARLIER, "g5.xlarge#168": EARLIER}
+        table = _offer_table(recorded)
+        result, sns, _fake = self._run(handler, monkeypatch, table)
+
+        sns.publish.assert_not_called()
+        # The record is written every run, which keeps its expiry ahead.
+        (record,) = _offer_writes(table)
+        assert record["offered"] == recorded
+        assert result["capacity_block_alerts"]["pairs_newly_offered"] == 0
+
+    def test_the_alert_list_narrows_the_announced_types(self, handler, monkeypatch):
+        table = _offer_table({})
+        env = {
+            "WATCH_INSTANCE_TYPES": "g5.xlarge,p5.48xlarge",
+            "CAPACITY_BLOCK_ALERT_INSTANCE_TYPES": "p5.48xlarge",
+        }
+        _result, sns, _fake = self._run(handler, monkeypatch, table, env=env)
+
+        message = sns.publish.call_args.kwargs["Message"]
+        assert "p5.48xlarge" in message
+        assert "g5.xlarge" not in message
+        (record,) = _offer_writes(table)
+        assert set(record["offered"]) == {"p5.48xlarge#24", "p5.48xlarge#168"}
+
+    def test_a_failed_publish_is_a_warning_and_keeps_the_record(self, handler, monkeypatch, caplog):
+        table = _offer_table({})
+        sns = MagicMock()
+        sns.publish.side_effect = client_error("AuthorizationError", operation="Publish")
+        with caplog.at_level(logging.WARNING):
+            result, _sns, _fake = self._run(handler, monkeypatch, table, sns=sns)
+
+        # Not recorded as seen, so the next run announces the pairs again.
+        assert _offer_writes(table) == []
+        assert "could not publish the Capacity Block alert for us-east-1" in caplog.text
+        assert result["capacity_block_alerts"]["failures"] == 1
+        assert result["capacity_block_alerts"]["alerts_published"] == 0
+        assert (result["written"], result["errors"]) == (1, 0)
+
+    def test_a_failed_record_read_skips_the_region_for_the_run(self, handler, monkeypatch, caplog):
+        table = _offer_table({}, read_error=RuntimeError("table unreachable"))
+        with caplog.at_level(logging.WARNING):
+            result, sns, _fake = self._run(handler, monkeypatch, table)
+
+        sns.publish.assert_not_called()
+        assert _offer_writes(table) == []
+        assert "could not read the Capacity Block offers for us-east-1" in caplog.text
+        assert result["capacity_block_alerts"]["failures"] == 1
+        assert (result["written"], result["errors"]) == (1, 0)
+
+    def test_a_failed_record_write_is_a_warning(self, handler, monkeypatch, caplog):
+        table = _offer_table({}, write_error=RuntimeError("write refused"))
+        with caplog.at_level(logging.WARNING):
+            result, sns, _fake = self._run(handler, monkeypatch, table)
+
+        sns.publish.assert_called_once()
+        assert "could not record the Capacity Block offers for us-east-1" in caplog.text
+        assert result["capacity_block_alerts"]["failures"] == 1
+        assert result["capacity_block_alerts"]["alerts_published"] == 1
+        assert (result["written"], result["errors"]) == (1, 0)
+
+    def test_pairs_ec2_did_not_answer_are_neither_new_nor_gone(self, handler, monkeypatch):
+        # Every call failed this run: the pairs are absent from the snapshot
+        # and keep their place in the offer record.
+        recorded = {"g5.xlarge#24": EARLIER}
+        table = _offer_table(recorded)
+        ec2 = _fake_ec2()
+        ec2.describe_capacity_block_offerings.side_effect = RuntimeError("connection reset")
+        result, sns, _fake = self._run(handler, monkeypatch, table, ec2=ec2)
+
+        sns.publish.assert_not_called()
+        (record,) = _offer_writes(table)
+        assert record["offered"] == recorded
+        assert result["capacity_block_alerts"]["pairs_newly_offered"] == 0
+
+    def test_each_region_gets_a_message_of_its_own(self, handler, monkeypatch):
+        table = _offer_table({})
+        env = {"ENABLED_REGIONS": "us-east-1,us-west-2"}
+        result, sns, _fake = self._run(handler, monkeypatch, table, env=env)
+
+        assert [call.kwargs["Subject"] for call in sns.publish.call_args_list] == [
+            "GCO: Capacity Blocks offered in us-east-1 (2 new)",
+            "GCO: Capacity Blocks offered in us-west-2 (2 new)",
+        ]
+        assert [record["pk"] for record in _offer_writes(table)] == [
+            "_capacity-block-offers#us-east-1",
+            "_capacity-block-offers#us-west-2",
+        ]
+        assert result["capacity_block_alerts"]["alerts_published"] == 2

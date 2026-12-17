@@ -183,6 +183,62 @@ class TestValidation:
             _loader(valid_cdk_context, {"spot_score_target_capacities": [True]})
 
 
+class TestCapacityBlockAlerts:
+    """``historical.capacity_block_alerts``: off by default, merged key by key."""
+
+    def test_off_by_default_and_in_the_shipped_file(self, valid_cdk_context):
+        import json
+        from pathlib import Path
+
+        off = {"enabled": False, "instance_types": []}
+        cfg = _loader(valid_cdk_context).get_capacity_history_config()
+        assert cfg["capacity_block_alerts"] == off
+        context = json.loads(
+            (Path(__file__).resolve().parents[1] / "cdk.json").read_text(encoding="utf-8")
+        )["context"]
+        assert context["historical"]["capacity_block_alerts"] == off
+
+    def test_a_partial_block_keeps_the_other_defaults(self, valid_cdk_context):
+        loader = _loader(valid_cdk_context, {"capacity_block_alerts": {"enabled": True}})
+        cfg = loader.get_capacity_history_config()
+        assert cfg["capacity_block_alerts"] == {"enabled": True, "instance_types": []}
+        assert cfg["retention_days"] == 90
+
+    def test_watched_types_are_accepted(self, valid_cdk_context):
+        alerts = {"enabled": True, "instance_types": ["p5.48xlarge", "trn2.48xlarge"]}
+        loader = _loader(valid_cdk_context, {"capacity_block_alerts": alerts})
+        assert loader.get_capacity_history_config()["capacity_block_alerts"] == alerts
+
+    @pytest.mark.parametrize(
+        ("alerts", "message"),
+        [
+            ("on", "historical.capacity_block_alerts must be an object"),
+            ({"enabled": "yes"}, "historical.capacity_block_alerts.enabled must be a bool"),
+            (
+                {"instance_types": "p5.48xlarge"},
+                "historical.capacity_block_alerts.instance_types must be a list of strings",
+            ),
+            ({"instance_types": [5]}, "must be a list of strings"),
+            ({"email": "ops@example.com"}, "historical.capacity_block_alerts.email"),
+        ],
+    )
+    def test_a_malformed_block_is_refused(self, valid_cdk_context, alerts, message):
+        with pytest.raises(ConfigValidationError, match=re.escape(message)):
+            _loader(valid_cdk_context, {"capacity_block_alerts": alerts})
+
+    def test_an_unwatched_type_is_refused_by_name(self, valid_cdk_context):
+        historical = {
+            "watch_instance_types": ["g5.xlarge", "p5.48xlarge"],
+            "capacity_block_alerts": {"instance_types": ["p5.48xlarge", "trn2.48xlarge"]},
+        }
+        with pytest.raises(ConfigValidationError) as excinfo:
+            _loader(valid_cdk_context, historical)
+        message = str(excinfo.value)
+        assert "historical.capacity_block_alerts.instance_types lists trn2.48xlarge" in message
+        assert "p5.48xlarge" not in message
+        assert "leave the list empty to alert on every watched type" in message
+
+
 class TestAdditionalRegions:
     """``historical.additional_regions``: Regions polled on top of the deployed ones.
 

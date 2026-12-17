@@ -432,8 +432,10 @@ BLOCK_KEYS: dict[str, frozenset[str]] = {
             "watch_instance_types",
             "enabled_regions",
             "additional_regions",
+            "capacity_block_alerts",
         }
     ),
+    "historical.capacity_block_alerts": frozenset({"enabled", "instance_types"}),
 }
 
 #: Top-level context keys GCO reads besides the blocks above: scalars, blocks
@@ -2643,6 +2645,9 @@ class ConfigLoader:
           integers (booleans rejected), every value a member of the supported
           set exported by ``cli/capacity/history.py`` — metric fields are
           statically named, so an unsupported capacity has nowhere to land.
+        - ``capacity_block_alerts``: ``enabled`` a bool if present, and
+          ``instance_types`` a list of watched instance types if present
+          (the poller looks up Capacity Blocks for watched types only).
         """
         historical_ctx = self.app.node.try_get_context("historical")
         if not isinstance(historical_ctx, dict):
@@ -2739,6 +2744,32 @@ class ConfigLoader:
                         f"{list(SUPPORTED_SPOT_SCORE_TARGET_CAPACITIES)} (each needs a "
                         "statically declared metric field; see cli/capacity/history.py)"
                     )
+
+        # The block's shape and keys are checked with every BLOCK_KEYS block.
+        alerts = historical_ctx.get("capacity_block_alerts")
+        if isinstance(alerts, dict):
+            if "enabled" in alerts and not isinstance(alerts["enabled"], bool):
+                raise ConfigValidationError(
+                    "historical.capacity_block_alerts.enabled must be a bool, got "
+                    f"{type(alerts['enabled']).__name__}: {alerts['enabled']!r}"
+                )
+            alert_types = alerts.get("instance_types", [])
+            if not isinstance(alert_types, list) or not all(
+                isinstance(value, str) for value in alert_types
+            ):
+                raise ConfigValidationError(
+                    "historical.capacity_block_alerts.instance_types must be a list of "
+                    f"strings, got {alert_types!r}"
+                )
+            watched = set(self.get_capacity_history_config()["watch_instance_types"])
+            unwatched = sorted(set(alert_types) - watched)
+            if unwatched:
+                raise ConfigValidationError(
+                    "historical.capacity_block_alerts.instance_types lists "
+                    f"{', '.join(unwatched)}, which historical.watch_instance_types does "
+                    "not hold. The poller looks up Capacity Blocks for watched types only; "
+                    "leave the list empty to alert on every watched type."
+                )
 
     #: Distance functions the DynamoDB vector-index API accepts. The choice is
     #: immutable after index creation, so a typo must fail at synth time.
@@ -4313,6 +4344,11 @@ class ConfigLoader:
             - enabled_regions: regions to poll; empty means all deployed regions
             - additional_regions: regions polled on top of ``enabled_regions``
               (or of the deployed regions), such as regions with no cluster
+            - capacity_block_alerts: ``enabled`` (default False) adds an SNS
+              topic the poller notifies when Capacity Block offerings appear
+              for a watched type; ``instance_types`` (default empty, meaning
+              every watched type) narrows the alerts. Merged key by key over
+              its defaults.
         """
         default_config: dict[str, Any] = {
             "enabled": False,
@@ -4406,10 +4442,17 @@ class ConfigLoader:
             ],
             "enabled_regions": [],
             "additional_regions": [],
+            "capacity_block_alerts": {"enabled": False, "instance_types": []},
         }
         historical_ctx = self.app.node.try_get_context("historical")
         historical_config = historical_ctx if isinstance(historical_ctx, dict) else {}
-        return {**default_config, **historical_config}
+        merged = {**default_config, **historical_config}
+        alerts = historical_config.get("capacity_block_alerts")
+        merged["capacity_block_alerts"] = {
+            **default_config["capacity_block_alerts"],
+            **(alerts if isinstance(alerts, dict) else {}),
+        }
+        return merged
 
     def get_capacity_history_enabled(self) -> bool:
         """Return whether the historical capacity surface is enabled."""

@@ -7,7 +7,9 @@ GCOGlobalStack (gated by historical.enabled). Synthesizes the global stack with
 the add-on enabled/disabled and asserts the capacity-history DynamoDB table
 (TTL, by-timestamp GSI), the poller Lambda env (including the serialized SPS
 target-capacity mapping and instance-pool catalog), the EventBridge schedule,
-and the DLQ are present only when enabled.
+and the DLQ are present only when enabled. The role's exact action list is
+pinned, and the Capacity Block alert topic (TLS-only, exported) with the
+poller's sns:Publish on it exists only with capacity_block_alerts enabled.
 """
 
 import json
@@ -36,6 +38,7 @@ class _EnabledConfig(MockConfigLoader):
             "watch_instance_types": ["g5.xlarge", "p5.48xlarge"],
             "enabled_regions": [],
             "additional_regions": [],
+            "capacity_block_alerts": {"enabled": False, "instance_types": []},
         }
 
 
@@ -229,11 +232,17 @@ class TestCapacityPollerAddOnEnabled:
         # names under a custom project_name.
         from scripts.accelerator_catalog import Catalog
 
-        template = _synth(_EnabledConfig())
+        # Capacity Block alerts on, for every watched type.
+        template = _synth(_alerts())
         env = dict(
             next(iter(_capacity_lambdas(template).values()))["Properties"]["Environment"][
                 "Variables"
             ]
+        )
+        # A deployed topic's ARN: the stack name, construct ID and a suffix.
+        env["CAPACITY_BLOCK_ALERT_TOPIC_ARN"] = (
+            "arn:aws:sns:ap-southeast-5:123456789012:"
+            "gco-global-CapacityBlockAlertTopic1A2B3C4D-AbCdEfGhIjKl"
         )
         env["WATCH_INSTANCE_TYPES"] = ",".join(Catalog.load().instance_types)
         # historical.additional_regions lets an operator poll every Region of
@@ -261,6 +270,100 @@ class TestCapacityPollerAddOnEnabled:
         template = _synth(_EnabledConfig())
         queues = template.find_resources("AWS::SQS::Queue")
         assert len(queues) >= 1
+
+
+#: Every action the poller role's own policies grant with the shipped
+#: defaults; the managed AWSLambdaBasicExecutionRole policy comes on top.
+POLLER_ACTIONS = {
+    "dynamodb:GetItem",
+    "dynamodb:PutItem",
+    "dynamodb:BatchWriteItem",
+    "ec2:DescribeSpotPriceHistory",
+    "ec2:GetSpotPlacementScores",
+    "ec2:DescribeCapacityBlockOfferings",
+    "ec2:DescribeCapacityReservations",
+    "ec2:DescribeAvailabilityZones",
+    "ec2:DescribeRegions",
+    # Lambda.Tracing.ACTIVE.
+    "xray:PutTraceSegments",
+    "xray:PutTelemetryRecords",
+}
+
+
+def _alerts(**alerts):
+    """``_Overridden`` with ``historical.capacity_block_alerts`` replaced."""
+    return _Overridden(capacity_block_alerts={"enabled": True, "instance_types": [], **alerts})
+
+
+def _alert_topics(template):
+    return {
+        logical_id: resource
+        for logical_id, resource in template.find_resources("AWS::SNS::Topic").items()
+        if "Capacity Block Alerts" in resource["Properties"].get("DisplayName", "")
+    }
+
+
+class TestCapacityBlockAlerts:
+    """``historical.capacity_block_alerts``: an SNS topic the poller may publish to."""
+
+    def test_the_role_grants_exactly_the_poller_actions(self):
+        assert _poller_role_actions(_synth(_EnabledConfig())) == POLLER_ACTIONS
+
+    def test_alerts_off_add_no_topic_grant_or_environment(self):
+        template = _synth(_EnabledConfig())
+        env = next(iter(_capacity_lambdas(template).values()))["Properties"]["Environment"]
+        assert _alert_topics(template) == {}
+        assert not template.find_outputs("CapacityBlockAlertTopicArn")
+        assert not [name for name in env["Variables"] if name.startswith("CAPACITY_BLOCK_ALERT")]
+
+    def test_alerts_on_add_a_tls_only_topic_exported_for_subscriptions(self):
+        template = _synth(_alerts())
+        (topic_id,) = _alert_topics(template)
+        template.has_resource_properties(
+            "AWS::SNS::TopicPolicy",
+            {
+                "Topics": [{"Ref": topic_id}],
+                "PolicyDocument": {
+                    "Statement": assertions.Match.array_with(
+                        [
+                            assertions.Match.object_like(
+                                {
+                                    "Effect": "Deny",
+                                    "Condition": {"Bool": {"aws:SecureTransport": "false"}},
+                                }
+                            )
+                        ]
+                    )
+                },
+            },
+        )
+        (output,) = template.find_outputs("CapacityBlockAlertTopicArn").values()
+        assert output["Value"] == {"Ref": topic_id}
+
+    def test_the_poller_may_publish_to_that_topic_only(self):
+        template = _synth(_alerts())
+        (topic_id,) = _alert_topics(template)
+        assert _poller_role_actions(template) == POLLER_ACTIONS | {"sns:Publish"}
+        statements = [
+            statement
+            for policy in template.find_resources("AWS::IAM::Policy").values()
+            for statement in policy["Properties"]["PolicyDocument"]["Statement"]
+            if "sns:Publish" in str(statement["Action"])
+        ]
+        assert [statement["Resource"] for statement in statements] == [{"Ref": topic_id}]
+
+    def test_the_environment_names_the_topic_and_every_type_by_default(self):
+        template = _synth(_alerts())
+        (topic_id,) = _alert_topics(template)
+        env = next(iter(_capacity_lambdas(template).values()))["Properties"]["Environment"]
+        assert env["Variables"]["CAPACITY_BLOCK_ALERT_TOPIC_ARN"] == {"Ref": topic_id}
+        # Empty: every watched type.
+        assert env["Variables"]["CAPACITY_BLOCK_ALERT_INSTANCE_TYPES"] == ""
+
+    def test_an_alert_list_is_passed_once_per_type(self):
+        template = _synth(_alerts(instance_types=["p5.48xlarge", "g5.xlarge", "p5.48xlarge"]))
+        env = next(iter(_capacity_lambdas(template).values()))["Properties"]["Environment"]
+        assert env["Variables"]["CAPACITY_BLOCK_ALERT_INSTANCE_TYPES"] == "p5.48xlarge,g5.xlarge"
 
 
 class TestCapacityPollerAddOnDisabled:

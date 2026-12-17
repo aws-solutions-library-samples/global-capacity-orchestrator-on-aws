@@ -834,6 +834,21 @@ CONFIGS.extend(
                 }
             },
         ),
+        # Capacity Block alerts on for two watched types: the alert topic
+        # (TLS-only, with its SNS encryption acknowledgments), the poller's
+        # sns:Publish on that topic and the alert environment. Off in the
+        # shipped cdk.json, so only this entry builds them (also in NAG_CONFIGS).
+        (
+            "historical-capacity-block-alerts",
+            {
+                "historical": {
+                    "capacity_block_alerts": {
+                        "enabled": True,
+                        "instance_types": ["p5.48xlarge", "p5en.48xlarge"],
+                    }
+                }
+            },
+        ),
         # The vector store defaults OFF, so its entire optional surface
         # (global table + vector index + S3-triggered ingest + regional
         # read wiring) synthesizes only through this entry.
@@ -1200,6 +1215,9 @@ _NAG_CONFIG_NAMES = {
     # SSM tree, DLQ without its own redrive) — so the single enforce entry
     # covers the whole controller surface under cdk-nag.
     "ga-traffic-dial-enforce",
+    # The Capacity Block alert topic is built nowhere else: its SNS encryption
+    # acknowledgments and the poller role's sns:Publish grant on it.
+    "historical-capacity-block-alerts",
     # The opt-in vector store adds an IAM surface nothing else in this set
     # builds: the ingest Lambda's execution role (corpus-prefix object reads,
     # PutItem on the replicated table, InvokeModel on the embedding model, and
