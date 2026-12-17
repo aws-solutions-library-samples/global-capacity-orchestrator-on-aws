@@ -3201,7 +3201,7 @@ gco -o json datasets sync imagenet s3://my-datasets/imagenet/ -r us-east-1
 - It copies an object when the copy lacks it, when the sizes differ, or when the source's `LastModified` is newer than the copy's.
   ETags are not compared, because a multipart or SSE-KMS copy gets an ETag of its own.
   A rerun copies only what changed.
-- An object under 64 MiB takes one `CopyObject`, and a larger one is copied in 64 MiB parts.
+- An object under 64 MiB takes one `CopyObject`, and any other is copied in 64 MiB parts.
   In each Region, the copies and their parts share `--workers` threads (default 8, at most 64); the Regions are synced one after another.
 - `--delete` also deletes the objects of a copy that the source no longer has.
   Without it they stay, and the manifest is never deleted this way.

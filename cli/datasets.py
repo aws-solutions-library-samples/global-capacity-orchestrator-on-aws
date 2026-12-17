@@ -38,8 +38,8 @@ MANIFEST_NAME = ".gco-dataset.json"
 DEFAULT_WORKERS = 8
 MIN_WORKERS = 1
 MAX_WORKERS = 64
-#: An object smaller than this is copied with one ``CopyObject``, a larger one
-#: in parts of this size, which the Region's workers copy in parallel.
+#: An object smaller than this is copied with one ``CopyObject``, any other in
+#: parts of this size, which the Region's workers copy in parallel.
 COPY_PART_BYTES = 64 * 1024 * 1024
 #: Copies carry no object tags: a ``CopyObject`` would copy them and a
 #: multipart copy would not, and copying them needs tagging permissions.
