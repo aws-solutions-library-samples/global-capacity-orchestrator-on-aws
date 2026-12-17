@@ -818,7 +818,13 @@ class TestFsxCommands:
         }
         result = _cli(tmp_path, monkeypatch, {"fsx_lustre": block}, "stacks", "fsx", "status")
         assert result.exit_code == 0, result.output
-        table = result.output.split("Data repository associations (2):\n", 1)[1].splitlines()
+        configuration, associations = result.output.split("Data repository associations (2):\n", 1)
+        header, _, row = configuration.splitlines()[1:4]
+        assert (
+            dict(zip(header.split(), row.split(), strict=True))["DATA_REPOSITORY_ASSOCIATIONS"]
+            == "2"
+        )
+        table = associations.splitlines()
         assert table[0].split() == [
             "FILE_SYSTEM_PATH",
             "DATA_REPOSITORY_PATH",

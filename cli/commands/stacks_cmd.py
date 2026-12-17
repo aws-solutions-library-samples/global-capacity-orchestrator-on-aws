@@ -2193,11 +2193,16 @@ def fsx_status(config: Any, region: Any) -> None:
             formatter.print_info(f"FSx config for region: {region}")
         else:
             formatter.print_info("Global FSx config:")
-        formatter.print(fsx_config)
         associations = fsx_config.get("data_repository_associations")
         if associations and config.output_format == "table":
+            # A table cell would size its column by the whole list, so the
+            # configuration shows the count and the associations get a table
+            # of their own.
+            formatter.print({**fsx_config, "data_repository_associations": len(associations)})
             formatter.print_info(f"Data repository associations ({len(associations)}):")
             formatter.print([_fsx_association_row(association) for association in associations])
+        else:
+            formatter.print(fsx_config)
     except Exception as e:
         raise GCOError(f"Failed to get FSx config: {e}") from e
 
