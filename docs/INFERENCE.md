@@ -27,7 +27,7 @@ Key capabilities:
 - Automatic model weight sync from S3 to each region via init containers
 - DynamoDB-backed desired state with continuous reconciliation
 - Rolling updates, scaling, stop/start without losing configuration
-- Global Accelerator routing to the nearest healthy region
+- Global Accelerator routing to a healthy region (see [Multi-Region Deployment](#multi-region-deployment) for which one)
 - Support for [vLLM](https://docs.vllm.ai/en/latest/), [SGLang](https://docs.sglang.ai/), and [Triton](https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/index.html) out of the box
 
 ## Architecture
@@ -917,7 +917,7 @@ Each role pod (prefill, decode, or the single store instance) reaches the KV cac
 - The PD proxy does not consult the store itself: it sends every request to a prefill pod first and then streams the answer from a decode pod, and the connectors on those pods reuse whatever KV the store already holds.
 
 No client-side wiring is needed to read the cache — workloads simply serve from the role pods, which the connectors back automatically.
-Clients invoke the endpoint exactly as any other GCO endpoint (see [Invoking Endpoints](#invoking-endpoints)): requests reach the nearest region through Global Accelerator and are routed to the PD proxy at `/inference/{name}/v1/...`.
+Clients invoke the endpoint exactly as any other GCO endpoint (see [Invoking Endpoints](#invoking-endpoints)): requests reach a Region through Global Accelerator (see [Multi-Region Deployment](#multi-region-deployment)) and are routed to the PD proxy at `/inference/{name}/v1/...`.
 
 ### GPU Placement for EFA Role Pods
 
@@ -1344,7 +1344,9 @@ See `examples/valkey-cache-job.yaml` for a working Valkey caching example.
 
 By default, `gco inference deploy` targets all deployed Regions.
 This keeps endpoint availability consistent everywhere.
-In the commercial `aws` partition, Global Accelerator can route a global request to any healthy registered Region, so a Region where the endpoint is absent returns 404.
+In the commercial `aws` partition, a global request reaches Global Accelerator from the inference-streaming Lambda in the `deployment_regions.api_gateway` Region.
+Global Accelerator sends it to the healthy registered Region nearest that Lambda, or to another one where [traffic dials](CUSTOMIZATION.md#traffic-dial-controller) move part of the traffic, and it does not know which Regions run the endpoint ([Global Routing](CONCEPTS.md#global-routing)).
+A Region where the endpoint is absent answers `404` with `Inference endpoint is not deployed in this region`.
 In other partitions, callers choose an IAM-authenticated regional API directly and must choose a Region where the endpoint is deployed.
 
 ```bash
@@ -1361,6 +1363,7 @@ gco inference deploy my-llm \
 > **Routing caveat:** In `aws`, Global Accelerator may route users to a Region where a subset deployment does not exist; the CLI warns about this.
 > Outside `aws`, callers must select a deployed regional endpoint.
 > For production inference, deploy to every configured Region or ensure clients use only Regions where the endpoint exists.
+> A subset that includes the Region nearest the `api_gateway` Region answers global requests while that Region is healthy, and `gco inference invoke my-llm -r us-east-1` calls one Region's API directly.
 
 ### Adding or Removing a Region on an Endpoint
 

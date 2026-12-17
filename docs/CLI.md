@@ -8803,8 +8803,8 @@ gco stacks fsx enable [OPTIONS]
 | `--deployment-type` | `-d` | FSx deployment type. One of: `SCRATCH_1`, `SCRATCH_2`, `PERSISTENT_1`, `PERSISTENT_2`. Default: `SCRATCH_2`. |
 | `--throughput` | `-t` | Per-unit storage throughput in MB/s per TiB, PERSISTENT types only: 50, 100 or 200 for PERSISTENT_1 (default 200); 125, 250, 500 or 1000 for PERSISTENT_2 (default 250). |
 | `--compression` | `-c` | Data compression type (data_compression_type). One of: `LZ4`, `NONE`. Default: `LZ4`. |
-| `--import-path` |  | S3 path for data import (s3://bucket/prefix). |
-| `--export-path` |  | S3 path for data export (s3://bucket/prefix). |
+| `--import-path` |  | S3 path for data import (s3://bucket/prefix); not with PERSISTENT_2. |
+| `--export-path` |  | S3 path for data export in the import bucket (s3://bucket/prefix); not with PERSISTENT_2. |
 | `--yes` | `-y` | Skip confirmation. |
 
 <!-- END CLI REFERENCE: gco stacks fsx enable -->
@@ -8815,6 +8815,11 @@ the deployment type pass: 50, 100 or 200 for `PERSISTENT_1` (default 200), and
 125, 250, 500 or 1000 for `PERSISTENT_2` (default 250). `SCRATCH_1` and
 `SCRATCH_2` file systems have no such setting, so `enable` writes none for them
 and refuses `--throughput`.
+
+`--import-path` and `--export-path` link the file system to S3 through its own
+import and export paths, which FSx for Lustre does not support on `PERSISTENT_2`
+(that type links to S3 only through data repository associations, which GCO
+does not create), so `enable` refuses them with `-d PERSISTENT_2`.
 
 `enable` writes the configuration its summary shows: an option you leave out
 is removed from the block it writes (`fsx_lustre`, or the Region's

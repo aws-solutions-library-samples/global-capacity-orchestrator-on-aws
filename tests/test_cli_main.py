@@ -3309,9 +3309,9 @@ class TestFsxCommandsExtended:
                     "-s",
                     "2400",
                     "-d",
-                    "PERSISTENT_2",
+                    "PERSISTENT_1",
                     "-t",
-                    "500",
+                    "200",
                     "-c",
                     "LZ4",
                     "--import-path",
@@ -3325,7 +3325,7 @@ class TestFsxCommandsExtended:
             mock_update.assert_called_once()
             call_args = mock_update.call_args[0]
             assert call_args[0]["storage_capacity_gib"] == 2400
-            assert call_args[0]["deployment_type"] == "PERSISTENT_2"
+            assert call_args[0]["deployment_type"] == "PERSISTENT_1"
 
     def test_fsx_enable_error(self):
         """Test fsx enable with error."""

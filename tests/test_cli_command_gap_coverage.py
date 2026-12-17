@@ -841,32 +841,32 @@ def test_fsx_enable_confirmation_displays_and_persists_all_options(
                 "--storage-capacity",
                 "2400",
                 "--deployment-type",
-                "PERSISTENT_2",
+                "PERSISTENT_1",
                 "--throughput",
-                "500",
+                "100",
                 "--compression",
                 "NONE",
                 "--import-path",
-                "s3://input/data",
+                "s3://data/input",
                 "--export-path",
-                "s3://output/data",
+                "s3://data/output",
             ],
             input_text="y\n",
         )
 
     assert result.exit_code == 0, result.output
     assert "FSx for Lustre configuration for region us-west-2" in result.output
-    assert "Import Path: s3://input/data" in result.output
-    assert "Export Path: s3://output/data" in result.output
+    assert "Import Path: s3://data/input" in result.output
+    assert "Export Path: s3://data/output" in result.output
     update.assert_called_once_with(
         {
             "enabled": True,
             "storage_capacity_gib": 2400,
-            "deployment_type": "PERSISTENT_2",
-            "per_unit_storage_throughput": 500,
+            "deployment_type": "PERSISTENT_1",
+            "per_unit_storage_throughput": 100,
             "data_compression_type": "NONE",
-            "import_path": "s3://input/data",
-            "export_path": "s3://output/data",
+            "import_path": "s3://data/input",
+            "export_path": "s3://data/output",
             "auto_import_policy": "NEW_CHANGED_DELETED",
         },
         "us-west-2",
@@ -1633,3 +1633,43 @@ def test_fsx_enable_rejects_a_throughput_the_deployment_type_refuses(
     assert result.exit_code == 1, result.output
     assert message in result.output
     update.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "paths",
+    [
+        ["--import-path", "s3://data-bucket/in"],
+        ["--export-path", "s3://data-bucket/out"],
+        ["--import-path", "s3://data-bucket/in", "--export-path", "s3://data-bucket/out"],
+    ],
+)
+def test_fsx_enable_refuses_an_s3_link_on_persistent_2(runner: CliRunner, paths: list[str]) -> None:
+    """FSx links PERSISTENT_2 to S3 only through data repository associations."""
+    with patch("cli.stacks.update_fsx_config") as update:
+        result = _invoke(
+            runner, stacks, ["fsx", "enable", "-y", "--deployment-type", "PERSISTENT_2", *paths]
+        )
+
+    assert result.exit_code == 1, result.output
+    assert "--import-path and --export-path do not work with PERSISTENT_2" in result.output
+    update.assert_not_called()
+
+
+def test_fsx_enable_writes_an_s3_link_on_persistent_1(runner: CliRunner) -> None:
+    with patch("cli.stacks.update_fsx_config") as update:
+        result = _invoke(
+            runner,
+            stacks,
+            [
+                "fsx",
+                "enable",
+                "-y",
+                "--deployment-type",
+                "PERSISTENT_1",
+                "--import-path",
+                "s3://data-bucket/in",
+            ],
+        )
+
+    assert result.exit_code == 0, result.output
+    assert update.call_args.args[0]["import_path"] == "s3://data-bucket/in"

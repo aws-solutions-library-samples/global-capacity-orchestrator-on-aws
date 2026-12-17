@@ -91,6 +91,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [The capacity poller paces its Capacity Block calls and asks for 7-day blocks](#the-capacity-poller-paces-its-capacity-block-calls-and-asks-for-7-day-blocks)
   - [p7-rubin and trn3 join the catalog, the watch list and the NodePools](#p7-rubin-and-trn3-join-the-catalog-the-watch-list-and-the-nodepools)
   - [`gco capacity find-blocks` stops a Region at its first refused duration](#gco-capacity-find-blocks-stops-a-region-at-its-first-refused-duration)
+  - [`fsx_lustre` with `PERSISTENT_2` and an S3 import path fails at synth](#fsx_lustre-with-persistent_2-and-an-s3-import-path-fails-at-synth)
   - [`gco stacks synth --no-quiet`](#gco-stacks-synth---no-quiet)
   - [`gco tasks`, `gco mission` and `gco swarm` error lines](#gco-tasks-gco-mission-and-gco-swarm-error-lines)
   - [AWS calls that give up sooner on an unreachable endpoint](#aws-calls-that-give-up-sooner-on-an-unreachable-endpoint)
@@ -2663,6 +2664,17 @@ Since v9.11.1.
 - **What changed.** Regions are still searched at once, but each asks its durations shortest first, one call at a time, and once EC2 refuses a duration, the Region's longer durations are not asked.
   The table names them, and the JSON report lists them under a new `skipped_probes` key. A throttled or failed call does not stop the Region's sweep.
 - **What to do.** Nothing. A script that reads `rejected_probes` now sees one refusal per Region where it saw one per refused duration; `skipped_probes` names the durations that were not asked.
+
+### `fsx_lustre` with `PERSISTENT_2` and an S3 import path fails at synth
+
+Since the release after v9.11.1.
+
+- **What happened.** `cdk.json` accepted an `fsx_lustre` block or an `fsx_lustre_regions` entry that sets `deployment_type` to `PERSISTENT_2` together with an `import_path` (and an `export_path`), and `gco stacks fsx enable -d PERSISTENT_2 --import-path ...` wrote one.
+  FSx for Lustre links a `PERSISTENT_2` file system to S3 only through data repository associations, so it refused that file system at creation ("Linking a Persistent 2 file system to an S3 bucket using the LustreConfiguration is not supported") and the regional stack failed to deploy.
+- **What changed.** Synth refuses the combination and names the path of both values, and `gco stacks fsx enable` refuses `--import-path` or `--export-path` with `-d PERSISTENT_2`.
+  As with every `fsx_lustre` value, the check applies whether or not the block is enabled.
+- **What to do.** Nothing for a running deployment, which cannot have a file system created that way.
+  For a file system linked to S3, set `deployment_type` to `PERSISTENT_1` or `SCRATCH_2`; to keep `PERSISTENT_2`, remove `import_path` and `export_path`.
 
 ### `gco stacks synth --no-quiet`
 

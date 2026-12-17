@@ -2295,10 +2295,14 @@ with the key's full path instead of failing the deploy.
 | `file_system_type_version` | `2.15` | `2.10`, `2.12`, `2.15` (`PERSISTENT_2` does not support `2.10`) |
 | `per_unit_storage_throughput` | `200` for `PERSISTENT_1`, `250` for `PERSISTENT_2` | `PERSISTENT_1`: 50, 100, 200; `PERSISTENT_2`: 125, 250, 500, 1000 (MB/s per TiB). The `SCRATCH` types take no throughput setting; a value set for them is ignored |
 | `data_compression_type` | `LZ4` | `LZ4`, `NONE` |
-| `import_path` / `export_path` | `null` | `s3://bucket[/prefix]`; an export path needs an import path in the same bucket |
+| `import_path` / `export_path` | `null` | `s3://bucket[/prefix]`; an export path needs an import path in the same bucket. Not with `PERSISTENT_2` (see below) |
 | `auto_import_policy` | `NEW_CHANGED_DELETED` | `NONE`, `NEW`, `NEW_CHANGED`, `NEW_CHANGED_DELETED` (used only with an import path) |
 
 The values follow the [`AWS::FSx::FileSystem` `LustreConfiguration` reference](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-properties-fsx-filesystem-lustreconfiguration.html) for the SSD storage GCO creates.
+
+`import_path`, `export_path` and `auto_import_policy` are the file system's own link to S3, the one FSx for Lustre calls [linking with older deployment types](https://docs.aws.amazon.com/fsx/latest/LustreGuide/older-deployment-types.html).
+`SCRATCH_1`, `SCRATCH_2` and `PERSISTENT_1` take it; `PERSISTENT_2` does not, because FSx links that type to S3 only through [data repository associations](https://docs.aws.amazon.com/fsx/latest/LustreGuide/create-dra-linked-data-repo.html), which GCO does not create, so synth refuses an `import_path` on it.
+Automatic import needs the bucket in the file system's own Region, so link each Region's file system to a bucket in that Region.
 
 **Deployment Types:**
 

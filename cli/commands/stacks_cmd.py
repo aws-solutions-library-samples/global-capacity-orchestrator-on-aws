@@ -2236,8 +2236,15 @@ _FSX_THROUGHPUT_CHOICES: dict[str, tuple[tuple[int, ...], int]] = {
     default="LZ4",
     help="Data compression type (data_compression_type)",
 )
-@click.option("--import-path", help="S3 path for data import (s3://bucket/prefix)")
-@click.option("--export-path", help="S3 path for data export (s3://bucket/prefix)")
+@click.option(
+    "--import-path",
+    help="S3 path for data import (s3://bucket/prefix); not with PERSISTENT_2",
+)
+@click.option(
+    "--export-path",
+    help="S3 path for data export in the import bucket (s3://bucket/prefix); "
+    "not with PERSISTENT_2",
+)
 @click.option("--yes", "-y", is_flag=True, help="Skip confirmation")
 @pass_config
 def fsx_enable(
@@ -2279,6 +2286,14 @@ def fsx_enable(
 
     if storage_capacity < 1200:
         raise GCOError("Storage capacity must be at least 1200 GiB")
+
+    if deployment_type == "PERSISTENT_2" and (import_path or export_path):
+        raise GCOError(
+            "--import-path and --export-path do not work with PERSISTENT_2: FSx for "
+            "Lustre links a PERSISTENT_2 file system to S3 only through data repository "
+            "associations, which GCO does not create. Use --deployment-type PERSISTENT_1 "
+            "or SCRATCH_2 for a file system linked to S3"
+        )
 
     choices = _FSX_THROUGHPUT_CHOICES.get(deployment_type)
     if choices is None:

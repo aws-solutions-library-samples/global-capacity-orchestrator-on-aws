@@ -3728,6 +3728,18 @@ class ConfigLoader:
                     f"{path_of('export_path')} must use the import_path bucket, got "
                     f"{paths['export_path']!r} for import_path {paths['import_path']!r}"
                 )
+        # FSx refuses the file system's own S3 link (ImportPath, and with it
+        # ExportPath and AutoImportPolicy) on PERSISTENT_2: that type links to
+        # S3 only through data repository associations, which GCO does not
+        # create. Refuse it here rather than at CreateFileSystem.
+        if deployment_type == "PERSISTENT_2" and paths["import_path"] is not None:
+            raise ConfigValidationError(
+                f"{path_of('import_path')} cannot be used with "
+                f"{path_of('deployment_type')} PERSISTENT_2: FSx for Lustre links a "
+                "PERSISTENT_2 file system to S3 only through data repository associations, "
+                "which GCO does not create. Use PERSISTENT_1 or SCRATCH_2 for a file system "
+                "linked to S3, or remove import_path and export_path"
+            )
         auto_import_policy = _require_choice(
             path_of("auto_import_policy"), merged["auto_import_policy"], FSX_AUTO_IMPORT_POLICIES
         )

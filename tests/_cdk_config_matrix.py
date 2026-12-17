@@ -349,12 +349,14 @@ CONFIGS.extend(
         (
             "fsx-with-s3-import",
             {
+                # PERSISTENT_1: FSx refuses an import path on PERSISTENT_2, which
+                # links to S3 only through data repository associations.
                 "fsx_lustre": {
                     "enabled": True,
                     "storage_capacity_gib": 1200,
-                    "deployment_type": "PERSISTENT_2",
+                    "deployment_type": "PERSISTENT_1",
                     "file_system_type_version": "2.15",
-                    "per_unit_storage_throughput": 500,
+                    "per_unit_storage_throughput": 200,
                     "data_compression_type": "LZ4",
                     "import_path": "s3://my-bucket/data",
                     "export_path": "s3://my-bucket/output",

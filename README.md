@@ -651,14 +651,15 @@ Everything GCO does, grouped by area; expand one for the details and its guide.
 </details>
 
 <details>
-<summary><b>Storage and data</b>: EFS, two shared S3 buckets, FSx for Lustre, Valkey, Aurora pgvector and a globally replicated vector store</summary>
+<summary><b>Storage and data</b>: EFS, two shared S3 buckets, a persistent bucket per Region, FSx for Lustre, Valkey, Aurora pgvector and a globally replicated vector store</summary>
 
 - **EFS**: Shared elastic storage for job outputs that persist after pod termination
 - **Shared S3 buckets**: two always-on, KMS-encrypted buckets that every job pod can read and write.
   The [Regional Shared Bucket](docs/REGIONAL_SHARED_BUCKET.md) lives in each cluster's own Region, so checkpoints and other large writes never cross a Region.
   The single [Cluster Shared Bucket](docs/CLUSTER_SHARED_BUCKET.md) is reachable from every Region and from SageMaker Studio.
   `gco storage list` shows each bucket's alias, and `gco storage sync regional-shared:us-east-1 ./data --direction upload` copies files in
-- **FSx for Lustre**: Optional high-performance parallel file system for ML training (toggle on/off)
+- **[Regional Persistent Bucket](docs/REGIONAL_PERSISTENT_BUCKET.md)**: an S3 bucket in each Region that `gco upgrade` leaves in place, for outputs that must outlive the upgrade's rebuild of the regional stack; on in the shipped `cdk.json`
+- **FSx for Lustre**: Optional high-performance parallel file system for ML training (toggle on/off), which can be [linked to an S3 bucket](docs/CUSTOMIZATION.md#configure-fsx-storage)
 - **Valkey cache**: Optional serverless key-value cache for prompt caching and session state
 - **Aurora pgvector**: Optional serverless vector database for RAG, semantic search, and embedding storage
 - **Vector store**: Optional globally replicated DynamoDB vector index over an S3-ingested document corpus — drop files in, search from every region (`gco vector`)
