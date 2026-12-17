@@ -600,6 +600,7 @@ modules = [
     "test_cross_region_aggregator_extended.py",
     "test_crossplane_cli.py",
     "test_dag.py",
+    "test_data_locality.py",
     "test_dcgm_exporter_metrics.py",
     "test_default_bedrock_model_consistency.py",
     "test_drift_detection.py",
