@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-source-digest" content="6286dfbc47525e56c02df5e13aacd65f97403dd15527f22329684ac9ec7fc913">
+        <meta name="gco-source-digest" content="849b15de59c1928f7b91f27d84f3080e6abbe7718b7ee6c70ad3d58c91b36484">
         <title>Capacity snapshot poller (Region truth, pooled scores, bounded retries, writes)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -216,35 +216,46 @@ op23=>operation: block_duration_hours = int(os.environ.get('CAPACITY_BLOCK_DURAT
 op25=>operation: long_block_duration_hours = int(os.environ.get('CAPACITY_BLOCK_LONG_DURATION_HOURS', str(DEFAULT_LONG_BLOCK_DURATION_HOURS)))
 op27=>operation: target_capacities = _parse_target_capacities(os.environ.get('SPOT_SCORE_TARGET_CAPACITIES'))
 op29=>operation: pools = _parse_instance_pools(os.environ.get('INSTANCE_POOLS'))
-cond32=>operation: logger.warning('WATCH_INSTANCE_TYPES is empty; nothing to poll') if  not instance_types
-cond43=>operation: logger.warning('ENABLED_REGIONS is empty; nothing to poll') if  not configured_regions
-op53=>operation: now = datetime.now(UTC)
-op55=>operation: written = 0
-op57=>operation: errors = 0
-op59=>operation: regions: list[str] = []
-op61=>operation: regions_skipped_not_enabled: list[str] = []
-op63=>operation: regions_enablement_unknown: list[str] = []
-cond66=>condition: for region in configured_regions
-op70=>operation: enablement = _region_enablement_status(region)
-cond73=>condition: if enablement == 'not-enabled'
-sub77=>subroutine: regions_skipped_not_enabled.append(region)
-sub79=>subroutine: continue
-sub84=>subroutine: regions.append(region)
-cond87=>operation: regions_enablement_unknown.append(region) if  enablement == 'unknown'
-op99=>operation: watched = set(instance_types)
-op101=>operation: relevant_pools = tuple(((name, members) for name, members in pools if watched.intersection(members)))
-op103=>operation: unpooled_watch_types = sorted((itype for itype in watched if _pool_for_instance_type(pools, itype) is None))
-cond106=>operation: logger.info('%d watched instance type(s) belong to no instance pool and get no placement score (price and Capacity Block metrics are still recorded): %s', len(unpooled_watch_types), unpooled_watch_types) if  unpooled_watch_types
-op116=>operation: sps_client = boto3.client('ec2')
-op118=>operation: scores, sps_counters = _collect_spot_placement_scores(sps_client, relevant_pools, target_capacities, regions)
-op120=>operation: table = boto3.resource('dynamodb').Table(table_name)
-op122=>operation: durations: tuple[int, ...] = (block_duration_hours,)
-cond125=>operation: durations += (long_block_duration_hours,) if  long_block_duration_hours > 0 and long_block_duration_hours != block_duration_hours
-op135=>operation: deadline = _capacity_block_deadline(context)
-op137=>operation: block_counters = dict.fromkeys(CAPACITY_BLOCK_COUNTERS, 0)
-op139=>operation: regions_not_offered: list[str] = []
-op141=>operation: with contextlib.ExitStack() as running:
+op31=>operation: alert_topic_arn = os.environ.get('CAPACITY_BLOCK_ALERT_TOPIC_ARN', '').strip()
+op33=>operation: alert_types = set(_split_csv(os.environ.get('CAPACITY_BLOCK_ALERT_INSTANCE_TYPES')))
+op35=>operation: poll_interval_minutes = int(os.environ.get('CAPACITY_POLL_INTERVAL_MINUTES', str(DEFAULT_POLL_INTERVAL_MINUTES)))
+op37=>operation: read_launch_outcomes = os.environ.get('LAUNCH_OUTCOMES_ENABLED', '').strip().lower() == 'true'
+cond40=>operation: logger.warning('WATCH_INSTANCE_TYPES is empty; nothing to poll') if  not instance_types
+cond51=>operation: logger.warning('ENABLED_REGIONS is empty; nothing to poll') if  not configured_regions
+op61=>operation: now = datetime.now(UTC)
+op63=>operation: written = 0
+op65=>operation: errors = 0
+op67=>operation: regions: list[str] = []
+op69=>operation: regions_skipped_not_enabled: list[str] = []
+op71=>operation: regions_enablement_unknown: list[str] = []
+cond74=>condition: for region in configured_regions
+op78=>operation: enablement = _region_enablement_status(region)
+cond81=>condition: if enablement == 'not-enabled'
+sub85=>subroutine: regions_skipped_not_enabled.append(region)
+sub87=>subroutine: continue
+sub92=>subroutine: regions.append(region)
+cond95=>operation: regions_enablement_unknown.append(region) if  enablement == 'unknown'
+op107=>operation: watched = set(instance_types)
+op109=>operation: relevant_pools = tuple(((name, members) for name, members in pools if watched.intersection(members)))
+op111=>operation: unpooled_watch_types = sorted((itype for itype in watched if _pool_for_instance_type(pools, itype) is None))
+cond114=>operation: logger.info('%d watched instance type(s) belong to no instance pool and get no placement score (price and Capacity Block metrics are still recorded): %s', len(unpooled_watch_types), unpooled_watch_types) if  unpooled_watch_types
+op124=>operation: sps_client = boto3.client('ec2')
+op126=>operation: scores, sps_counters = _collect_spot_placement_scores(sps_client, relevant_pools, target_capacities, regions)
+op128=>operation: table = boto3.resource('dynamodb').Table(table_name)
+op130=>operation: durations: tuple[int, ...] = (block_duration_hours,)
+cond133=>operation: durations += (long_block_duration_hours,) if  long_block_duration_hours > 0 and long_block_duration_hours != block_duration_hours
+op143=>operation: deadline = _capacity_block_deadline(context)
+op145=>operation: block_counters = dict.fromkeys(CAPACITY_BLOCK_COUNTERS, 0)
+op147=>operation: regions_not_offered: list[str] = []
+op149=>operation: sns = boto3.client('sns') if alert_topic_arn else None
+op151=>operation: alert_pairs = _alert_pairs(instance_types, alert_types, durations)
+op153=>operation: alert_counters = dict.fromkeys(CAPACITY_BLOCK_ALERT_COUNTERS, 0)
+op155=>operation: launch_window = _launch_window(now, poll_interval_minutes) if read_launch_outcomes else None
+op157=>operation: launch_counters = dict.fromkeys(LAUNCH_OUTCOME_COUNTERS, 0)
+op159=>operation: with contextlib.ExitStack() as running:
     block_pool = running.enter_context(ThreadPoolExecutor(max_workers=max(1, len(regions)), thread_name_prefix='blocks'))
+    launch_pool = running.enter_context(ThreadPoolExecutor(max_workers=max(1, len(regions)), thread_name_prefix='launches'))
+    launch_reads: dict[str, Future[_LaunchRead]] = {}
     recorded: dict[str, dict[str, str]] = {}
     block_passes: dict[str, Future[_CapacityBlockPass]] = {}
     prices: dict[tuple[str, str], Future[tuple[float | None, int | None]]] = {}
@@ -256,6 +267,9 @@ op141=>operation: with contextlib.ExitStack() as running:
         block_passes[region] = block_pool.submit(_capacity_block_pass, ec2, region, instance_types, durations, recorded[region], now, pacer)
         for instance_type in instance_types:
             prices[region, instance_type] = price_pool.submit(_spot_price_summary, ec2, instance_type)
+        if launch_window is not None:
+            start, end = launch_window
+            launch_reads[region] = launch_pool.submit(_read_launch_outcomes, boto3.client('cloudtrail', region_name=region), region, start, end, _Pacer(deadline, burst=1, refill_per_second=LOOKUP_EVENTS_PER_SECOND))
     for region in regions:
         block_results: dict[tuple[str, int], tuple[int, int]] = {}
         refused = recorded[region]
@@ -264,8 +278,7 @@ op141=>operation: with contextlib.ExitStack() as running:
             block_results, refused, region_counters = block_passes[region].result()
         except Exception as exc:
             logger.exception('the Capacity Block pass for %s failed: %s', region, exc)
-        for name, count in region_counters.items():
-            block_counters[name] += count
+        _accumulate(block_counters, region_counters)
         if _recently_refused(refused, REGION_REFUSAL_KEY, now):
             regions_not_offered.append(region)
         if refused != recorded[region]:
@@ -274,6 +287,10 @@ op141=>operation: with contextlib.ExitStack() as running:
             except Exception as exc:
                 logger.warning('could not record the Capacity Block refusals for %s: %s', region, exc)
         logger.info('capacity blocks in %s: %s', region, ' '.join((f'{name}={count}' for name, count in region_counters.items())))
+        outcomes, read_counters = _launch_read_result(launch_reads.get(region), region)
+        _accumulate(launch_counters, read_counters)
+        if sns is not None:
+            _accumulate(alert_counters, _alert_new_offers(table, sns, alert_topic_arn, region, alert_pairs, block_results, now, retention_days))
         for instance_type in instance_types:
             try:
                 spot_price, az_count = prices[region, instance_type].result()
@@ -294,16 +311,16 @@ op141=>operation: with contextlib.ExitStack() as running:
                     errors += 1
                     logger.warning('all capacity probes failed for %s/%s; skipping history write rather than recording false zero capacity', instance_type, region)
                     continue
-                item = _build_item(instance_type, region, now, retention_days, spot_scores, spot_pool, spot_price, az_count, blocks_available, blocks_total, long_available, long_total)
+                item = _build_item(instance_type, region, now, retention_days, spot_scores, spot_pool, spot_price, az_count, blocks_available, blocks_total, long_available, long_total, outcomes)
                 table.put_item(Item=item)
                 written += 1
             except Exception as exc:
                 errors += 1
                 logger.exception('failed to record %s/%s: %s', instance_type, region, exc)
-op143=>operation: summary: dict[str, Any] = {'written': written, 'errors': errors, 'timestamp': now.isoformat(), 'regions_polled': regions, 'regions_skipped_not_enabled': regions_skipped_not_enabled, 'regions_enablement_unknown': regions_enablement_unknown, 'sps': {**sps_counters, 'pools': len(relevant_pools), 'target_capacities': [capacity for capacity, _field in target_capacities], 'unpooled_watch_types': len(unpooled_watch_types)}, 'capacity_blocks': {**block_counters, 'durations_hours': list(durations), 'regions_not_offered': regions_not_offered}}
-sub145=>subroutine: logger.info('capacity poll complete: written=%d errors=%d sps_requests=%d sps_received=%d/%d sps_missing=%d config_limit_refusals=%d regions_skipped=%d regions_enablement_unknown=%d %s cb_regions_not_offered=%d', written, errors, summary['sps']['requests_issued'], summary['sps']['combinations_received'], summary['sps']['combinations_expected'], summary['sps']['combinations_missing_after_retry'], summary['sps']['config_limit_refusals'], len(regions_skipped_not_enabled), len(regions_enablement_unknown), ' '.join((f'cb_{name}={block_counters[name]}' for name in CAPACITY_BLOCK_COUNTERS)), len(regions_not_offered))
-io150=>inputoutput: output: summary
-e148=>end: end function return
+op161=>operation: summary: dict[str, Any] = {'written': written, 'errors': errors, 'timestamp': now.isoformat(), 'regions_polled': regions, 'regions_skipped_not_enabled': regions_skipped_not_enabled, 'regions_enablement_unknown': regions_enablement_unknown, 'sps': {**sps_counters, 'pools': len(relevant_pools), 'target_capacities': [capacity for capacity, _field in target_capacities], 'unpooled_watch_types': len(unpooled_watch_types)}, 'capacity_blocks': {**block_counters, 'durations_hours': list(durations), 'regions_not_offered': regions_not_offered}, 'capacity_block_alerts': {'enabled': sns is not None, **alert_counters}, 'launch_outcomes': _launch_outcome_summary(launch_window, launch_counters)}
+sub163=>subroutine: logger.info('capacity poll complete: written=%d errors=%d sps_requests=%d sps_received=%d/%d sps_missing=%d config_limit_refusals=%d regions_skipped=%d regions_enablement_unknown=%d %s cb_regions_not_offered=%d cb_alerts_published=%d cb_pairs_newly_offered=%d %s', written, errors, summary['sps']['requests_issued'], summary['sps']['combinations_received'], summary['sps']['combinations_expected'], summary['sps']['combinations_missing_after_retry'], summary['sps']['config_limit_refusals'], len(regions_skipped_not_enabled), len(regions_enablement_unknown), ' '.join((f'cb_{name}={block_counters[name]}' for name in CAPACITY_BLOCK_COUNTERS)), len(regions_not_offered), alert_counters['alerts_published'], alert_counters['pairs_newly_offered'], ' '.join((f'lo_{name}={launch_counters[name]}' for name in LAUNCH_OUTCOME_COUNTERS)))
+io168=>inputoutput: output: summary
+e166=>end: end function return
 
 op2->op4
 op4->cond7
@@ -314,39 +331,48 @@ op21->op23
 op23->op25
 op25->op27
 op27->op29
-op29->cond32
-cond32->cond43
-cond43->op53
-op53->op55
-op55->op57
-op57->op59
-op59->op61
+op29->op31
+op31->op33
+op33->op35
+op35->op37
+op37->cond40
+cond40->cond51
+cond51->op61
 op61->op63
-op63->cond66
-cond66(yes)->op70
-op70->cond73
-cond73(yes)->sub77
-sub77->sub79
-cond73(no)->sub84
-sub84->cond87
-cond87->cond66
-cond66(no)->op99
-op99->op101
-op101->op103
-op103->cond106
-cond106->op116
-op116->op118
-op118->op120
-op120->op122
-op122->cond125
-cond125->op135
-op135->op137
-op137->op139
-op139->op141
-op141->op143
-op143->sub145
-sub145->io150
-io150->e148
+op63->op65
+op65->op67
+op67->op69
+op69->op71
+op71->cond74
+cond74(yes)->op78
+op78->cond81
+cond81(yes)->sub85
+sub85->sub87
+cond81(no)->sub92
+sub92->cond95
+cond95->cond74
+cond74(no)->op107
+op107->op109
+op109->op111
+op111->cond114
+cond114->op124
+op124->op126
+op126->op128
+op128->op130
+op130->cond133
+cond133->op143
+op143->op145
+op145->op147
+op147->op149
+op149->op151
+op151->op153
+op153->op155
+op155->op157
+op157->op159
+op159->op161
+op161->sub163
+sub163->io168
+io168->e166
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)

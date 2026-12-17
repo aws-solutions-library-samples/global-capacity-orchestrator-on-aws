@@ -92,6 +92,9 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [p7-rubin and trn3 join the catalog, the watch list and the NodePools](#p7-rubin-and-trn3-join-the-catalog-the-watch-list-and-the-nodepools)
   - [`gco capacity find-blocks` stops a Region at its first refused duration](#gco-capacity-find-blocks-stops-a-region-at-its-first-refused-duration)
   - [`fsx_lustre` with `PERSISTENT_2` and an S3 import path fails at synth](#fsx_lustre-with-persistent_2-and-an-s3-import-path-fails-at-synth)
+  - [`fsx_lustre.data_repository_associations` links FSx directories to S3](#fsx_lustredata_repository_associations-links-fsx-directories-to-s3)
+  - [The capacity poller records launch outcomes from CloudTrail, and can alert on new Capacity Blocks](#the-capacity-poller-records-launch-outcomes-from-cloudtrail-and-can-alert-on-new-capacity-blocks)
+  - [`gco datasets` keeps copies of a dataset under `datasets/` in the persistent buckets](#gco-datasets-keeps-copies-of-a-dataset-under-datasets-in-the-persistent-buckets)
   - [`gco stacks synth --no-quiet`](#gco-stacks-synth---no-quiet)
   - [`gco tasks`, `gco mission` and `gco swarm` error lines](#gco-tasks-gco-mission-and-gco-swarm-error-lines)
   - [AWS calls that give up sooner on an unreachable endpoint](#aws-calls-that-give-up-sooner-on-an-unreachable-endpoint)
@@ -2671,10 +2674,52 @@ Since the release after v9.11.1.
 
 - **What happened.** `cdk.json` accepted an `fsx_lustre` block or an `fsx_lustre_regions` entry that sets `deployment_type` to `PERSISTENT_2` together with an `import_path` (and an `export_path`), and `gco stacks fsx enable -d PERSISTENT_2 --import-path ...` wrote one.
   FSx for Lustre links a `PERSISTENT_2` file system to S3 only through data repository associations, so it refused that file system at creation ("Linking a Persistent 2 file system to an S3 bucket using the LustreConfiguration is not supported") and the regional stack failed to deploy.
-- **What changed.** Synth refuses the combination and names the path of both values, and `gco stacks fsx enable` refuses `--import-path` or `--export-path` with `-d PERSISTENT_2`.
+- **What changed.** Synth refuses the combination, names the path of both values and points to `data_repository_associations`, and `gco stacks fsx enable` refuses `--import-path` or `--export-path` with `-d PERSISTENT_2`.
   As with every `fsx_lustre` value, the check applies whether or not the block is enabled.
 - **What to do.** Nothing for a running deployment, which cannot have a file system created that way.
-  For a file system linked to S3, set `deployment_type` to `PERSISTENT_1` or `SCRATCH_2`; to keep `PERSISTENT_2`, remove `import_path` and `export_path`.
+  To link a `PERSISTENT_2` file system to S3, remove `import_path` and `export_path` and list the links in `fsx_lustre.data_repository_associations` (or in the Region's `fsx_lustre_regions` entry), as [Link FSx to S3 with Data Repository Associations](CUSTOMIZATION.md#link-fsx-to-s3-with-data-repository-associations) describes.
+  To keep the file system's own import path instead, set `deployment_type` to `PERSISTENT_1` or `SCRATCH_2`.
+
+### `fsx_lustre.data_repository_associations` links FSx directories to S3
+
+Since the release after v9.11.1.
+
+- **What happened.** GCO linked a Region's FSx for Lustre file system to S3 only through the file system's own `import_path` and `export_path`, which FSx refuses on `PERSISTENT_2`, so a `PERSISTENT_2` file system could not be linked to S3 at all.
+- **What changed.** `fsx_lustre.data_repository_associations`, and the same key in a Region's `fsx_lustre_regions` entry (whose list replaces the global one), lists up to 8 data repository associations, and the regional stack creates one `AWS::FSx::DataRepositoryAssociation` per entry on the Region's file system.
+  Each entry links a `file_system_path` to a `data_repository_path` (`s3://bucket[/prefix]`), with automatic import of new, changed and deleted objects by default and automatic export only when `auto_export` lists events.
+  Synth validates every entry and refuses associations together with `import_path` or `export_path`, on `SCRATCH_1` and on Lustre `2.10`.
+  It warns when the file systems of two Regions would import automatically from the same bucket, since automatic import needs the bucket in the file system's own Region.
+  `gco stacks fsx status` shows the list (a `data_repository_associations` key in its JSON output, `[]` when there is none), and `gco stacks fsx enable` keeps it; into a `cdk.json` without an `fsx_lustre` block, `enable` now also writes `"data_repository_associations": []`.
+  In a stack with associations, the drift detection role can also call `fsx:DescribeDataRepositoryAssociations`.
+- **What to do.** Nothing: the shipped `cdk.json` has no such key, and a `cdk.json` without it deploys what it did.
+  To link a file system to S3 this way, follow [Link FSx to S3 with Data Repository Associations](CUSTOMIZATION.md#link-fsx-to-s3-with-data-repository-associations); check the bucket's Region, its KMS key policy and the deploy role's permissions there first.
+
+### The capacity poller records launch outcomes from CloudTrail, and can alert on new Capacity Blocks
+
+Since the release after v9.11.1.
+
+- **What happened.** EC2 has no public API for On-Demand availability, so `gco capacity check` inferred it from Spot signals only, and nothing told an operator when Capacity Block offerings appeared for an instance type the capacity history watches.
+- **What changed.** With `historical.launch_outcomes` (on by default, shipped `true`), the capacity poller reads each polled Region's CloudTrail `CreateFleet` events every run and writes `launch_failures_on_demand`, `launch_failures_spot`, `launches_on_demand` and `launches_spot` on each watched type's snapshot.
+  The global stack's poller role gains `cloudtrail:LookupEvents`, and the function two environment variables (`CAPACITY_POLL_INTERVAL_MINUTES`, `LAUNCH_OUTCOMES_ENABLED`).
+  `gco capacity history` shows the four fields and accepts them as `--metric` values, and the On-Demand estimate of `gco capacity check` and `gco capacity recommend` uses the last two hours of them before its market signals, naming the source in `details.availability_source`.
+  `historical.capacity_block_alerts` (off by default) adds an SNS topic, the global stack's `CapacityBlockAlertTopicArn` output, that gets one message per Region and run listing the watched (instance type, duration) pairs newly offered as Capacity Blocks.
+- **What to do.** Nothing is required.
+  The launch outcomes start with the next deploy of the global stack (`gco stacks deploy <project>-global -y`, or `gco stacks deploy-all`); snapshots written before carry no launch fields, and the On-Demand estimate keeps to its market signals until such snapshots exist.
+  To leave the CloudTrail read and its permission out, set `historical.launch_outcomes` to `false` before that deploy.
+  For Capacity Block alerts, set `historical.capacity_block_alerts.enabled` to `true` (and `instance_types` to narrow them), redeploy the global stack and subscribe an endpoint to the `CapacityBlockAlertTopicArn` topic; the first run after that records what is already offered and sends nothing.
+
+### `gco datasets` keeps copies of a dataset under `datasets/` in the persistent buckets
+
+Since the release after v9.11.1.
+
+- **What happened.** GCO moved no data between Regions: to give jobs in several Regions the same large dataset, you copied it into a bucket in each Region yourself.
+- **What changed.** `gco datasets sync NAME s3://BUCKET/PREFIX -r REGION ...` (or `--all-regions`) copies the objects under the prefix server-side into `datasets/NAME/` of each Region's [persistent bucket](REGIONAL_PERSISTENT_BUCKET.md#datasets), incrementally, and writes the manifest `datasets/NAME/.gco-dataset.json` last in each Region whose sync had no failures.
+  `gco datasets list`, `status`, `uri` and `delete` find, compare and remove the copies.
+  `gco storage s3-inventory` and the MCP `s3_inventory` tool now report `datasets/` among the persistent bucket's `reserved_prefixes`.
+  No stack, IAM policy or `cdk.json` key changes; the commands need a persistent bucket (`regional_persistent_bucket.enabled`), and the principal that runs them needs the permissions [CLI.md → `gco datasets sync`](CLI.md#gco-datasets-sync) lists.
+- **What to do.** Nothing, unless you keep objects of your own under `datasets/` in a persistent bucket.
+  `gco datasets list` shows each folder there as an incomplete dataset, and `gco datasets sync NAME ... --delete` or `gco datasets delete NAME` deletes objects in the folder of that name.
+  Move such objects under another prefix (for example with `gco storage sync`) before you use `gco datasets`.
 
 ### `gco stacks synth --no-quiet`
 
