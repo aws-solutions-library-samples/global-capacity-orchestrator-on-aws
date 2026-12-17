@@ -26,6 +26,7 @@ The code behind `gco stacks` and the stack cycle of `gco upgrade`: CDK bootstrap
 | `bootstrap.py` | CDK bootstrap: checking and creating the ``CDKToolkit`` stack of each Region. |
 | `cdk_cli.py` | Running the AWS CDK CLI. |
 | `cdk_json.py` | Rewriting cdk.json without losing a concurrent edit. |
+| `change_safety.py` | Judging a CloudFormation change set: can it delete or replace a stateful resource? |
 | `change_sets.py` | Strict deployments through prepared change sets. |
 | `cleanup_backup.py` | Teardown cleanup: the recovery points in the global stack's backup vault. |
 | `cleanup_iam.py` | Teardown cleanup: IAM that blocks a stack delete or outlives the stacks. |
@@ -66,7 +67,8 @@ The modules without a mixin hold the functions around the manager:
 - `file_locks.py` and `cdk_json.py`: interprocess locks, and the cdk.json transaction lock and serializer;
 - `feature_toggles.py`: `get_*_config` and `update_*_config` for the cdk.json feature blocks;
 - `ordering.py`: stack classification, and the deploy and destroy order;
-- `addons.py`: add-on status records.
+- `addons.py`: add-on status records;
+- `change_safety.py`: whether a change set can delete or replace a stateful resource, the check behind `gco upgrade --in-place`.
 
 Every name other code uses is re-exported from `cli.stacks`, so `from cli.stacks import X` works whichever module defines `X`.
 A test that patches a name patches it in the module that looks it up, for example `cli.stacks.deploy._detect_container_runtime`.

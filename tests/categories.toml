@@ -154,6 +154,7 @@ modules = [
     "test_regional_stack.py",
     "test_regional_stack_feature_gap_coverage.py",
     "test_regional_stack_tracing.py",
+    "test_stack_change_safety.py",
     "test_stack_enabled_flags.py",
     "test_stack_state_matrix.py",
     "test_stacks.py",

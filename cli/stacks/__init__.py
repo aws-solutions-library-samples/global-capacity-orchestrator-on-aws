@@ -29,8 +29,9 @@ The functions outside the manager live beside them: ``assets`` (the build
 manifest that proves a generated asset current, its locks and atomic
 publication), ``file_locks``, ``cdk_json`` (the cdk.json transaction lock and
 serializer), ``feature_toggles`` (``get_*_config`` / ``update_*_config``),
-``ordering`` (stack classification and deploy/destroy order) and ``addons``
-(add-on status records).
+``ordering`` (stack classification and deploy/destroy order), ``addons``
+(add-on status records) and ``change_safety`` (whether a change set can
+delete or replace a stateful resource).
 
 Every name other code uses is re-exported here, so ``from cli.stacks import X``
 works whichever module defines ``X``. A test that patches a name patches it in
@@ -135,6 +136,14 @@ from .cdk_json import (
     _find_cdk_json,
     serialize_cdk_json,
 )
+from .change_safety import (
+    STATEFUL_RESOURCE_TYPES,
+    BlockingChange,
+    ChangeSetVerdict,
+    ReplacementCause,
+    classify_change_set,
+    is_stateful_type,
+)
 from .cleanup_volumes import _describe_volume_record, _volume_pvc_name
 from .cloudformation import StackInfo
 from .deploy import _detect_container_runtime
@@ -206,6 +215,7 @@ __all__ = [
     "CDK_TERMINATE_GRACE_SECONDS",
     "DEV_CONTAINER_ENV_VAR",
     "DEV_CONTAINER_NPM_PREFIX",
+    "STATEFUL_RESOURCE_TYPES",
     "_ASSET_LOCK_TIMEOUT_SECONDS_DEFAULT",
     "_ASSET_SOURCE_EXCLUDED",
     "_ASSET_SOURCE_REPORT_LIMIT",
@@ -227,12 +237,15 @@ __all__ = [
     "ApiTlsPolicyRefusedError",
     "ApiTlsTarget",
     "AssetPermissionError",
+    "BlockingChange",
     "CdkToolchainError",
     "ChangeSetPreparedCallback",
+    "ChangeSetVerdict",
     "CleanupOutcomeCallback",
     "ConfigMutationLockError",
     "EcrRepositoryCreatedCallback",
     "PreparedChangeSetAuthority",
+    "ReplacementCause",
     "StackAuthorizationCallback",
     "StackInfo",
     "StackManager",
@@ -283,6 +296,7 @@ __all__ = [
     "_write_build_manifest",
     "cdk_asset_consumer",
     "check_asset_sources_readable",
+    "classify_change_set",
     "get_analytics_config",
     "get_aurora_config",
     "get_cluster_observability_config",
@@ -295,6 +309,7 @@ __all__ = [
     "get_stack_destroy_order",
     "get_stack_manager",
     "get_valkey_config",
+    "is_stateful_type",
     "local_zone_configuration_problem",
     "normalize_staged_asset_modes",
     "prepare_cdk_assets",
