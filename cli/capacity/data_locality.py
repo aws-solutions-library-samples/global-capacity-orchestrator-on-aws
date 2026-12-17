@@ -411,6 +411,27 @@ def resolve_s3_input(
     return DataInput(uri, (region,), size.size_gb, size.lower_bound, notes)
 
 
+def _s3_input(
+    uri: str,
+    probe_region: str,
+    client_factory: Callable[[str], Any],
+    size_gb: float | None,
+) -> DataInput:
+    """:func:`resolve_s3_input`, with any failure past the URI check reported as a note.
+
+    A malformed URI still raises ``ValueError``; a client that cannot be built
+    leaves the input unlocated, so it is not weighed and the ranking goes on.
+    """
+    parse_s3_uri(uri)
+    try:
+        return resolve_s3_input(
+            uri, probe_region=probe_region, client_factory=client_factory, size_gb=size_gb
+        )
+    except Exception as exc:  # the data step never fails the recommendation
+        note = f"{uri}: S3 could not be asked ({exc}); not weighed"
+        return DataInput(uri, size_gb=size_gb, notes=(note,))
+
+
 def resolve_dataset_input(
     name: str,
     *,
@@ -497,10 +518,7 @@ def resolve_data_inputs(
         return locate_dataset(name) if locate_dataset else _dataset_locations(name, config)
 
     read_bytes = dataset_bytes or _manifest_bytes
-    inputs = [
-        resolve_s3_input(uri, probe_region=probe_region, client_factory=client, size_gb=share)
-        for uri in uris
-    ]
+    inputs = [_s3_input(uri, probe_region, client, share) for uri in uris]
     inputs += [
         resolve_dataset_input(name, locate=locate, read_bytes=read_bytes, size_gb=share)
         for name in datasets

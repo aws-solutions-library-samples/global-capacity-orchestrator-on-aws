@@ -1034,6 +1034,22 @@ def test_a_total_size_is_split_evenly_between_the_inputs() -> None:
     assert bucket.listed == []
 
 
+def test_a_client_that_cannot_be_built_leaves_the_input_unlocated() -> None:
+    def no_client(_region: str) -> Any:
+        raise RuntimeError("unknown endpoint")
+
+    (item,) = resolve_data_inputs(
+        ["s3://train-data/set"], probe_region=EAST, s3_client_factory=no_client
+    )
+
+    assert item == DataInput(
+        "s3://train-data/set",
+        notes=("s3://train-data/set: S3 could not be asked (unknown endpoint); not weighed",),
+    )
+    with pytest.raises(ValueError, match="is not an S3 URI"):
+        resolve_data_inputs(["train-data/set"], probe_region=EAST, s3_client_factory=no_client)
+
+
 def test_one_input_takes_the_whole_given_size() -> None:
     (item,) = resolve_data_inputs(
         ["s3://train-data"],
