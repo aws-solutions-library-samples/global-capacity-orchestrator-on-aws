@@ -1874,3 +1874,51 @@ def test_pcs_reason_says_unknown_for_an_inactive_groups_unknown_maximum() -> Non
         "PCS cluster ACTIVE, 1 of unknown compute nodes launched, 3 more can launch, "
         "node groups not ACTIVE: p5, "
     )
+
+
+def test_pcs_gpu_count_ignores_full_groups_when_others_have_room() -> None:
+    checker = _checker()
+    gpus = {"p5.4xlarge": 1, "g7e.2xlarge": 1, "g7e.48xlarge": 8}
+    full_p5 = PcsNodeGroup("a", "p5-small", "ACTIVE", ["p5.4xlarge"], 0, 0, 0)
+    full_g7e = PcsNodeGroup("b", "g7e-small", "ACTIVE", ["g7e.2xlarge"], 0, 0, 0)
+    big = PcsNodeGroup("c", "g7e-big", "ACTIVE", ["g7e.48xlarge"], 0, 6, 0)
+    unknown = PcsNodeGroup("d", "unk", "ACTIVE", ["g7e.2xlarge"], 0, None, 0)
+    regions = [
+        _region("us-east-1", pcs=_shaped_pcs(full_p5, full_g7e, big)),
+        # Every matching group is full: the smallest type still sets the size.
+        _region("us-west-2", pcs=_shaped_pcs(full_p5, full_g7e)),
+        # Unknown headroom may be room, so its 1-GPU type stays in the set.
+        _region("eu-west-1", pcs=_shaped_pcs(unknown, big)),
+    ]
+    with patch.object(checker, "_ml_gpu_lookup", return_value=gpus.get):
+        result = _recommend_shaped(checker, regions, gpu_count=8)
+    by_region = {r["region"]: r for r in result["all_regions"]}
+    assert by_region["us-east-1"]["required_instances"] == 1
+    assert by_region["us-east-1"]["exhausted"] is False
+    assert by_region["us-west-2"]["required_instances"] == 8
+    assert by_region["us-west-2"]["exhausted"] is True
+    assert by_region["eu-west-1"]["required_instances"] == 8
+    assert result["region"] == "us-east-1"
+
+
+def test_pcs_shape_error_is_truthful_when_pcs_is_deployed() -> None:
+    checker = _checker()
+    cpu = PcsNodeGroup("c", "cpu", "ACTIVE", ["c6i.large"], 0, 4, 0)
+    regions = [_region("us-east-1", pcs=_shaped_pcs(cpu))]
+    with pytest.raises(NoEligibleRegionError) as excinfo:
+        _recommend_shaped(checker, regions, instance_type="c7a.4xlarge")
+    message = str(excinfo.value)
+    assert "No deployed Region" not in message
+    assert "Turn on pcs" not in message
+    assert "no PCS compute node group launches c7a.4xlarge" in message
+    assert "--instance-type" in message
+    assert excinfo.value.ineligible == [
+        {"region": "us-east-1", "reason": "no PCS compute node group launches c7a.4xlarge"}
+    ]
+
+
+def test_pcs_not_deployed_error_keeps_its_wording_with_a_shape() -> None:
+    checker = _checker()
+    with pytest.raises(NoEligibleRegionError, match="No deployed Region runs AWS PCS") as excinfo:
+        _recommend_shaped(checker, [_region("us-east-1")], instance_type="c7a.4xlarge")
+    assert "Turn on pcs in cdk.json" in str(excinfo.value)

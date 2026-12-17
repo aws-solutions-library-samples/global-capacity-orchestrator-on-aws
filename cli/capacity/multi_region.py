@@ -810,9 +810,22 @@ class MultiRegionCapacityChecker:
         }
 
     def _no_eligible_region(
-        self, backend_label: str, ineligible: list[dict[str, str]], cdk_key: str
+        self,
+        backend_label: str,
+        ineligible: list[dict[str, str]],
+        cdk_key: str,
+        shape_ineligible: bool = False,
     ) -> NoEligibleRegionError:
         """The error for a backend ranking that found no Region to place on."""
+        if shape_ineligible:
+            details = [f"{entry['region']}: {entry['reason']}" for entry in ineligible]
+            details.extend(self._last_region_errors)
+            return NoEligibleRegionError(
+                f"No Region has an AWS PCS node group that can run the requested shape "
+                f"({'; '.join(details)}). Choose a different --instance-type or --gpu-count, "
+                f"or add a matching compute node group",
+                ineligible,
+            )
         details = [f"{entry['region']}: {entry['reason']}" for entry in ineligible]
         details.extend(self._last_region_errors)
         if not details:
@@ -988,7 +1001,7 @@ class MultiRegionCapacityChecker:
         lookup = self._ml_gpu_lookup(cap.region) if gpu_count > 0 else None
         names: list[str] = []
         room: list[int | None] = []
-        gpus_per_instance: list[int] = []
+        gpus_per_instance: list[tuple[int, int | None]] = []
         unknown_gpus = False
         for group in pcs.node_groups:
             types = [t for t in group.instance_types if wanted is None or t.lower() == wanted]
@@ -996,7 +1009,9 @@ class MultiRegionCapacityChecker:
                 counts = {t: lookup(t) for t in types}
                 unknown_gpus = unknown_gpus or None in counts.values()
                 types = [t for t, n in counts.items() if n is None or n > 0]
-                gpus_per_instance.extend(n for t, n in counts.items() if t in types and n)
+                gpus_per_instance.extend(
+                    (n, group.headroom) for t, n in counts.items() if t in types and n
+                )
             if types:
                 names.append(group.name or group.id)
                 room.append(group.headroom)
@@ -1005,7 +1020,10 @@ class MultiRegionCapacityChecker:
         known = None not in room and not unknown_gpus
         required = 1
         if gpu_count > 0 and gpus_per_instance:
-            required = math.ceil(gpu_count / min(gpus_per_instance))
+            # Groups with no room left cannot serve the request, so they do not set
+            # the size unless every matching group is full (then stay conservative).
+            usable = [n for n, room_left in gpus_per_instance if room_left != 0]
+            required = math.ceil(gpu_count / min(usable or [n for n, _ in gpus_per_instance]))
         return {
             "matching_node_groups": names,
             "matching_headroom": sum(r for r in room if r is not None) if known else None,
@@ -1042,6 +1060,7 @@ class MultiRegionCapacityChecker:
         shaped = bool(instance_type) or gpu_count > 0
         eligible: list[tuple[tuple[float, int, int, str], dict[str, Any]]] = []
         ineligible: list[dict[str, str]] = []
+        shape_ineligible = False
         for cap in capacities:
             pcs = cap.pcs
             if pcs is None or not pcs.deployed:
@@ -1060,6 +1079,7 @@ class MultiRegionCapacityChecker:
                 if shape is None:
                     reason = _no_pcs_group_reason(instance_type, gpu_count)
                     ineligible.append({"region": cap.region, "reason": reason})
+                    shape_ineligible = True
                     continue
                 headroom = shape["matching_headroom"]
                 exhausted = headroom is not None and headroom < shape["required_instances"]
@@ -1098,7 +1118,7 @@ class MultiRegionCapacityChecker:
             eligible.append(((score, -(headroom or 0), -(idle or 0), cap.region), entry))
 
         if not eligible:
-            raise self._no_eligible_region("AWS PCS", ineligible, "pcs")
+            raise self._no_eligible_region("AWS PCS", ineligible, "pcs", shape_ineligible)
 
         eligible.sort(key=lambda item: item[0])
         ranked = [entry for _key, entry in eligible]
