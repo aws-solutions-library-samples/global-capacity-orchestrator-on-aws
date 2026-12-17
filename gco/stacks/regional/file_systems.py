@@ -281,7 +281,7 @@ class FileSystemsMixin(RegionalStackBase):
         """One ``AWS::FSx::DataRepositoryAssociation`` per ``data_repository_associations`` entry.
 
         The entries come validated and normalized from the loader
-        (``gco.fsx_lustre_config.resolve_data_repository_associations``). An
+        (``gco.fsx_data_repository_associations.resolve_data_repository_associations``). An
         empty event list leaves its policy out, which FSx reads as that
         automatic import or export being off, and an association with
         neither has no ``S3`` property. The tags mirror the file system's

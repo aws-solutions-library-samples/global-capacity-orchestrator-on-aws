@@ -13,7 +13,7 @@ import stat
 from collections.abc import Iterable
 from typing import Any
 
-from gco.fsx_lustre_config import resolve_data_repository_associations
+from gco.fsx_data_repository_associations import resolve_data_repository_associations
 
 from .cdk_json import _atomic_write_bytes, _config_mutation_lock, _find_cdk_json, serialize_cdk_json
 
@@ -55,7 +55,7 @@ def get_fsx_config(region: str | None = None) -> dict[str, Any]:
         FSx configuration dictionary
 
     Raises:
-        gco.fsx_lustre_config.FsxConfigError: the associations are not valid.
+        gco.fsx_data_repository_associations.FsxConfigError: the associations are not valid.
     """
     config = _get_feature_config("fsx_lustre", _FSX_DEFAULTS, region)
     config["data_repository_associations"] = resolve_data_repository_associations(

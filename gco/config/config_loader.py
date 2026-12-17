@@ -63,21 +63,23 @@ from gco.eks_capabilities_config import (
     validate_eks_capabilities_config,
 )
 from gco.enablement_overrides import HELM_CHART_CONFIG_KEYS
+from gco.fsx_data_repository_associations import (
+    FSX_DRA_DEPLOYMENT_TYPES,
+    FSX_DRA_FILE_SYSTEM_TYPE_VERSIONS,
+    FsxConfigError,
+    resolve_data_repository_associations,
+)
 from gco.fsx_lustre_config import (
     FSX_AUTO_IMPORT_POLICIES,
     FSX_CAPACITY_INCREMENT_GIB,
     FSX_DATA_COMPRESSION_TYPES,
     FSX_DEPLOYMENT_TYPES,
-    FSX_DRA_DEPLOYMENT_TYPES,
-    FSX_DRA_FILE_SYSTEM_TYPE_VERSIONS,
     FSX_FILE_SYSTEM_TYPE_VERSIONS,
     FSX_LUSTRE_CONTEXT_KEY,
     FSX_LUSTRE_DEFAULTS,
     FSX_LUSTRE_REGIONS_CONTEXT_KEY,
     FSX_THROUGHPUT_CHOICES,
-    FsxConfigError,
     default_per_unit_storage_throughput,
-    resolve_data_repository_associations,
     valid_storage_capacity,
 )
 from gco.gateway_health_check_config import (
@@ -3681,7 +3683,7 @@ class ConfigLoader:
               (default), used only with an import path
             - data_repository_associations: the file system's links from a
               directory to an S3 bucket or prefix, normalized by
-              :func:`gco.fsx_lustre_config.resolve_data_repository_associations`
+              :func:`gco.fsx_data_repository_associations.resolve_data_repository_associations`
               (``[]`` when cdk.json lists none). A Region's overlay that sets
               the key replaces the global list. Not with an import path, on
               SCRATCH_1, or on Lustre 2.10.

@@ -1,5 +1,5 @@
 """FSx for Lustre data repository associations (`fsx_lustre.data_repository_associations`):
-the list's validation (`gco/fsx_lustre_config.resolve_data_repository_associations`
+the list's validation (`gco/fsx_data_repository_associations.resolve_data_repository_associations`
 and the config loader's checks against the rest of the block), the
 `AWS::FSx::DataRepositoryAssociation` resources the regional stack creates, and
 `gco stacks fsx enable` and `status` keeping and showing the list.
@@ -28,7 +28,7 @@ from click.testing import CliRunner
 
 from cli.main import cli
 from gco.config.config_loader import ConfigLoader, ConfigValidationError
-from gco.fsx_lustre_config import (
+from gco.fsx_data_repository_associations import (
     FSX_DRA_DEFAULTS,
     FSX_DRA_KEYS,
     FsxConfigError,
@@ -88,7 +88,7 @@ TWO_ASSOCIATIONS = [
 
 
 # =============================================================================
-# The list on its own: gco.fsx_lustre_config.resolve_data_repository_associations
+# The list on its own: gco.fsx_data_repository_associations.resolve_data_repository_associations
 # =============================================================================
 
 
