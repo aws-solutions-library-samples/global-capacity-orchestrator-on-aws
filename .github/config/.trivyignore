@@ -30,11 +30,11 @@
 # Security workflow was green on main at eeeab67 (2026-08-18T20:50Z), 27
 # minutes before publication, so this appeared on an unchanged buildx binary.
 #
-# Not clearable by a pin bump, re-checked 2026-12-16: Buildx v0.39.1
+# Not clearable by a pin bump, re-checked 2026-12-17: Buildx v0.39.1
 # (2026-11-19) is the newest Buildx release and the BUILDX_VERSION this
 # repository pins. It still links go-archive v0.2.0: the CI-pinned Trivy
 # v0.76.2 with the CI flags reports this id on the checksum-verified
-# linux/amd64 binary, beside the five ids of the Go 1.26.12 / 1.27.5 entry
+# linux/amd64 binary, beside the six ids of the Go 1.26.12 / 1.27.5 entry
 # at the end of this file. Upstream published go-archive v0.3.0 on 2026-07-30 (v0.3.3 by
 # 2026-08-05), and no Buildx release has adopted it since. The advisory range
 # is `< 0.3.0`, so no Buildx bump so far has cleared or worsened the finding.
@@ -183,15 +183,18 @@ CVE-2026-140250 exp:2027-01-15
 CVE-2026-140251 exp:2027-01-15
 CVE-2026-140252 exp:2027-01-15
 # -----------------------------------------------------------------------------
-# Go's 2026-12-08 security release: five advisories fixed in Go 1.26.12 and
-# 1.27.5, the two marked "x/net" also in golang.org/x/net 0.64.0:
+# Go's 2026-12-08 security release: six advisories fixed in Go 1.26.12 and
+# 1.27.5 (GO-2026-7038 affects Go 1.27 only), the two marked "x/net" also in
+# golang.org/x/net 0.64.0:
 #   CVE-2026-97044  GO-2026-7051  GHSA-h87h-c7mg-j78c  IDNA conversion of a long, invalid hostname burns CPU (x/net)
 #   CVE-2026-97047  GO-2026-7052  GHSA-2r57-3jv8-m8j5  many trailers from a backend burn CPU in ReverseProxy (x/net)
 #   CVE-2026-97048  GO-2026-7037  GHSA-hg65-mx7r-fc77  unused RFC 2231 parameters in a media type allocate excessively
 #   CVE-2026-97049  GO-2026-7039  GHSA-xrc2-rmr6-rf67  a long Content-Disposition header stays pinned in memory
+#   CVE-2026-97050  GO-2026-7038  GHSA-wp72-cxwr-jxvj  JSON decoding keeps errors it never reports in memory (Go 1.27 only)
 #   CVE-2026-97053  GO-2026-7049  GHSA-cqvg-7mcp-4gwj  an https:// proxy connection is pooled under the target host
-# security:trivy:container-scan reports all five on the stdlib, and the two
-# x/net ones on the x/net module, of three release binaries:
+# security:trivy:container-scan reports the other five on the stdlib, and
+# the two x/net ones on the x/net module, of three release binaries, and
+# CVE-2026-97050 on the two of them built with go1.27.4 (helm and Buildx):
 #   kubectl v1.37.4 (go1.26.11, x/net v0.62.0)  Dockerfile.cli, lambda/helm-installer
 #   helm v4.3.2 (go1.27.4, x/net v0.62.0)  lambda/helm-installer
 #   docker-buildx v0.39.1 (go1.27.4, x/net v0.62.0)  Dockerfile.cli
@@ -205,13 +208,20 @@ CVE-2026-140252 exp:2027-01-15
 # above, kubectl v1.37.3 and Docker 29.10.1. The next run, on 82bd8b64 at
 # 14:44Z the same day, reported them, and that commit changes only the TLS
 # certificate manager Lambda, its tests and its docs.
+# CVE-2026-97050 came out in the same release (GO-2026-7038, revised
+# 2026-12-11T21:51Z) and reached the Trivy DB later: the Security run on
+# main at 73fcf7d2 scanned both images clean of it between 00:05Z and 00:10Z
+# on 2026-12-17, and the first run to report it was PR #617's, at 16:56Z the
+# same day, on the unchanged helm and Buildx binaries (that PR changes
+# Python sources, docs and tests).
 #
-# Not clearable by a pin bump, re-checked 2026-12-16:
-#   - kubectl v1.37.4 (2026-12-09) is the newest Kubernetes release
-#     (dl.k8s.io/release/stable.txt and stable-1.37.txt) and is still built
-#     with go1.26.11. Moving to it from v1.37.3 retired the CVE-2026-78669,
-#     CVE-2026-78661 and CVE-2026-56851 entries this file carried for
-#     kubectl's x/net v0.57.0 and x/text v0.40.0.
+# Not clearable by a pin bump, re-checked 2026-12-17:
+#   - kubectl v1.37.4 (2026-12-09) is the newest 1.37 release
+#     (dl.k8s.io/release/stable-1.37.txt), the minor of the clusters'
+#     kubernetes_version, and is still built with go1.26.11, which
+#     CVE-2026-97050 does not affect. Moving to it from v1.37.3 retired
+#     the CVE-2026-78669, CVE-2026-78661 and CVE-2026-56851 entries this
+#     file carried for kubectl's x/net v0.57.0 and x/text v0.40.0.
 #   - helm v4.3.3 (2026-12-06), the newest Helm 4 release, is built with the
 #     same go1.27.4 and x/net v0.62.0 as the v4.3.2 lambda/helm-installer
 #     pins, so moving to it would change nothing here.
@@ -220,7 +230,7 @@ CVE-2026-140252 exp:2027-01-15
 # CVE-2026-17106 on Buildx, and nothing else on the checksum-verified
 # linux/amd64 binaries of all three; on Docker 29.10.2 it reports nothing.
 #
-# Low runtime risk. Four of the five exhaust CPU or memory, and the worst case
+# Low runtime risk. Five of the six exhaust CPU or memory, and the worst case
 # is one slow or failed CLI process or helm-installer invocation, which the
 # Lambda timeout ends. CVE-2026-97044 is reachable from any HTTP client: a
 # long, invalid hostname, from the tool's own configuration or from a
@@ -229,9 +239,13 @@ CVE-2026-140252 exp:2027-01-15
 # net/http (trailers, form and multipart parsing) and in
 # httputil.ReverseProxy. helm links no HTTP server, and kubectl serves HTTP
 # only for `kubectl proxy`, which listens on loopback in front of the user's
-# own API server and which no GCO code runs. CVE-2026-97053 needs a client
-# that goes through an https:// proxy and sends a plain-HTTP request to a
-# host before an HTTPS one: the helm-installer Lambda has no proxy, the CLI
+# own API server and which no GCO code runs. CVE-2026-97050 costs memory
+# while helm or Buildx decodes a large, crafted JSON document; both decode
+# JSON from their own configuration and from the registries and chart
+# repositories that the build or the chart values name, over HTTPS.
+# CVE-2026-97053 needs a client that goes through an https:// proxy and
+# sends a plain-HTTP request to a host before an HTTPS one: the
+# helm-installer Lambda has no proxy, the CLI
 # image configures none, and every API server, chart repository and registry
 # these tools reach is HTTPS. The CLI image, the only one with Buildx, is
 # contributor/CI tooling that is never deployed to a cluster.
@@ -248,4 +262,5 @@ CVE-2026-97044 exp:2027-01-15
 CVE-2026-97047 exp:2027-01-15
 CVE-2026-97048 exp:2027-01-15
 CVE-2026-97049 exp:2027-01-15
+CVE-2026-97050 exp:2027-01-15
 CVE-2026-97053 exp:2027-01-15
