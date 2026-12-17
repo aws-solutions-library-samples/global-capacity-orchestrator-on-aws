@@ -411,6 +411,71 @@ class TestLoaderResolvesTheAssociations:
         ]
         assert directories("eu-west-1") == []
 
+    def test_two_regions_importing_from_one_bucket_draw_a_warning(self) -> None:
+        """A global list with FSx on in both Regions: one of them is not the bucket's Region."""
+        loader = _loader(
+            fsx_lustre={"enabled": True, "data_repository_associations": TWO_ASSOCIATIONS}
+        )
+        (warning,) = [message for message in loader.warnings if "import automatically" in message]
+        assert warning.startswith(
+            "FSx for Lustre file systems in us-east-1, us-west-2 import automatically from "
+            "s3://datasets-bucket, but automatic import needs the bucket in the file system's "
+            "own Region"
+        )
+        assert "fsx_lustre_regions.<region>.data_repository_associations" in warning
+
+    @pytest.mark.parametrize(
+        "blocks",
+        [
+            pytest.param(
+                {
+                    "fsx_lustre": {"enabled": True},
+                    "fsx_lustre_regions": {
+                        "us-east-1": {
+                            "data_repository_associations": [
+                                _association("/datasets", "s3://datasets-us-east-1/training")
+                            ]
+                        },
+                        "us-west-2": {
+                            "data_repository_associations": [
+                                _association("/datasets", "s3://datasets-us-west-2/training")
+                            ]
+                        },
+                    },
+                },
+                id="a-bucket-per-region",
+            ),
+            pytest.param(
+                {
+                    "fsx_lustre": {
+                        "enabled": True,
+                        "data_repository_associations": TWO_ASSOCIATIONS[1:],
+                    }
+                },
+                id="export-only",
+            ),
+            pytest.param(
+                {
+                    "fsx_lustre": {
+                        "enabled": True,
+                        "data_repository_associations": TWO_ASSOCIATIONS,
+                    },
+                    "fsx_lustre_regions": {"us-west-2": {"enabled": False}},
+                },
+                id="fsx-off-in-the-other-region",
+            ),
+            pytest.param(
+                {"fsx_lustre": {"data_repository_associations": TWO_ASSOCIATIONS}},
+                id="fsx-off",
+            ),
+        ],
+    )
+    def test_no_warning_while_one_region_at_most_imports_from_a_bucket(
+        self, blocks: dict[str, Any]
+    ) -> None:
+        loader = _loader(**blocks)
+        assert not [message for message in loader.warnings if "import automatically" in message]
+
     def test_the_persistent_2_import_path_refusal_points_to_the_associations(self) -> None:
         with pytest.raises(
             ConfigValidationError,

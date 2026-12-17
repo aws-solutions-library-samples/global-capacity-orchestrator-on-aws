@@ -3575,6 +3575,39 @@ class ConfigLoader:
         )
         for region in sorted(overlays):
             self.get_fsx_lustre_config(str(region))
+        self._warn_fsx_import_bucket_in_several_regions()
+
+    def _warn_fsx_import_bucket_in_several_regions(self) -> None:
+        """Warn when the file systems of two Regions import automatically from one bucket.
+
+        Automatic import needs the bucket in the file system's own Region, and
+        a bucket is in one Region, so at most one of them can. The usual cause
+        is a global ``data_repository_associations`` list with FSx enabled in
+        several Regions: each Region needs its own list, with its own bucket.
+        """
+        importers: dict[str, list[str]] = {}
+        for region in self.get_regions():
+            fsx_config = self.get_fsx_lustre_config(region)
+            if not fsx_config["enabled"]:
+                continue
+            buckets = {
+                association["data_repository_path"][len("s3://") :].split("/", 1)[0]
+                for association in fsx_config["data_repository_associations"]
+                if association["auto_import"]
+            }
+            for bucket in sorted(buckets):
+                importers.setdefault(bucket, []).append(region)
+        for bucket, regions in sorted(importers.items()):
+            if len(regions) > 1:
+                self._warn(
+                    f"FSx for Lustre file systems in {', '.join(regions)} import automatically "
+                    f"from s3://{bucket}, but automatic import needs the bucket in the file "
+                    "system's own Region, so it can work in one of them at most. Give each "
+                    "Region its own fsx_lustre_regions.<region>.data_repository_associations "
+                    "with a bucket in that Region, or set auto_import to [] where the bucket is "
+                    "in another Region (docs/CUSTOMIZATION.md, Link FSx to S3 with Data "
+                    "Repository Associations)."
+                )
 
     def get_fsx_lustre_config(self, region: str | None = None) -> dict[str, Any]:
         """Get the validated FSx for Lustre configuration.

@@ -2392,6 +2392,7 @@ Rules synth cannot check:
 
 - **Regions.** Automatic import needs the bucket in the file system's own Region; automatic export may write to a bucket in another Region.
   The global list applies to every Region's file system, so give each Region its own list, with buckets in that Region, in its `fsx_lustre_regions` entry (for example `"fsx_lustre_regions": {"us-west-2": {"data_repository_associations": [...]}}`).
+  Synth cannot see a bucket's Region, but it warns when the file systems of two Regions would import automatically from the same bucket, which can work in one of them at most.
 - **Encryption.** FSx works with buckets encrypted with S3-managed keys (SSE-S3) as they are.
   For a bucket encrypted with a customer managed KMS key (SSE-KMS), the key policy must allow the file system's FSx service-linked role to use the key; [Working with server-side encrypted Amazon S3 buckets](https://docs.aws.amazon.com/fsx/latest/LustreGuide/s3-server-side-encryption-support.html) has the policy statement.
 - **Permissions.** FSx reaches the bucket through a service-linked role it creates for each file system, and for automatic import it adds an event notification named `FSx` to the bucket, which must stay as it is.
