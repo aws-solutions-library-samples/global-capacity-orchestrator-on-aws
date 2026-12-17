@@ -5,13 +5,14 @@ through Git, and with no commit or time recorded anywhere), exact artifact,
 README index, chart-directory README and source-marker symmetry, the required
 high-value flow subset,
 Pillow verification and nonzero dimensions for every PNG, the fixed
-six-stack/two-aggregate infrastructure catalogue, and, over synthetic
+six-stack/two-aggregate infrastructure catalogue, the reference figures drawn
+from the manifests, and, over synthetic
 catalogues, one precise diagnostic per broken invariant followed by the one
 regeneration command. Edits outside a charted function, such as a comment, a
 reformat or another function, keep the contract green. Also drives the CLI:
 `--check` touches nothing and needs no CDK, site packages or environment
-variables, and generation runs the code, infrastructure and API generators and
-then re-checks.
+variables, and generation runs the code, infrastructure, API and reference
+generators and then re-checks.
 """
 
 from __future__ import annotations
@@ -60,6 +61,8 @@ from diagrams.generate import (
     check_diagram_contract,
 )
 from diagrams.infra_diagrams._catalog import INFRA_DIAGRAM_NAMES
+from diagrams.reference_diagrams import generate as reference_diagrams
+from diagrams.reference_diagrams._inventory import MANIFESTS
 from gco.lambda_shared_sources import LAMBDA_SHARED_SOURCE_TARGETS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -257,7 +260,7 @@ class TestCodeCatalogue:
 
     @staticmethod
     def _issues(root: Path) -> list[str]:
-        return check_diagram_contract(root, infra=False, api=False)
+        return check_diagram_contract(root, infra=False, api=False, reference=False)
 
     def test_edits_outside_the_charted_function_keep_the_catalogue_current(
         self, root: Path
@@ -502,11 +505,11 @@ class TestCodeCatalogue:
             copy_path = tmp_path / copy
             copy_path.parent.mkdir(parents=True, exist_ok=True)
             copy_path.write_bytes(canonical)
-        assert check_diagram_contract(tmp_path, infra=False, api=False) == []
+        assert check_diagram_contract(tmp_path, infra=False, api=False, reference=False) == []
 
         drifted = LAMBDA_SHARED_SOURCE_TARGETS[source][0]
         (tmp_path / drifted).write_bytes(canonical + b"# local tweak\n")
-        assert check_diagram_contract(tmp_path, infra=False, api=False) == [
+        assert check_diagram_contract(tmp_path, infra=False, api=False, reference=False) == [
             f"shared source copy drifted: {drifted} != {source}",
             REGENERATE,
         ]
@@ -572,10 +575,10 @@ class TestInfrastructureCatalogue:
 
     def test_complete_catalogue_is_clean(self, tmp_path: Path) -> None:
         self._write(tmp_path)
-        assert check_diagram_contract(tmp_path, code=False, api=False) == []
+        assert check_diagram_contract(tmp_path, code=False, api=False, reference=False) == []
 
     def test_absent_catalogue_reports_every_expected_png(self, tmp_path: Path) -> None:
-        assert check_diagram_contract(tmp_path, code=False, api=False) == [
+        assert check_diagram_contract(tmp_path, code=False, api=False, reference=False) == [
             f"missing infrastructure artifact: {name}"
             for name in sorted(f"{name}.png" for name in INFRA_DIAGRAM_NAMES)
         ]
@@ -584,7 +587,7 @@ class TestInfrastructureCatalogue:
         output_dir = self._write(tmp_path)
         (output_dir / "stray.png").write_bytes(self._PNG)
         (output_dir / "global-stack.dot").write_text("digraph {}\n", encoding="utf-8")
-        assert check_diagram_contract(tmp_path, code=False, api=False) == [
+        assert check_diagram_contract(tmp_path, code=False, api=False, reference=False) == [
             "orphan infrastructure artifact: stray.png",
             "transient Graphviz sidecar: global-stack.dot",
         ]
@@ -597,6 +600,7 @@ class TestInfrastructureCatalogue:
 _CODE_GENERATOR_ARGV = [sys.executable, "diagrams/code_diagrams/generate.py", "--require-png"]
 _INFRA_GENERATOR_ARGV = [sys.executable, "diagrams/infra_diagrams/generate.py", "--stack", "all"]
 _API_GENERATOR_ARGV = [sys.executable, "diagrams/api_specs/generate.py"]
+_REFERENCE_GENERATOR_ARGV = [sys.executable, "diagrams/reference_diagrams/generate.py"]
 
 _API_DOCUMENT = {
     "openapi": "3.1.0",
@@ -615,6 +619,23 @@ def _write_api_catalogue(root: Path) -> Path:
     (root / "zensical.toml").write_text(_API_ZENSICAL, encoding="utf-8")
     api_specs.write_outputs(root)
     return root / "diagrams" / "api_specs"
+
+
+def _write_reference_catalogue(root: Path) -> Path:
+    """One NodePool and one platform service, plus the figures drawn from them."""
+    manifests = root / MANIFESTS
+    manifests.mkdir(parents=True, exist_ok=True)
+    (manifests / "40-nodepool-gpu.yaml").write_text(
+        "kind: NodePool\nmetadata:\n  name: gpu-pool\nspec:\n  requirements:\n"
+        '    - key: "eks.amazonaws.com/instance-family"\n      values: ["g5"]\n',
+        encoding="utf-8",
+    )
+    (manifests / "30-health-monitor.yaml").write_text(
+        "kind: Deployment\nmetadata:\n  name: health-monitor\n  namespace: gco-system\n",
+        encoding="utf-8",
+    )
+    reference_diagrams.write_outputs(root)
+    return root / reference_diagrams.OUTPUT_DIR
 
 
 class _CliHarness:
@@ -663,6 +684,9 @@ class _CliHarness:
     def with_api_catalogue(self) -> Path:
         return _write_api_catalogue(self.root)
 
+    def with_reference_catalogue(self) -> Path:
+        return _write_reference_catalogue(self.root)
+
 
 @pytest.fixture
 def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _CliHarness:
@@ -680,6 +704,7 @@ class TestCliCheck:
         cli.with_code_catalogue()
         cli.with_infra_catalogue()
         cli.with_api_catalogue()
+        cli.with_reference_catalogue()
         before = {path: path.read_bytes() for path in cli.root.rglob("*") if path.is_file()}
         cli.main("--check")
         out, err = capsys.readouterr()
@@ -694,10 +719,12 @@ class TestCliCheck:
         cli.with_code_catalogue()
         infra = cli.with_infra_catalogue()
         api = cli.with_api_catalogue()
+        figures = cli.with_reference_catalogue()
         _edit(cli.root / "alpha.py", "return 2", "return 3")
         (infra / "global-stack.png").unlink()
         (infra / "regional-stack.dot").write_text("digraph {}\n", encoding="utf-8")
         (api / "fake-service.md").write_text("# edited by hand\n", encoding="utf-8")
+        (figures / "gco-architecture-security.svg").write_text("<svg/>\n", encoding="utf-8")
         with pytest.raises(SystemExit) as exc:
             cli.main("--check")
         assert exc.value.code == 1
@@ -710,6 +737,8 @@ class TestCliCheck:
             "ERROR: transient Graphviz sidecar: regional-stack.dot\n"
             "ERROR: stale API spec sheet: diagrams/api_specs/fake-service.md\n"
             f"ERROR: regenerate with `{api_specs.REGENERATION_COMMAND}`\n"
+            "ERROR: stale reference figure: images/gco-architecture-security.svg\n"
+            f"ERROR: regenerate with `{reference_diagrams.REGENERATION_COMMAND}`\n"
         )
         assert cli.calls == []
 
@@ -734,16 +763,38 @@ class TestCliCheck:
         cli.main("--check", "--api-only")
         assert capsys.readouterr().out == "Diagram artifact contract is current\n"
 
+    def test_reference_only_ignores_the_other_catalogues(
+        self, cli: _CliHarness, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        cli.with_reference_catalogue()
+        cli.main("--check", "--reference-only")
+        assert capsys.readouterr().out == "Diagram artifact contract is current\n"
+
     def test_an_unrenderable_api_catalogue_is_one_issue_not_a_traceback(
         self, cli: _CliHarness, capsys: pytest.CaptureFixture[str]
     ) -> None:
         cli.with_code_catalogue()
         cli.with_infra_catalogue()
+        cli.with_reference_catalogue()
         with pytest.raises(SystemExit) as exc:
             cli.main("--check")
         assert exc.value.code == 1
         err = capsys.readouterr().err
         assert err.startswith("ERROR: API spec sheets cannot be rendered: ")
+        assert err.count("ERROR:") == 1
+
+    def test_reference_figures_that_cannot_be_drawn_are_one_issue_not_a_traceback(
+        self, cli: _CliHarness, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A checkout without the manifests the regional figure is drawn from."""
+        cli.with_code_catalogue()
+        cli.with_infra_catalogue()
+        cli.with_api_catalogue()
+        with pytest.raises(SystemExit) as exc:
+            cli.main("--check")
+        assert exc.value.code == 1
+        err = capsys.readouterr().err
+        assert err.startswith("ERROR: reference figures cannot be drawn: ")
         assert err.count("ERROR:") == 1
 
     def test_selecting_both_families_is_a_usage_error(
@@ -759,18 +810,20 @@ class TestCliCheck:
 class TestCliGeneration:
     """Without ``--check`` the CLI delegates to the generators, then re-verifies."""
 
-    def test_default_runs_code_then_infra_then_api_generator_from_root(
+    def test_default_runs_the_code_infra_api_and_reference_generators_from_root(
         self, cli: _CliHarness, capsys: pytest.CaptureFixture[str]
     ) -> None:
         """No SOURCE_DATE_EPOCH or commit is needed; a clean tree returns quietly."""
         cli.with_code_catalogue()
         cli.with_infra_catalogue()
         cli.with_api_catalogue()
+        cli.with_reference_catalogue()
         assert cli.main() is None
         assert cli.calls == [
             (_CODE_GENERATOR_ARGV, {"cwd": cli.root, "check": True}),
             (_INFRA_GENERATOR_ARGV, {"cwd": cli.root, "check": True}),
             (_API_GENERATOR_ARGV, {"cwd": cli.root, "check": True}),
+            (_REFERENCE_GENERATOR_ARGV, {"cwd": cli.root, "check": True}),
         ]
         assert capsys.readouterr() == ("", "")
 
@@ -789,6 +842,11 @@ class TestCliGeneration:
         cli.main("--api-only")
         assert cli.calls == [(_API_GENERATOR_ARGV, {"cwd": cli.root, "check": True})]
 
+    def test_reference_only_runs_just_the_reference_generator(self, cli: _CliHarness) -> None:
+        cli.with_reference_catalogue()
+        cli.main("--reference-only")
+        assert cli.calls == [(_REFERENCE_GENERATOR_ARGV, {"cwd": cli.root, "check": True})]
+
     def test_failing_generator_surfaces_as_called_process_error(self, cli: _CliHarness) -> None:
         """A non-zero child aborts before the next generator or the re-check run."""
         cli.with_code_catalogue()
@@ -806,6 +864,7 @@ class TestCliGeneration:
         cli.with_code_catalogue()
         infra = cli.with_infra_catalogue()
         cli.with_api_catalogue()
+        cli.with_reference_catalogue()
         (infra / "global-stack.png").unlink()
         (infra / "global-stack.dot").write_text("digraph {}\n", encoding="utf-8")
         with pytest.raises(RuntimeError) as exc:
@@ -819,4 +878,5 @@ class TestCliGeneration:
             _CODE_GENERATOR_ARGV,
             _INFRA_GENERATOR_ARGV,
             _API_GENERATOR_ARGV,
+            _REFERENCE_GENERATOR_ARGV,
         ]

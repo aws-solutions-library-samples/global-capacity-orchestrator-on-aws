@@ -472,7 +472,7 @@ Other clients and options: [setup guide](gco_mcp/README.md#setup).
 
 ## Architecture Overview
 
-<a href="images/gco_ref_architecture_part1.png"><img src="images/gco_ref_architecture_part1.png" alt="GCO multi-region reference architecture" width="85%"></a>
+<a href="images/gco-architecture-multi-region.svg"><img src="images/gco-architecture-multi-region.svg" alt="GCO multi-region reference architecture" width="100%"></a>
 
 *Figure 1: GCO multi-region reference architecture — global control plane and workload entry*
 
@@ -498,13 +498,15 @@ Other partitions retain the global aggregate API but route workload control and 
    Each sidecar hot-reloads its projected certificate and forwards decrypted traffic only over pod loopback.
 8. Each region runs an **Amazon EKS Auto Mode cluster** with built-in `system` and `general-purpose` NodePools plus project-managed GPU, inference, EFA, Mooncake EFA, Neuron, and CPU NodePools.
    Platform services include the Cost Monitor, Health Monitor, Manifest Processor, Queue Processor, Inference Monitor, and dedicated Inference Proxy, each built from its own stage of [`service_images/Dockerfile.service`](./service_images/Dockerfile.service).
+9. **Shared state** sits outside the Regions, in the global and monitoring stacks: [DynamoDB](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Introduction.html) tables for the job queue, inference endpoints and capacity history, and the model-weights and cluster-shared S3 buckets.
+   The [capacity poller](./lambda/capacity-poller/README.md), a scheduled Lambda, records Spot placement scores, Capacity Block offerings and launch outcomes for `gco capacity` to read, and the monitoring stack holds the CloudWatch dashboard, control-plane alarms and their alert topic.
 
 </details>
 
 <details>
 <summary><b>The regional architecture</b>: one Region's EKS Auto Mode data plane, step by step</summary>
 
-<a href="images/gco_ref_architecture_part2.png"><img src="images/gco_ref_architecture_part2.png" alt="GCO regional EKS reference architecture" width="70%"></a>
+<a href="images/gco-architecture-regional.svg"><img src="images/gco-architecture-regional.svg" alt="GCO regional EKS reference architecture" width="100%"></a>
 
 *Figure 2: GCO regional reference architecture — EKS Auto Mode data plane and regional services*
 
@@ -517,18 +519,19 @@ Other partitions retain the global aggregate API but route workload control and 
    Opt-in [Local Zone pools](./lambda/kubectl-applier-simple/manifests/48-nodepool-local-zones.yaml) add a CPU and a GPU pool for each AWS Local Zone in cdk.json `local_zones`, used only by work submitted with `--local-zone` or `--allow-local-zones` ([LOCAL_ZONES.md](docs/LOCAL_ZONES.md)).
 4. **Workloads and platform services** run across [namespaces](./lambda/kubectl-applier-simple/manifests/00-namespaces.yaml): `gco-system` ([Health Monitor](./gco/services/health_monitor.py), [Manifest Processor](./gco/services/manifest_processor.py), [Queue Processor](./gco/services/queue_processor.py),
    [Inference Monitor](./gco/services/inference_monitor.py), [Inference Proxy](./gco/services/inference_api.py), and the [Cost Monitor](./gco/services/cost_monitor.py) when cost monitoring is on, as it is by default) and `gco-jobs` / `gco-inference` (training and batch jobs, inference endpoints, and job DAG pipelines).
-5. **Storage and data services** back workloads: Amazon EFS, optional FSx for Lustre, optional Valkey, optional [Aurora](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/CHAP_AuroraOverview.html) [pgvector](https://github.com/pgvector/pgvector),
-   and [KMS](https://aws.amazon.com/kms/)-encrypted [Amazon S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html) shared buckets: the Region's own regional-shared bucket, plus the cluster-shared and model-weights buckets the global stack owns.
+5. **Storage and data services** back workloads: Amazon EFS, optional FSx for Lustre (whose directories can [link to S3 prefixes](docs/CUSTOMIZATION.md#link-fsx-to-s3-with-data-repository-associations)), optional Valkey, optional [Aurora](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/CHAP_AuroraOverview.html) [pgvector](https://github.com/pgvector/pgvector),
+   and [KMS](https://aws.amazon.com/kms/)-encrypted [Amazon S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html) buckets: the Region's own regional-shared bucket, its [persistent bucket](docs/REGIONAL_PERSISTENT_BUCKET.md), which `gco upgrade` keeps and where datasets are copied, plus the cluster-shared and model-weights buckets the global stack owns.
 6. An always-deployed **Regional API Gateway bridge** gives the aggregator a SigV4-authenticated path to the VPC Lambda and internal ALB.
    Region-pinned commands use it too, and it is the required workload ingress outside `aws`; every caller needs `execute-api:Invoke` in its own IAM policy.
 7. The bridge's **[regional API proxy Lambda](./lambda/regional-api-proxy/)** runs in the VPC's private subnets and forwards each authenticated call to the internal ALB.
 8. **Regional AWS services** complete the stack: [Amazon SQS](https://aws.amazon.com/sqs/) for job ingestion, the shared [DynamoDB](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Introduction.html) tables, which live in the global Region,
    and [Amazon CloudWatch](https://docs.aws.amazon.com/cloudwatch/) [metrics](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/working_with_metrics.html) and [logs](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/WhatIsCloudWatchLogs.html).
+9. **Opt-in capacity backends** sit beside the NodePools: with the `pcs` block the regional stack creates an [AWS PCS](docs/PCS.md) Slurm cluster or connects to one you run, and with the `hyperpod` block [SageMaker HyperPod](docs/HYPERPOD.md) instance groups join the EKS cluster as GPU nodes.
 
 </details>
 
 <details>
-<summary><b>The generated CDK diagram</b> of every deployed resource, and how the diagrams are built</summary>
+<summary><b>The generated CDK diagram</b> of every deployed resource, and how the figures and diagrams are built</summary>
 
 ![Generated GCO infrastructure architecture](diagrams/infra_diagrams/full-architecture.png)
 
@@ -537,6 +540,9 @@ Other partitions retain the global aggregate API but route workload control and 
 Regenerate the full architecture and every per-stack view with [`python diagrams/infra_diagrams/generate.py`](./diagrams/infra_diagrams/generate.py).
 The generator synthesizes the current CDK app through [cdk-dia](https://github.com/pistazie/cdk-dia) so the committed diagrams track the deployed resource graph.
 See [`diagrams/infra_diagrams/README.md`](diagrams/infra_diagrams/README.md) for per-stack flags (`--stack global|api-gateway|regional|regional-api|monitoring|analytics|all`).
+
+Figures 1, 2 and 4 are drawn by [`diagrams/reference_diagrams/`](diagrams/reference_diagrams/README.md), which is their only source.
+Figure 2 reads its NodePools and platform services from the [Kubernetes manifests](./lambda/kubectl-applier-simple/manifests/README.md), so `python diagrams/generate.py --check` fails when one is added, renamed or removed and the figure was not regenerated; regenerate all three with `python diagrams/generate.py --reference-only`.
 
 Flowcharts of Lambda handlers, CLI commands, stack constructors, and MCP control paths live under [`diagrams/code_diagrams/`](diagrams/code_diagrams/README.md).
 After changing a charted function, regenerate its charts with `python diagrams/generate.py --code-only` and commit them with the change; edits elsewhere in a charted file need no regeneration ([how freshness works](diagrams/code_diagrams/README.md#freshness)).
@@ -573,9 +579,9 @@ Six complementary controls protect backend requests:
 <details>
 <summary><b>The authenticated request flow</b>, per partition</summary>
 
-<a href="images/gco_ref_architecture_part3.png"><img src="images/gco_ref_architecture_part3.png" alt="GCO security controls and request flow" width="70%"></a>
+<a href="images/gco-architecture-security.svg"><img src="images/gco-architecture-security.svg" alt="GCO security controls and request flow" width="100%"></a>
 
-*Figure 4: GCO security model — layered controls and the authenticated request flow*
+*Figure 4: GCO security model — the six controls and the hops of a request where each one acts*
 
 ```text
 Commercial `aws` request flow:

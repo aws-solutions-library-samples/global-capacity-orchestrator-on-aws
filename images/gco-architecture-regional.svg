@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1062" viewBox="0 0 1200 1062" role="img" aria-labelledby="title desc">
+  <title id="title">GCO regional architecture: one Region's EKS Auto Mode cluster and the services around it</title>
+  <desc id="desc">Inside a Region, an internal Application Load Balancer receives requests from AWS Global Accelerator and from the Regional API Gateway's proxy Lambda, and routes them to the platform services of an Amazon EKS Auto Mode cluster. The cluster runs the built-in and GCO NodePools, the gco-system services, and jobs and inference endpoints. Around it are the Region's job queue, shared DynamoDB tables and CloudWatch, the file systems, buckets, cache and database that workloads use, and the opt-in AWS PCS and SageMaker HyperPod capacity backends.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#334155"/></marker>
+  </defs>
+  <rect width="1200" height="1062" fill="#ffffff"/>
+  <rect x="16" y="16" width="1168" height="1012" rx="4" fill="#ffffff" stroke="#232f3e" stroke-width="1.5"/>
+  <rect x="16" y="16" width="22" height="22" rx="4" fill="#232f3e"/>
+  <text x="46" y="32" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">AWS Cloud</text>
+  <rect x="32" y="52" width="1136" height="960" rx="4" fill="#ffffff" stroke="#00a4a6" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <rect x="32" y="52" width="22" height="22" rx="4" fill="#00a4a6"/>
+  <text x="62" y="68" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Region</text>
+  <rect x="48" y="150" width="752" height="846" rx="4" fill="#ffffff" stroke="#8c4fff" stroke-width="1.5"/>
+  <rect x="48" y="150" width="22" height="22" rx="4" fill="#8c4fff"/>
+  <text x="78" y="166" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">VPC</text>
+  <rect x="64" y="88" width="260" height="46" rx="6" fill="#f5f0ff" stroke="#8c4fff" stroke-width="1.2"/>
+  <text x="78" y="108" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Regional API Gateway</text>
+  <text x="78" y="125" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">IAM (SigV4) authorization</text>
+  <rect x="53" y="77" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="64" y="92.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">6</text>
+  <path d="M 194 134 L 194 188" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="64" y="188" width="260" height="46" rx="6" fill="#fff5eb" stroke="#ed7100" stroke-width="1.2"/>
+  <text x="78" y="208" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Regional API proxy Lambda</text>
+  <text x="78" y="225" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Private subnets; signs each request</text>
+  <rect x="53" y="177" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="64" y="192.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">7</text>
+  <path d="M 324 211 L 432 211" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="432" y="188" width="352" height="46" rx="6" fill="#f5f0ff" stroke="#8c4fff" stroke-width="1.2"/>
+  <text x="446" y="208" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Internal Application Load Balancer</text>
+  <text x="446" y="225" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">HTTPS 443 only; routes by path to the services</text>
+  <rect x="421" y="177" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="432" y="192.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">1</text>
+  <text x="620" y="104" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">From AWS Global Accelerator</text>
+  <text x="620" y="119" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">(commercial aws partition)</text>
+  <path d="M 608 92 L 608 188" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M 608 234 L 608 258" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="64" y="258" width="720" height="722" rx="4" fill="#ffffff" stroke="#ed7100" stroke-width="1.5"/>
+  <rect x="64" y="258" width="22" height="22" rx="4" fill="#ed7100"/>
+  <rect x="94" y="258" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="105" y="273.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">2</text>
+  <text x="124" y="274" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Amazon EKS Auto Mode cluster</text>
+  <rect x="80" y="294" width="688" height="397" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+  <rect x="80" y="294" width="22" height="22" rx="4" fill="#94a3b8"/>
+  <rect x="110" y="294" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="121" y="309.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">3</text>
+  <text x="140" y="310" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">NodePools</text>
+  <rect x="96" y="330" width="656" height="27" rx="5" fill="#edf3fe" stroke="#326ce5" stroke-width="1"/>
+  <text x="106" y="347.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="bold" fill="#0f172a">system</text>
+  <text x="276" y="347.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#475569">built into EKS Auto Mode, for cluster add-ons</text>
+  <rect x="96" y="362" width="656" height="27" rx="5" fill="#edf3fe" stroke="#326ce5" stroke-width="1"/>
+  <text x="106" y="379.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="bold" fill="#0f172a">general-purpose</text>
+  <text x="276" y="379.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#475569">built into EKS Auto Mode, for general CPU workloads</text>
+  <rect x="96" y="394" width="656" height="27" rx="5" fill="#edf3fe" stroke="#326ce5" stroke-width="1"/>
+  <text x="106" y="411.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="bold" fill="#0f172a">gpu-x86-pool</text>
+  <text x="276" y="411.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#475569">g4dn, g5, g6, g6e, g6f, gr6, gr6f, g7, g7e</text>
+  <rect x="96" y="426" width="656" height="27" rx="5" fill="#edf3fe" stroke="#326ce5" stroke-width="1"/>
+  <text x="106" y="443.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="bold" fill="#0f172a">gpu-arm-pool</text>
+  <text x="276" y="443.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#475569">g5g</text>
+  <rect x="96" y="458" width="656" height="27" rx="5" fill="#edf3fe" stroke="#326ce5" stroke-width="1"/>
+  <text x="106" y="475.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="bold" fill="#0f172a">gpu-inference-pool</text>
+  <text x="276" y="475.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#475569">g4dn, g5, g6, g6e, g6f, gr6, gr6f, g7, g7e</text>
+  <rect x="96" y="490" width="656" height="27" rx="5" fill="#edf3fe" stroke="#326ce5" stroke-width="1"/>
+  <text x="106" y="507.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="bold" fill="#0f172a">gpu-efa-pool</text>
+  <text x="276" y="507.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#475569">p4d, p4de, p5, p5e, p5en, p6-b200, p6-b300, p7-rubin</text>
+  <rect x="96" y="522" width="656" height="27" rx="5" fill="#edf3fe" stroke="#326ce5" stroke-width="1"/>
+  <text x="106" y="539.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="bold" fill="#0f172a">neuron-pool</text>
+  <text x="276" y="539.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#475569">trn1, trn1n, trn2, trn3, inf1, inf2</text>
+  <rect x="96" y="554" width="656" height="27" rx="5" fill="#edf3fe" stroke="#326ce5" stroke-width="1"/>
+  <text x="106" y="571.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="bold" fill="#0f172a">cpu-general-pool</text>
+  <text x="276" y="571.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#475569">c, m, r (instance categories)</text>
+  <rect x="96" y="586" width="656" height="27" rx="5" fill="#edf3fe" stroke="#326ce5" stroke-width="1"/>
+  <text x="106" y="603.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="bold" fill="#0f172a">mooncake-efa-pool</text>
+  <text x="276" y="603.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#475569">p5, p5e, p5en, p6-b200, p6-b300, p7-rubin</text>
+  <rect x="96" y="618" width="656" height="27" rx="5" fill="#edf3fe" stroke="#326ce5" stroke-width="1"/>
+  <text x="106" y="635.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="bold" fill="#0f172a">gpu-keep-warm-pool</text>
+  <text x="276" y="635.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#475569">g4dn, g5, g6, g6e, g6f, gr6, gr6f, g7, g7e</text>
+  <rect x="96" y="650" width="656" height="27" rx="5" fill="#edf3fe" stroke="#326ce5" stroke-width="1"/>
+  <text x="106" y="667.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="bold" fill="#0f172a">local-zone-&lt;zone&gt;-*</text>
+  <text x="276" y="667.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#475569">opt-in: a CPU and a GPU pool in each AWS Local Zone</text>
+  <rect x="80" y="703" width="688" height="261" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+  <rect x="80" y="703" width="22" height="22" rx="4" fill="#94a3b8"/>
+  <rect x="110" y="703" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="121" y="718.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">4</text>
+  <text x="140" y="719" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Workloads and platform services</text>
+  <text x="96" y="753" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">gco-system namespace</text>
+  <text x="542" y="753" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Workload namespaces</text>
+  <rect x="96" y="763" width="430" height="27" rx="5" fill="#edf3fe" stroke="#326ce5" stroke-width="1"/>
+  <text x="106" y="780.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="bold" fill="#0f172a">health-monitor</text>
+  <text x="276" y="780.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#475569">Cluster health and utilization API</text>
+  <rect x="96" y="795" width="430" height="27" rx="5" fill="#edf3fe" stroke="#326ce5" stroke-width="1"/>
+  <text x="106" y="812.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="bold" fill="#0f172a">manifest-processor</text>
+  <text x="276" y="812.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#475569">Validates and applies manifests</text>
+  <rect x="96" y="827" width="430" height="27" rx="5" fill="#edf3fe" stroke="#326ce5" stroke-width="1"/>
+  <text x="106" y="844.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="bold" fill="#0f172a">inference-monitor</text>
+  <text x="276" y="844.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#475569">Reconciles inference endpoints</text>
+  <rect x="96" y="859" width="430" height="27" rx="5" fill="#edf3fe" stroke="#326ce5" stroke-width="1"/>
+  <text x="106" y="876.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="bold" fill="#0f172a">inference-proxy</text>
+  <text x="276" y="876.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#475569">Authenticated streaming for /inference</text>
+  <rect x="96" y="891" width="430" height="27" rx="5" fill="#edf3fe" stroke="#326ce5" stroke-width="1"/>
+  <text x="106" y="908.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="bold" fill="#0f172a">cost-monitor</text>
+  <text x="276" y="908.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#475569">OpenCost reports and the cost API</text>
+  <rect x="96" y="923" width="430" height="27" rx="5" fill="#edf3fe" stroke="#326ce5" stroke-width="1"/>
+  <text x="106" y="940.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="bold" fill="#0f172a">sqs-queue-processor</text>
+  <text x="276" y="940.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#475569">KEDA ScaledJob for the SQS job queue</text>
+  <rect x="542" y="763" width="210" height="46" rx="6" fill="#edf3fe" stroke="#326ce5" stroke-width="1.2"/>
+  <text x="556" y="783" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Training and batch jobs</text>
+  <text x="556" y="800" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">gco-jobs namespace</text>
+  <rect x="542" y="817" width="210" height="46" rx="6" fill="#edf3fe" stroke="#326ce5" stroke-width="1.2"/>
+  <text x="556" y="837" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Job DAG pipelines</text>
+  <text x="556" y="854" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">gco-jobs namespace</text>
+  <rect x="542" y="871" width="210" height="46" rx="6" fill="#edf3fe" stroke="#326ce5" stroke-width="1.2"/>
+  <text x="556" y="891" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Inference endpoints</text>
+  <text x="556" y="908" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">gco-inference namespace</text>
+  <rect x="816" y="150" width="336" height="206" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+  <rect x="816" y="150" width="22" height="22" rx="4" fill="#94a3b8"/>
+  <rect x="846" y="150" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="857" y="165.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">8</text>
+  <text x="876" y="166" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Regional AWS services</text>
+  <rect x="832" y="186" width="304" height="46" rx="6" fill="#feedf5" stroke="#e7157b" stroke-width="1.2"/>
+  <text x="846" y="206" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Amazon SQS</text>
+  <text x="846" y="223" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Job queue and dead-letter queue</text>
+  <rect x="832" y="240" width="304" height="46" rx="6" fill="#fceefd" stroke="#c925d1" stroke-width="1.2"/>
+  <text x="846" y="260" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Amazon DynamoDB</text>
+  <text x="846" y="277" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Shared tables, in the global Region</text>
+  <rect x="832" y="294" width="304" height="46" rx="6" fill="#feedf5" stroke="#e7157b" stroke-width="1.2"/>
+  <text x="846" y="314" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Amazon CloudWatch</text>
+  <text x="846" y="331" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Metrics, logs and alarms</text>
+  <path d="M 784 282 L 816 282" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="816" y="370" width="336" height="422" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+  <rect x="816" y="370" width="22" height="22" rx="4" fill="#94a3b8"/>
+  <rect x="846" y="370" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="857" y="385.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">5</text>
+  <text x="876" y="386" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Storage and data</text>
+  <rect x="832" y="406" width="304" height="46" rx="6" fill="#f4f9e9" stroke="#7aa116" stroke-width="1.2"/>
+  <text x="846" y="426" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Amazon EFS</text>
+  <text x="846" y="443" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Shared volumes for outputs and models</text>
+  <rect x="832" y="460" width="304" height="46" rx="6" fill="#f4f9e9" stroke="#7aa116" stroke-width="1.2"/>
+  <text x="846" y="480" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Amazon FSx for Lustre</text>
+  <text x="846" y="497" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Opt-in; directories can link to S3 prefixes</text>
+  <rect x="832" y="514" width="304" height="46" rx="6" fill="#f4f9e9" stroke="#7aa116" stroke-width="1.2"/>
+  <text x="846" y="534" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Regional shared bucket</text>
+  <text x="846" y="551" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Amazon S3; rebuilt by gco upgrade</text>
+  <rect x="832" y="568" width="304" height="46" rx="6" fill="#f4f9e9" stroke="#7aa116" stroke-width="1.2"/>
+  <text x="846" y="588" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Regional persistent bucket</text>
+  <text x="846" y="605" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Amazon S3; datasets; kept by gco upgrade</text>
+  <rect x="832" y="622" width="304" height="46" rx="6" fill="#f4f9e9" stroke="#7aa116" stroke-width="1.2"/>
+  <text x="846" y="642" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Cluster shared and model buckets</text>
+  <text x="846" y="659" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Amazon S3, in the global stack</text>
+  <rect x="832" y="676" width="304" height="46" rx="6" fill="#fceefd" stroke="#c925d1" stroke-width="1.2"/>
+  <text x="846" y="696" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Valkey cache</text>
+  <text x="846" y="713" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Opt-in; ElastiCache Serverless</text>
+  <rect x="832" y="730" width="304" height="46" rx="6" fill="#fceefd" stroke="#c925d1" stroke-width="1.2"/>
+  <text x="846" y="750" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Aurora pgvector</text>
+  <text x="846" y="767" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Opt-in; Aurora Serverless v2 PostgreSQL</text>
+  <path d="M 784 581 L 816 581" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="816" y="806" width="336" height="152" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+  <rect x="816" y="806" width="22" height="22" rx="4" fill="#94a3b8"/>
+  <rect x="846" y="806" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="857" y="821.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">9</text>
+  <text x="876" y="822" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Opt-in capacity backends</text>
+  <rect x="832" y="842" width="304" height="46" rx="6" fill="#fff5eb" stroke="#ed7100" stroke-width="1.2"/>
+  <text x="846" y="862" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">AWS PCS</text>
+  <text x="846" y="879" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Slurm cluster, new or one you already run</text>
+  <rect x="832" y="896" width="304" height="46" rx="6" fill="#fff5eb" stroke="#ed7100" stroke-width="1.2"/>
+  <text x="846" y="916" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Amazon SageMaker HyperPod</text>
+  <text x="846" y="933" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Instance groups join this cluster</text>
+  <path d="M 784 882 L 816 882" fill="none" stroke="#334155" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+  <text x="16" y="1050" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" fill="#64748b">NodePools and gco-system services are read from lambda/kubectl-applier-simple/manifests. Generated by diagrams/reference_diagrams; regenerate with `python diagrams/generate.py --reference-only`.</text>
+</svg>

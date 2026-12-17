@@ -33,6 +33,7 @@ from diagrams.code_diagrams.generate import (  # noqa: E402
     marker_allowed_sources,
 )
 from diagrams.infra_diagrams._catalog import INFRA_DIAGRAM_NAMES  # noqa: E402
+from diagrams.reference_diagrams.generate import reference_contract_issues  # noqa: E402
 from gco.lambda_shared_sources import LAMBDA_SHARED_SOURCE_TARGETS  # noqa: E402
 
 
@@ -198,14 +199,17 @@ def check_diagram_contract(
     code: bool = True,
     infra: bool = True,
     api: bool = True,
+    reference: bool = True,
 ) -> list[str]:
     """Return structural catalogue violations without modifying the checkout.
 
     The code flowcharts are checked against the digest of the code each chart
-    draws, and the API spec sheets are a deterministic rendering of the
-    committed OpenAPI documents compared byte for byte
-    (``diagrams.api_specs.generate.api_contract_issues``). Neither involves a
-    timestamp or a commit.
+    draws. The API spec sheets and the reference figures are deterministic
+    renderings, of the committed OpenAPI documents and of the Kubernetes
+    manifests, compared byte for byte
+    (``diagrams.api_specs.generate.api_contract_issues``,
+    ``diagrams.reference_diagrams.generate.reference_contract_issues``). None
+    of the three involves a timestamp or a commit.
     """
     issues: list[str] = []
     if code:
@@ -214,6 +218,8 @@ def check_diagram_contract(
         issues.extend(_infra_artifact_contract(project_root))
     if api:
         issues.extend(api_contract_issues(project_root))
+    if reference:
+        issues.extend(reference_contract_issues(project_root))
     return issues
 
 
@@ -223,18 +229,24 @@ def main() -> None:
     selection.add_argument("--code-only", action="store_true")
     selection.add_argument("--infra-only", action="store_true")
     selection.add_argument("--api-only", action="store_true")
+    selection.add_argument("--reference-only", action="store_true")
     parser.add_argument(
         "--check",
         action="store_true",
         help="Verify freshness and artifact/index/marker structure without rendering",
     )
     args = parser.parse_args()
-    code = not (args.infra_only or args.api_only)
-    infra = not (args.code_only or args.api_only)
-    api = not (args.code_only or args.infra_only)
+    only = [
+        args.code_only,
+        args.infra_only,
+        args.api_only,
+        args.reference_only,
+    ]
+    # Every catalogue unless one was singled out.
+    code, infra, api, reference = (selected or not any(only) for selected in only)
 
     if args.check:
-        issues = check_diagram_contract(code=code, infra=infra, api=api)
+        issues = check_diagram_contract(code=code, infra=infra, api=api, reference=reference)
         if issues:
             for issue in issues:
                 print(f"ERROR: {issue}", file=sys.stderr)
@@ -260,8 +272,14 @@ def main() -> None:
             cwd=ROOT,
             check=True,
         )
+    if reference:
+        subprocess.run(
+            [sys.executable, "diagrams/reference_diagrams/generate.py"],
+            cwd=ROOT,
+            check=True,
+        )
 
-    issues = check_diagram_contract(code=code, infra=infra, api=api)
+    issues = check_diagram_contract(code=code, infra=infra, api=api, reference=reference)
     if issues:
         raise RuntimeError(
             "diagram generation completed with structural drift: " + "; ".join(issues)

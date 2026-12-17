@@ -542,6 +542,7 @@ FILE_INDEX_READMES: tuple[str, ...] = (
     "cli/dashboard/app_pages/README.md",
     "cli/dashboard/views/README.md",
     "cli/stacks/README.md",
+    "diagrams/reference_diagrams/README.md",
     "scripts/live_release_validation/actions/README.md",
     "scripts/live_release_validation/checks/README.md",
     "scripts/live_release_validation/cleanup/README.md",

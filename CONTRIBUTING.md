@@ -1025,8 +1025,15 @@ process.
 
 - Use clear, concise language
 - Include code examples
-- Add diagrams where helpful — GCO has three auto-generated
+- Add diagrams where helpful — GCO has four auto-generated
   catalogues you can lean on or extend:
+  - `diagrams/reference_diagrams/` — the three reference architecture
+    figures the README and the wiki embed (every Region, one Region, the
+    security controls on a request), written to `images/`. The regional
+    figure reads its NodePools and `gco-system` services from the Kubernetes
+    manifests, so after adding one run
+    `python diagrams/generate.py --reference-only`; `--check` fails until the
+    figure is current. Change a figure in its module there, never in the SVG.
   - `diagrams/infra_diagrams/` — per-stack and full-architecture
     views synthesized from the CDK app via cdk-dia. Run
     `python diagrams/infra_diagrams/generate.py` to refresh.

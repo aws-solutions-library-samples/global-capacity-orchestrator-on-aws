@@ -12,10 +12,10 @@ and the interaction diagram's links only work when it is opened that way.
 Opened as a document, an SVG runs whatever it carries, on an origin every
 project site in the GitHub organisation shares.
 
-``diagrams/api_specs/generate.py --check`` proves the committed bytes are what
-the renderer produces; it cannot say whether what the renderer produces is safe,
-and it says nothing about an SVG someone exports from a drawing tool. This
-validator pins the content itself, independent of how the file was made:
+``diagrams/generate.py --check`` proves the committed bytes of a generated SVG
+are what its renderer produces; it cannot say whether what the renderer produces
+is safe, and it says nothing about an SVG someone exports from a drawing tool.
+This validator pins the content itself, independent of how the file was made:
 
 * an explicit allowlist of SVG paths with a byte ceiling each — a new SVG fails
   until a reviewer adds it here, exactly like the demo GIFs;
@@ -70,6 +70,12 @@ SVG_POLICIES = {
     # The API interaction diagram, ~25 KiB today. It grows with the route
     # inventory — one text line per new route prefix — not with rendering.
     Path("diagrams/api_specs/api-topology.svg"): SvgPolicy(96 * KIB),
+    # The reference architecture figures (diagrams/reference_diagrams/), 18 to
+    # 26 KiB today. The regional figure grows by a row for each NodePool or
+    # gco-system service in the manifests; the other two only when redrawn.
+    Path("images/gco-architecture-multi-region.svg"): SvgPolicy(48 * KIB),
+    Path("images/gco-architecture-regional.svg"): SvgPolicy(64 * KIB),
+    Path("images/gco-architecture-security.svg"): SvgPolicy(48 * KIB),
     # The project logo (images/README.md#project-logo): the mark for light and
     # for dark backgrounds, shown in the README header, and the tile the wiki
     # uses as its header logo and favicon. Four or five filled shapes each,
@@ -79,10 +85,11 @@ SVG_POLICIES = {
     Path("images/gco-icon.svg"): SvgPolicy(4 * KIB),
 }
 
-# Drawing primitives, text and links: what the interaction diagram is drawn
-# from, and nothing that executes, embeds foreign content or fetches. Widening
-# this set is a reviewed change; ``tests/test_validate_svg_assets.py`` refuses
-# the names that would reintroduce any of those capabilities.
+# Drawing primitives, text and links: what the interaction diagram and the
+# reference figures are drawn from, and nothing that executes, embeds foreign
+# content or fetches. Widening this set is a reviewed change;
+# ``tests/test_validate_svg_assets.py`` refuses the names that would
+# reintroduce any of those capabilities.
 ALLOWED_ELEMENTS = frozenset(
     {"svg", "defs", "marker", "path", "rect", "text", "title", "desc", "a"}
 )

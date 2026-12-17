@@ -1,7 +1,8 @@
 # Images
 
 Screenshots and visual assets for Global Capacity Orchestrator (GCO) documentation.
-Generated infrastructure diagrams live under [`diagrams/infra_diagrams/`](../diagrams/infra_diagrams/README.md) and generated code flowcharts live under [`diagrams/code_diagrams/`](../diagrams/code_diagrams/README.md); keeping generated diagrams beside their tooling prevents unsourced architecture images from drifting.
+The reference architecture figures here are drawn by [`diagrams/reference_diagrams/`](../diagrams/reference_diagrams/README.md); the generated infrastructure diagrams live under [`diagrams/infra_diagrams/`](../diagrams/infra_diagrams/README.md) and the generated code flowcharts under [`diagrams/code_diagrams/`](../diagrams/code_diagrams/README.md).
+Every architecture image in the repository has a generator, which is what keeps it from drifting from the code.
 
 ## Table of Contents
 
@@ -31,20 +32,17 @@ Edit the path data directly and keep to the policy's elements and attributes; ex
 
 ## Reference Architecture Diagrams
 
-These curated reference views complement the generated infrastructure diagrams
-and preserve the platform story at three levels. They are retained rendered
-artifacts: **their editable source is not present in this repository**, and no
-in-repository generator is claimed for them. Do not substitute the generated
-CDK views or invent a draw.io/PowerPoint/SVG provenance when refreshing them.
-When the code moves on, correct the labels on the rendered PNG itself at the
-same size and fonts (Arial 18 px), and keep the numbered steps under each
-figure in the top-level README in step with its badges.
+Three figures tell the platform's story at three levels: every Region, one Region, and the security controls on a request.
+[`diagrams/reference_diagrams/`](../diagrams/reference_diagrams/README.md) draws them and is their only source, so change a figure there and never by editing its SVG.
+`python diagrams/generate.py --check` compares each file byte for byte with what the generator draws.
+The regional figure lists the NodePools and the `gco-system` services it reads from the [Kubernetes manifests](../lambda/kubectl-applier-simple/manifests/README.md), so adding, renaming or removing one makes the committed figure stale.
+A badge number in a figure is a step in the numbered list beside that figure in the top-level README, and [`tests/test_reference_diagrams_generator.py`](../tests/test_reference_diagrams_generator.py) holds each figure and its list to the same count.
 
 | Asset | View | Provenance / update path |
 |-------|------|--------------------------|
-| [gco_ref_architecture_part1.png](gco_ref_architecture_part1.png) | Multi-region reference architecture | Curated rendered PNG; editable source unavailable in this repository |
-| [gco_ref_architecture_part2.png](gco_ref_architecture_part2.png) | Regional EKS architecture | Curated rendered PNG; editable source unavailable in this repository |
-| [gco_ref_architecture_part3.png](gco_ref_architecture_part3.png) | Security controls and request flow | Curated rendered PNG; editable source unavailable in this repository |
+| [gco-architecture-multi-region.svg](gco-architecture-multi-region.svg) | Multi-Region reference architecture | Generated; regenerate with `python diagrams/generate.py --reference-only` |
+| [gco-architecture-regional.svg](gco-architecture-regional.svg) | Regional EKS architecture | Generated from the NodePool and platform service manifests; same command |
+| [gco-architecture-security.svg](gco-architecture-security.svg) | Security controls and request flow | Generated; same command |
 | [`diagrams/infra_diagrams/`](../diagrams/infra_diagrams/README.md) | CDK-derived stack and aggregate topology | Reproducible structure via `python diagrams/generate.py --infra-only` |
 | [`diagrams/code_diagrams/`](../diagrams/code_diagrams/README.md) | Per-function control flow | Keyed to the charted code; stale charts regenerate with `python diagrams/generate.py --code-only` |
 

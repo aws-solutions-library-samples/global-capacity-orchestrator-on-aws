@@ -172,6 +172,7 @@ modules = [
     "test_code_diagrams_generator.py",
     "test_diagram_artifact_contract.py",
     "test_infra_diagrams_generator.py",
+    "test_reference_diagrams_generator.py",
 ]
 
 [[category]]
