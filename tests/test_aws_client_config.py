@@ -168,7 +168,7 @@ NAMED_SETTINGS: dict[Callable[[], Config], dict[str, Any]] = {
 
 #: Settings that take an argument; each has its own test below.
 PARAMETERIZED_SETTINGS: frozenset[Callable[..., Config]] = frozenset(
-    {aws_client_config.bedrock_fixture_capture_config}
+    {aws_client_config.bedrock_fixture_capture_config, aws_client_config.dataset_copy_config}
 )
 
 
@@ -193,6 +193,12 @@ def test_fixture_capture_bounds_the_connect_timeout_by_the_read_timeout(
     )
 
 
+@pytest.mark.parametrize(("workers", "pool"), [(1, 10), (10, 10), (24, 24), (64, 64)])
+def test_dataset_copies_get_a_connection_per_worker(workers: int, pool: int) -> None:
+    config = aws_client_config.dataset_copy_config(workers)
+    assert _options(config) == _options(Config(max_pool_connections=pool))
+
+
 def test_the_module_exports_every_setting_and_nothing_else() -> None:
     public = {
         name
@@ -211,8 +217,16 @@ def test_the_module_exports_every_setting_and_nothing_else() -> None:
 
 @pytest.mark.parametrize(
     "setting",
-    [*NAMED_SETTINGS, lambda: aws_client_config.bedrock_fixture_capture_config(30)],
-    ids=[*(setting.__name__ for setting in NAMED_SETTINGS), "bedrock_fixture_capture_config"],
+    [
+        *NAMED_SETTINGS,
+        lambda: aws_client_config.bedrock_fixture_capture_config(30),
+        lambda: aws_client_config.dataset_copy_config(16),
+    ],
+    ids=[
+        *(setting.__name__ for setting in NAMED_SETTINGS),
+        "bedrock_fixture_capture_config",
+        "dataset_copy_config",
+    ],
 )
 def test_every_call_returns_a_new_config_with_its_own_retries(
     setting: Callable[[], Config],
@@ -474,6 +488,12 @@ def _fixture_capture() -> Config:
     )
 
 
+def _dataset_copy() -> Config:
+    from cli.datasets import create_s3_client
+
+    return _passed_to("boto3.client", lambda: create_s3_client("us-east-1", workers=24))
+
+
 def _live_validation(kind: str) -> Callable[[], Config]:
     def drive() -> Config:
         from scripts.live_release_validation.aws_session import ThrottleResilientSession
@@ -507,6 +527,11 @@ CALL_SITES: list[tuple[str, Callable[[], Config], Callable[[], Config]]] = [
         "cli/capacity/checker.py CapacityChecker.get_capacity_block_trend",
         _checker("get_capacity_block_trend"),
         aws_client_config.capacity_block_search_config,
+    ),
+    (
+        "cli/datasets.py create_s3_client",
+        _dataset_copy,
+        functools.partial(aws_client_config.dataset_copy_config, 24),
     ),
     (
         # gco inference gets the services' bounds too; the setting's

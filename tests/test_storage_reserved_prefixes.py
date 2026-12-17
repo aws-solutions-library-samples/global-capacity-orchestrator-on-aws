@@ -3,7 +3,7 @@
 platform writes in that bucket: every key a writer produces lies under one of the
 bucket's reserved prefixes, and every reserved prefix holds some writer's keys.
 The keys come from the writers themselves: the CLI's model, populate-kv and
-vector-corpus uploads, the Slurm
+vector-corpus uploads and its dataset copies, the Slurm
 accounting backup CronJob, the HyperPod lifecycle script, the cost monitor's
 report keys and the Athena results prefix, the MLflow artifact root the regional
 stack renders, and the server access logs prefix each stack gives a bucket (read
@@ -85,6 +85,34 @@ def _vector_corpus_key(document: Path) -> str:
     ):
         (key,) = client.ingest([document])["uploaded"]
     return str(key)
+
+
+def _dataset_keys() -> list[str]:
+    """``gco datasets sync``: an object it copies and the manifest it writes after it."""
+    from cli.datasets import DatasetManager
+
+    listed = {
+        "Key": "train/shard-0.tar",
+        "Size": 1,
+        "LastModified": datetime(2026, 12, 4, tzinfo=UTC),
+        "ETag": '"e"',
+    }
+    client = MagicMock()
+    client.head_bucket.return_value = {"BucketRegion": "us-east-1"}
+    client.get_paginator.return_value.paginate.side_effect = lambda **kwargs: (
+        [{"Contents": [listed]}] if kwargs["Bucket"] == "source" else [{}]
+    )
+    storage = MagicMock()
+    storage.resolve_bucket.return_value = {"bucket": "persistent", "region": "us-east-1"}
+    manager = DatasetManager(
+        MagicMock(), storage=storage, client_factory=lambda region, workers=None: client
+    )
+    with patch("cli.datasets.create_transfer_manager") as transfer:
+        manager.sync("imagenet", "s3://source/train", ["us-east-1"])
+    copier = transfer.return_value.__enter__.return_value
+    copied = [call.kwargs["key"] for call in copier.copy.call_args_list]
+    (manifest,) = [call.kwargs["Key"] for call in client.put_object.call_args_list]
+    return [*copied, manifest]
 
 
 def _slurm_backup_key() -> str:
@@ -177,9 +205,10 @@ def written(tmp_path_factory: pytest.TempPathFactory) -> dict[str, list[str]]:
         _slurm_backup_key(),
         _hyperpod_lifecycle_key(),
     ]
+    keys["regional-persistent"] += _dataset_keys()
     keys["cost-reports"] += _cost_report_keys()
-    # Nothing but jobs, the operator and Studio writes in the persistent and
-    # the analytics Studio buckets, so neither reserves a prefix.
+    # Nothing but Studio and the operator writes in the analytics Studio
+    # bucket, so it reserves no prefix.
     log_prefixes = _server_access_log_prefixes()
     for primary in _PRIMARIES:
         keys[f"{primary.id}-access-logs"].append(

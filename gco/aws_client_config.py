@@ -51,6 +51,7 @@ __all__ = [
     "capacity_block_search_config",
     "cost_bucket_lookup_config",
     "cost_report_bucket_config",
+    "dataset_copy_config",
     "in_cluster_lookup_config",
     "in_cluster_store_config",
     "job_queue_consumer_config",
@@ -131,6 +132,21 @@ def service_quotas_config() -> Config:
     timeouts are botocore's defaults.
     """
     return Config(retries={"max_attempts": 10, "mode": "adaptive"})
+
+
+def dataset_copy_config(workers: int) -> Config:
+    """The destination S3 clients of ``gco datasets sync``, sized for its parallel copies.
+
+    ``create_s3_client`` (``cli/datasets.py``) builds one for each destination
+    Region, and the sync's transfer manager sends up to ``workers`` copy
+    requests through it at once (``--workers``, 1 to 64). botocore keeps 10
+    connections per client and urllib3 logs a warning for every connection it
+    has to discard beyond them, so the pool holds one connection per worker,
+    and never fewer than botocore's 10. An object of up to 64 MiB takes one
+    ``CopyObject`` and a larger one is copied in 64 MiB parts, so botocore's
+    timeouts and retries stay as they are.
+    """
+    return Config(max_pool_connections=max(10, workers))
 
 
 def api_tls_policy_check_config() -> Config:
