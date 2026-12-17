@@ -1249,12 +1249,18 @@ def _request_region(
     with ``-r``), and one line on stderr says so. An explicit ``--global-api``
     keeps the global path, and so does any failure to read what the choice
     needs, so the choice never turns a working request into an error.
+
+    For the global API the deployed Regions are those of cdk.json's
+    ``deployment_regions.regional`` that have a regional stack. A CLI with no
+    such list (run outside a checkout) keeps the global path rather than scan
+    every AWS Region before each request.
     """
     if region:
         return region
     context = click.get_current_context(silent=True)
     if context is not None and context.find_root().params.get("regional_api") is False:
         return None
+    from ..config import _load_cdk_json
     from ..inference import choose_request_region, endpoint_target_regions
 
     targets = endpoint_target_regions(endpoint)
@@ -1271,6 +1277,9 @@ def _request_region(
             reason = f"{endpoint_name}: the global API serves no inference requests in {title}"
             hint = "pass -r to choose the Region"
         else:
+            # Without cdk.json's Regions, discovery scans every AWS Region.
+            if not _load_cdk_json().get("regional"):
+                return None
             deployed = set(client.discover_regional_stacks())
             chosen = choose_request_region(endpoint, deployed)
             known = len(deployed.union(targets))

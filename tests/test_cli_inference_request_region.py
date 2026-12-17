@@ -196,6 +196,14 @@ def config() -> Iterator[GCOConfig]:
         yield config
 
 
+@pytest.fixture(autouse=True)
+def cdk_regions() -> Iterator[dict[str, Any]]:
+    """cdk.json's ``deployment_regions`` as the CLI reads it: the three Regions."""
+    regions: dict[str, Any] = {"regional": sorted(THREE_REGIONS)}
+    with patch("cli.config._load_cdk_json", return_value=regions):
+        yield regions
+
+
 @pytest.fixture(params=sorted(COMMANDS))
 def command(request: pytest.FixtureRequest) -> list[str]:
     """The argv of ``invoke`` or ``health``; each test runs once with each."""
@@ -369,6 +377,27 @@ def test_a_partition_without_global_accelerator_always_picks_a_region(
         "request to cn-northwest-1 (pass -r to choose the Region)\n"
     )
     client.discover_regional_stacks.assert_not_called()
+
+
+def test_without_cdk_json_regions_the_global_path_is_kept_and_nothing_is_scanned(
+    command: list[str], cdk_regions: dict[str, Any]
+) -> None:
+    """Outside a checkout, discovery would scan every AWS Region before each request."""
+    cdk_regions.clear()
+    client = _client()
+    result = _run(command, _subset(), client)
+    assert result.exit_code == 0, result.output
+    assert _target_regions(client) == [None]
+    assert result.stderr == ""
+    client.discover_regional_stacks.assert_not_called()
+
+
+def test_regional_mode_needs_no_cdk_json_regions(cdk_regions: dict[str, Any]) -> None:
+    cdk_regions.clear()
+    client = _client()
+    result = _run(["--regional-api", "-r", "eu-west-1", *COMMANDS["health"]], _subset(), client)
+    assert result.exit_code == 0, result.output
+    assert _target_regions(client) == ["us-east-1"]
 
 
 def test_an_api_gateway_region_the_sdk_does_not_know_keeps_the_global_route(

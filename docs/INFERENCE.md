@@ -1390,6 +1390,7 @@ A line on stderr names the Region and the reason:
 ```
 
 stdout is unchanged, so `-o json` and piped output stay the same.
+In `aws`, the deployed Regions are the Regions of `cdk.json`'s `deployment_regions.regional` that have a regional stack, so a CLI run outside a checkout keeps the global endpoint rather than scan every AWS Region before each request.
 The request then needs `execute-api:Invoke` on that Region's regional API bridge, as `-r` does ([Regional API Mode](CLI.md#regional-api-mode)).
 `gco --global-api inference invoke ...` keeps the global endpoint, and so does a choice the CLI cannot make, when it cannot list the deployed Regions or find the chosen Region's regional API bridge.
 The choice follows the status each Region records, not Global Accelerator's health checks, so a Region that stops serving without its monitor reporting it keeps receiving these requests; pass `-r` to choose another one.
