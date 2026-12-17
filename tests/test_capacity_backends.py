@@ -25,7 +25,10 @@ signal rather than zero, an idle node is `IDLE` with no blocking flag such as
 `POWERED_DOWN` or `DRAIN`, an unreadable node list the `slurm` signal once);
 the shape-aware PCS ranking (`--instance-type` and `--gpu-count` counting only
 matching node groups' headroom, the instances the GPUs need, an unknown GPU
-count or maximum, a Region with no matching group left out); the HyperPod ranking (healthy fitting
+count or maximum, an unrelated group's unknown maximum not penalising the
+shape, the type matched case-insensitively, a Region with no matching group
+left out, `of unknown` for an inactive group's unknown maximum); the HyperPod
+ranking (healthy fitting
 clusters with an empty queue first, 1000 per unhealthy cluster / too-small pool
 / unreadable cluster / missing queue signal, ties on pool then nodes then name,
 `--instance-type` keeping only matching groups with an unreadable cluster kept,
@@ -1829,4 +1832,45 @@ def test_pcs_reason_names_inactive_groups() -> None:
     assert result["reason"] == (
         "PCS cluster ACTIVE, 0 of 4 compute nodes launched, 2 more can launch, "
         "node groups not ACTIVE: b, no pending Slurm jobs, 3 idle Slurm nodes"
+    )
+
+
+def test_pcs_shape_ignores_an_unrelated_groups_unknown_maximum() -> None:
+    checker = _checker()
+    # The CPU group's maximum is unknown (the ``nodes`` signal); the p5 group's is known.
+    pcs = _shaped_pcs(
+        PcsNodeGroup("c", "cpu", "ACTIVE", ["c6i.large"], 0, None, 0),
+        PcsNodeGroup("p", "p5", "ACTIVE", ["p5.48xlarge"], 0, 4, 1),
+    )
+    assert pcs.unavailable_signals == ["nodes"]
+    region = _region("us-east-1", pcs=pcs)
+    [entry] = _recommend_shaped(checker, [region], instance_type="p5.48xlarge")["all_regions"]
+    assert (entry["matching_headroom"], entry["score"]) == (3, 0.0)
+    assert entry["unavailable_scored_signals"] == 0
+    # Unshaped, the same unknown maximum still costs the Region the signal.
+    [plain] = _recommend_shaped(checker, [region])["all_regions"]
+    assert (plain["score"], plain["unavailable_scored_signals"]) == (1000.0, 1)
+
+
+def test_pcs_shape_matches_the_instance_type_case_insensitively() -> None:
+    checker = _checker()
+    pcs = _shaped_pcs(PcsNodeGroup("p", "p5", "ACTIVE", ["p5.48xlarge"], 0, 2, 0))
+    result = _recommend_shaped(
+        checker, [_region("us-east-1", pcs=pcs)], instance_type="P5.48XLarge"
+    )
+    assert result["all_regions"][0]["matching_node_groups"] == ["p5"]
+
+
+def test_pcs_reason_says_unknown_for_an_inactive_groups_unknown_maximum() -> None:
+    checker = _checker()
+    pcs = _shaped_pcs(
+        PcsNodeGroup("c", "cpu", "ACTIVE", ["c6i.large"], 0, 4, 1),
+        PcsNodeGroup("p", "p5", "UPDATING", ["p5.48xlarge"], 0, None, 0),
+    )
+    # A group that is not ACTIVE adds no headroom, so the headroom stays known.
+    assert (pcs.max_nodes, pcs.headroom, pcs.unavailable_signals) == (None, 3, [])
+    result = _recommend_shaped(checker, [_region("us-east-1", pcs=pcs)])
+    assert result["reason"].startswith(
+        "PCS cluster ACTIVE, 1 of unknown compute nodes launched, 3 more can launch, "
+        "node groups not ACTIVE: p5, "
     )

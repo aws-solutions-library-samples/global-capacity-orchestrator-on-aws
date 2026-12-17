@@ -409,6 +409,8 @@ def slurm_node_is_idle(node: Any) -> bool:
     if not isinstance(node, Mapping) or node.get("scaled_in") is True:
         return False
     states = node.get("state")
+    # The API always sends a list; any other shape is read as one flag, so a
+    # joined string such as ``"IDLE+CLOUD"`` is not idle (the conservative reading).
     flags = {str(state).upper() for state in (states if isinstance(states, list) else [states])}
     return "IDLE" in flags and not flags & SLURM_BLOCKING_NODE_FLAGS
 

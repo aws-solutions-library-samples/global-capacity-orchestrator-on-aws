@@ -138,10 +138,15 @@ The ranking reads, with your credentials, the cluster PCS describes behind the s
 its compute node groups' scaling bounds and the instances PCS has launched for them (the `aws:pcs:compute-node-group-id` tag; the login group is left out), Slurm's pending and running jobs through the regional API's `GET /api/v1/slurm/status?backend=pcs`, and each Slurm node's state through `GET /api/v1/slurm/nodes?backend=pcs`.
 Headroom is the instances the `ACTIVE` node groups may still launch: a group PCS reports in any other state (`CREATING`, `UPDATING`, `DELETING`, a failed state) adds none and is named in the reason, and a group whose `maxInstanceCount` cannot be read makes the headroom unknown, ranked as an unreadable source rather than as zero room.
 An idle node is one whose Slurm state includes `IDLE` and none of the flags under which Slurm will not start work on it now (`POWERED_DOWN`, `POWERING_UP`, `DRAIN`, `DOWN`, `NOT_RESPONDING`, `RESERVED` and the like); a powered-down cloud node, which every not-yet-launched PCS node is, reports `IDLE+POWERED_DOWN` and counts as headroom, not as an idle node.
+The rule is conservative for reservations: a node in a `RESERVED` or `PLANNED` state is not counted as idle, although a job submitted into that reservation, or the job Slurm planned it for, could still start there.
 A Region whose node groups are at their maximum with no idle node ranks behind one with room; pending jobs count against a Region; ties go to the larger headroom, then more idle nodes.
 Each of the three sources fails on its own as a named missing signal that ranks the Region behind those fully read.
 `gco capacity recommend-region --backend pcs --instance-type TYPE` and/or `--gpu-count N` make the ranking shape-aware: only the node groups that list `TYPE` (and, for `--gpu-count`, an instance type with GPUs, sized by EC2's GPU count) count toward headroom, a Region where none does is not eligible, and the Region ranks behind those with room when those groups cannot launch the instances the GPUs need (`N` over the smallest matching type's GPUs).
 Idle nodes are not tied to a node group, so with a shape they do not lift that penalty; the JSON gains `matching_node_groups`, `matching_headroom` and `required_instances`. Without either option the ranking is the one above.
+An unknown maximum on a node group that does not match the shape does not count against the Region when every matching group's headroom is known.
+The type is matched case-insensitively.
+The local web dashboard's Capacity page (`gco dashboard serve` or `start`) always sends its GPUs field, which defaults to 1, so its PCS recommendation is shape-aware: it asks for one GPU, counts only node groups with a GPU instance type, and leaves out a Region that runs only CPU node groups.
+That is the intended meaning of a 1-GPU request; set the field to 0 for the ranking without a shape.
 Your IAM identity needs `pcs:GetCluster`, `pcs:ListComputeNodeGroups`, `pcs:GetComputeNodeGroup` and `ec2:DescribeInstances` for this, in addition to the API access `gco slurm status` already uses.
 The Region's EKS job queue plays no part: Slurm work never goes through it.
 

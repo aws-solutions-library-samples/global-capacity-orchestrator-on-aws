@@ -984,14 +984,14 @@ class MultiRegionCapacityChecker:
         matching group's maximum or a matching type's GPU count is unknown.
         Returns ``None`` when no group matches.
         """
-        wanted = blocks.normalize_instance_type(instance_type)[0] if instance_type else None
+        wanted = blocks.normalize_instance_type(instance_type)[0].lower() if instance_type else None
         lookup = self._ml_gpu_lookup(cap.region) if gpu_count > 0 else None
         names: list[str] = []
         room: list[int | None] = []
         gpus_per_instance: list[int] = []
         unknown_gpus = False
         for group in pcs.node_groups:
-            types = [t for t in group.instance_types if wanted is None or t == wanted]
+            types = [t for t in group.instance_types if wanted is None or t.lower() == wanted]
             if lookup is not None:
                 counts = {t: lookup(t) for t in types}
                 unknown_gpus = unknown_gpus or None in counts.values()
@@ -1053,6 +1053,7 @@ class MultiRegionCapacityChecker:
             exhausted = headroom == 0 and not idle
             penalty = 0.0
             shape: dict[str, Any] | None = None
+            scored_signals = list(pcs.unavailable_signals)
             groups_read = "nodes" not in pcs.unavailable_signals or bool(pcs.node_groups)
             if shaped and groups_read:
                 shape = self._pcs_shape(cap, pcs, instance_type, gpu_count)
@@ -1064,13 +1065,18 @@ class MultiRegionCapacityChecker:
                 exhausted = headroom is not None and headroom < shape["required_instances"]
                 if headroom is None and "nodes" not in pcs.unavailable_signals:
                     penalty += _TELEMETRY_MISSING_SIGNAL_PENALTY
+                elif headroom is not None and "nodes" in scored_signals:
+                    # The node groups were read, so ``nodes`` only says some group's
+                    # maximum is unknown; every matching group's is known here, and
+                    # an unrelated group's unknown maximum says nothing about the shape.
+                    scored_signals.remove("nodes")
             if not pcs.healthy:
                 penalty += _TELEMETRY_MISSING_SIGNAL_PENALTY
             if exhausted:
                 penalty += _TELEMETRY_MISSING_SIGNAL_PENALTY / 2
             score = (
                 penalty
-                + len(pcs.unavailable_signals) * _TELEMETRY_MISSING_SIGNAL_PENALTY
+                + len(scored_signals) * _TELEMETRY_MISSING_SIGNAL_PENALTY
                 + (pcs.slurm_pending_jobs or 0) * 10
                 + (pcs.slurm_running_jobs or 0) * 5
             )
@@ -1081,7 +1087,7 @@ class MultiRegionCapacityChecker:
                 "gpu_utilization": cap.gpu_utilization,
                 "telemetry_status": cap.telemetry_status,
                 "telemetry_errors": (cap.telemetry_errors + pcs.errors) or None,
-                "unavailable_scored_signals": len(pcs.unavailable_signals),
+                "unavailable_scored_signals": len(scored_signals),
                 "healthy": pcs.healthy,
                 "headroom": pcs.headroom,
                 "exhausted": exhausted,
@@ -1137,7 +1143,8 @@ def _pcs_reasons(pcs: PcsCapacity, best: dict[str, Any]) -> list[str]:
         reasons.append(f"{pcs.running_nodes} compute nodes launched, headroom unknown")
     else:
         reasons.append(
-            f"{pcs.running_nodes} of {pcs.max_nodes} compute nodes launched, "
+            f"{pcs.running_nodes} of {'unknown' if pcs.max_nodes is None else pcs.max_nodes} "
+            "compute nodes launched, "
             f"{pcs.headroom} more can launch"
         )
     if pcs.inactive_node_groups:
