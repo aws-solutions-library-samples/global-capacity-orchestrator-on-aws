@@ -1520,7 +1520,8 @@ class TestFsxLustreConfig:
             (
                 {"deployment_type": "PERSISTENT_2", "import_path": "s3://data-bucket/in"},
                 r"fsx_lustre\.import_path cannot be used with fsx_lustre\.deployment_type "
-                r"PERSISTENT_2: .* data repository associations",
+                r"PERSISTENT_2: .* data repository associations\. Remove import_path and "
+                r"export_path and list the links in fsx_lustre\.data_repository_associations",
             ),
             (
                 {

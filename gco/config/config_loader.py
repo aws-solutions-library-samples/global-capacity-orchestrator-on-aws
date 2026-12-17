@@ -68,12 +68,16 @@ from gco.fsx_lustre_config import (
     FSX_CAPACITY_INCREMENT_GIB,
     FSX_DATA_COMPRESSION_TYPES,
     FSX_DEPLOYMENT_TYPES,
+    FSX_DRA_DEPLOYMENT_TYPES,
+    FSX_DRA_FILE_SYSTEM_TYPE_VERSIONS,
     FSX_FILE_SYSTEM_TYPE_VERSIONS,
     FSX_LUSTRE_CONTEXT_KEY,
     FSX_LUSTRE_DEFAULTS,
     FSX_LUSTRE_REGIONS_CONTEXT_KEY,
     FSX_THROUGHPUT_CHOICES,
+    FsxConfigError,
     default_per_unit_storage_throughput,
+    resolve_data_repository_associations,
     valid_storage_capacity,
 )
 from gco.gateway_health_check_config import (
@@ -3552,6 +3556,7 @@ class ConfigLoader:
             "import_path",
             "export_path",
             "auto_import_policy",
+            "data_repository_associations",
             "node_group",
         }
     )
@@ -3599,6 +3604,12 @@ class ConfigLoader:
             - export_path: S3 path for data export in the import bucket, or None
             - auto_import_policy: NONE, NEW, NEW_CHANGED or NEW_CHANGED_DELETED
               (default), used only with an import path
+            - data_repository_associations: the file system's links from a
+              directory to an S3 bucket or prefix, normalized by
+              :func:`gco.fsx_lustre_config.resolve_data_repository_associations`
+              (``[]`` when cdk.json lists none). A Region's overlay that sets
+              the key replaces the global list. Not with an import path, on
+              SCRATCH_1, or on Lustre 2.10.
 
         FSx workloads run on the EKS Auto Mode node pools, so there is no
         node-group setting: a ``node_group`` key, which earlier releases
@@ -3730,19 +3741,32 @@ class ConfigLoader:
                 )
         # FSx refuses the file system's own S3 link (ImportPath, and with it
         # ExportPath and AutoImportPolicy) on PERSISTENT_2: that type links to
-        # S3 only through data repository associations, which GCO does not
-        # create. Refuse it here rather than at CreateFileSystem.
+        # S3 only through data repository associations, which
+        # data_repository_associations creates. Refuse it here rather than at
+        # CreateFileSystem.
         if deployment_type == "PERSISTENT_2" and paths["import_path"] is not None:
             raise ConfigValidationError(
                 f"{path_of('import_path')} cannot be used with "
                 f"{path_of('deployment_type')} PERSISTENT_2: FSx for Lustre links a "
-                "PERSISTENT_2 file system to S3 only through data repository associations, "
-                "which GCO does not create. Use PERSISTENT_1 or SCRATCH_2 for a file system "
-                "linked to S3, or remove import_path and export_path"
+                "PERSISTENT_2 file system to S3 only through data repository associations. "
+                "Remove import_path and export_path and list the links in "
+                f"{path_of('data_repository_associations')} instead (see docs/CUSTOMIZATION.md, "
+                "FSx for Lustre Configuration), or use PERSISTENT_1 or SCRATCH_2"
             )
         auto_import_policy = _require_choice(
             path_of("auto_import_policy"), merged["auto_import_policy"], FSX_AUTO_IMPORT_POLICIES
         )
+        associations_path = path_of("data_repository_associations")
+        try:
+            associations = resolve_data_repository_associations(
+                merged["data_repository_associations"], associations_path
+            )
+        except FsxConfigError as exc:
+            raise ConfigValidationError(str(exc)) from exc
+        if associations:
+            ConfigLoader._check_fsx_dra_compatible(
+                associations_path, deployment_type, version, paths["import_path"], path_of
+            )
         return {
             "enabled": enabled,
             "storage_capacity_gib": capacity,
@@ -3753,7 +3777,45 @@ class ConfigLoader:
             "import_path": paths["import_path"],
             "export_path": paths["export_path"],
             "auto_import_policy": auto_import_policy,
+            "data_repository_associations": associations,
         }
+
+    @staticmethod
+    def _check_fsx_dra_compatible(
+        associations_path: str,
+        deployment_type: str,
+        version: str,
+        import_path: str | None,
+        path_of: Callable[[str], str],
+    ) -> None:
+        """Refuse data repository associations on a file system that cannot take them.
+
+        A file system links to S3 through its own import path or through
+        associations, never both, and FSx creates associations on every
+        deployment type but SCRATCH_1, on Lustre 2.12 and 2.15 only. An
+        export path needs an import path, so ``import_path`` stands for both.
+        """
+        if import_path is not None:
+            raise ConfigValidationError(
+                f"{associations_path} cannot be used with {path_of('import_path')}: a file "
+                "system links to S3 through its own import and export paths or through data "
+                "repository associations, not both. Remove import_path and export_path, or the "
+                "associations"
+            )
+        if deployment_type not in FSX_DRA_DEPLOYMENT_TYPES:
+            raise ConfigValidationError(
+                f"{associations_path} cannot be used with {path_of('deployment_type')} "
+                f"{deployment_type}: FSx for Lustre creates data repository associations on "
+                f"{', '.join(FSX_DRA_DEPLOYMENT_TYPES)} file systems only. Use one of those, or "
+                "link a SCRATCH_1 file system through import_path and export_path"
+            )
+        if version not in FSX_DRA_FILE_SYSTEM_TYPE_VERSIONS:
+            raise ConfigValidationError(
+                f"{associations_path} cannot be used with "
+                f"{path_of('file_system_type_version')} {version}: FSx for Lustre creates data "
+                "repository associations on Lustre "
+                f"{' and '.join(FSX_DRA_FILE_SYSTEM_TYPE_VERSIONS)} only. Use one of those"
+            )
 
     def _feature_override_enabled(self, feature_key: str) -> bool:
         """True when ``feature_enabled_overrides`` context forces this feature on."""

@@ -610,6 +610,7 @@ modules = [
     "test_example_architecture_pins.py",
     "test_example_disruption_tolerance.py",
     "test_feature_enablement_overrides.py",
+    "test_fsx_data_repository_associations.py",
     "test_ga_registration.py",
     "test_gateway_health_check_config.py",
     "test_gateway_route_coverage.py",

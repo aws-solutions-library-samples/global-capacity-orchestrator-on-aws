@@ -1644,7 +1644,8 @@ def test_fsx_enable_rejects_a_throughput_the_deployment_type_refuses(
     ],
 )
 def test_fsx_enable_refuses_an_s3_link_on_persistent_2(runner: CliRunner, paths: list[str]) -> None:
-    """FSx links PERSISTENT_2 to S3 only through data repository associations."""
+    """FSx links PERSISTENT_2 to S3 only through data repository associations, which
+    cdk.json lists under data_repository_associations."""
     with patch("cli.stacks.update_fsx_config") as update:
         result = _invoke(
             runner, stacks, ["fsx", "enable", "-y", "--deployment-type", "PERSISTENT_2", *paths]
@@ -1652,6 +1653,7 @@ def test_fsx_enable_refuses_an_s3_link_on_persistent_2(runner: CliRunner, paths:
 
     assert result.exit_code == 1, result.output
     assert "--import-path and --export-path do not work with PERSISTENT_2" in result.output
+    assert "list the links under data_repository_associations in cdk.json" in result.output
     update.assert_not_called()
 
 

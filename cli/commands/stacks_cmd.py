@@ -2194,8 +2194,24 @@ def fsx_status(config: Any, region: Any) -> None:
         else:
             formatter.print_info("Global FSx config:")
         formatter.print(fsx_config)
+        associations = fsx_config.get("data_repository_associations")
+        if associations and config.output_format == "table":
+            formatter.print_info(f"Data repository associations ({len(associations)}):")
+            formatter.print([_fsx_association_row(association) for association in associations])
     except Exception as e:
         raise GCOError(f"Failed to get FSx config: {e}") from e
+
+
+def _fsx_association_row(association: Mapping[str, Any]) -> dict[str, Any]:
+    """One data repository association as a table row, its event lists joined."""
+    return {
+        "file_system_path": association["file_system_path"],
+        "data_repository_path": association["data_repository_path"],
+        "auto_import": ", ".join(association["auto_import"]) or "off",
+        "auto_export": ", ".join(association["auto_export"]) or "off",
+        "batch_import_metadata_on_create": association["batch_import_metadata_on_create"],
+        "imported_file_chunk_size_mib": association["imported_file_chunk_size_mib"],
+    }
 
 
 #: Per-unit storage throughput (MB/s per TiB) FSx for Lustre accepts for each
@@ -2238,7 +2254,10 @@ _FSX_THROUGHPUT_CHOICES: dict[str, tuple[tuple[int, ...], int]] = {
 )
 @click.option(
     "--import-path",
-    help="S3 path for data import (s3://bucket/prefix); not with PERSISTENT_2",
+    help=(
+        "S3 path for data import (s3://bucket/prefix); not with PERSISTENT_2, which links "
+        "to S3 through data_repository_associations in cdk.json"
+    ),
 )
 @click.option(
     "--export-path",
@@ -2267,9 +2286,16 @@ def fsx_enable(
     PERSISTENT_1's 200). SCRATCH file systems have no such setting, so none
     is written for them and the option is refused.
 
+    --import-path and --export-path are the file system's own link to S3,
+    which PERSISTENT_2 does not take: link a PERSISTENT_2 file system by
+    listing its data_repository_associations in cdk.json instead (see
+    docs/CUSTOMIZATION.md).
+
     The command writes the configuration it shows: an option you leave out
     is removed from the block, so an import path, export path or throughput
-    from an earlier run does not carry over.
+    from an earlier run does not carry over. Keys it has no option for, such
+    as file_system_type_version and data_repository_associations, stay as
+    they are.
 
     \b
     Examples:
@@ -2290,8 +2316,10 @@ def fsx_enable(
         raise GCOError(
             "--import-path and --export-path do not work with PERSISTENT_2: FSx for "
             "Lustre links a PERSISTENT_2 file system to S3 only through data repository "
-            "associations, which GCO does not create. Use --deployment-type PERSISTENT_1 "
-            "or SCRATCH_2 for a file system linked to S3"
+            "associations. Leave both out and list the links under "
+            "data_repository_associations in cdk.json (the fsx_lustre block, or the Region's "
+            "fsx_lustre_regions entry; see docs/CUSTOMIZATION.md), or use --deployment-type "
+            "PERSISTENT_1 or SCRATCH_2"
         )
 
     choices = _FSX_THROUGHPUT_CHOICES.get(deployment_type)
@@ -2342,7 +2370,9 @@ def fsx_enable(
         # The options left out are removed, so the block holds what the
         # summary above showed: an import path, export path or PERSISTENT
         # throughput written by an earlier run does not linger, and the
-        # deprecated node_group key goes.
+        # deprecated node_group key goes. Only keys of fsx_settings are
+        # removed, so the ones the command has no option for
+        # (file_system_type_version, data_repository_associations) stay.
         unset = [key for key, value in fsx_settings.items() if value is None]
         update_fsx_config(fsx_settings, region, remove=[*unset, "node_group"])
         formatter.print_success(f"FSx for Lustre enabled in cdk.json for {scope}")
