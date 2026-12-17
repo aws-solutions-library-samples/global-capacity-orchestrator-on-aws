@@ -624,6 +624,8 @@ Everything GCO does, grouped by area; expand one for the details and its guide.
   `gco capacity check` uses the last two hours of them in its On-Demand estimate, a signal no EC2 API gives ([launch outcomes](lambda/capacity-poller/README.md#launch-outcomes))
 - **Capacity Block alerts**: with `historical.capacity_block_alerts` on, the poller publishes to an SNS topic (the global stack's `CapacityBlockAlertTopicArn` output) when Capacity Block offerings appear for a watched instance type.
   Each message covers one Region and gives the `gco capacity find-blocks` command for each new offer ([Capacity Block alerts](lambda/capacity-poller/README.md#capacity-block-alerts))
+- **Capacity providers**: `gco capacity providers` lists the read-only capacity sources GCO can read and `gco capacity provider NAME` reads one: the built-in `runai` (an [NVIDIA Run:ai](docs/RUNAI.md) control plane) or any provider an installed Python package registers in the `gco.capacity_providers` entry-point group.
+  Their rows are observations, never submitted to and never ranked with AWS Regions ([how to write one](cli/capacity/providers/README.md), [ADR 0007](docs/adr/0007-capacity-provider-interface.md))
 - **Slurm on AWS PCS**: the `pcs` block has the regional stack create a managed [AWS Parallel Computing Service](docs/PCS.md) cluster (node groups with EFA, placement groups, Spot and Capacity Blocks, queues, a login node over SSM, shared EFS home) or connect to one you run;
   `gco slurm <command> --backend pcs`, the `/api/v1/slurm/*` routes and the `slurm_*` MCP tools work against it exactly as against Slinky
 - **Capacity-aware Slurm placement**: `gco slurm submit --auto-region` and `gco capacity recommend-region --backend pcs` rank the Regions running AWS PCS on cluster health, node-group headroom and the Slurm queue, and, where no Slurm node is idle, on how likely EC2 is to launch the nodes.
@@ -687,6 +689,8 @@ Everything GCO does, grouped by area; expand one for the details and its guide.
 <details>
 <summary><b>Operations</b>: Autopilot, cost visibility and analytics, Spot-aware scheduling, MLflow, monitoring, tracing, GitOps, Crossplane and EKS Capabilities</summary>
 
+- **In-place upgrades** (opt-in): `gco upgrade --in-place` moves a deployment to a new release without destroying the regional stacks.
+  It updates each stack through a change set that runs only when it neither deletes nor replaces a stateful resource, and stops before the first one that would; see [In place, without a teardown](docs/UPGRADING.md#in-place-without-a-teardown)
 - **[Multi-engine Autopilot](docs/AUTOPILOT.md)**: launch Claude Code by default with `gco autopilot`, OpenAI Codex with `gco autopilot --engine codex`, or OpenCode with `gco autopilot --engine opencode`; every engine uses Amazon Bedrock with the GCO MCP server and recommended companion MCPs preconfigured
 - **Cost visibility**: Track spend by service, region, and workload via [Cost Explorer](https://docs.aws.amazon.com/cost-management/latest/userguide/ce-what-is.html) integration
 - **Cost monitoring & analytics** (on by default): per-cluster [OpenCost](https://opencost.io/) with a [Grafana](https://grafana.com/docs/grafana/latest/) cost dashboard, scheduled [Parquet](https://parquet.apache.org/docs/) cost reports to a central S3 bucket, and cross-region [Athena](https://docs.aws.amazon.com/athena/latest/ug/what-is.html) analytics via `gco costs k8s` —

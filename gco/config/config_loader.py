@@ -3833,10 +3833,12 @@ class ConfigLoader:
         auto_import_policy = _require_choice(
             path_of("auto_import_policy"), merged["auto_import_policy"], FSX_AUTO_IMPORT_POLICIES
         )
+        # .get(): during ``gco upgrade`` FSX_LUSTRE_DEFAULTS can be the previous
+        # release's, which has no such key. Absent means no association.
         associations_path = path_of("data_repository_associations")
         try:
             associations = resolve_data_repository_associations(
-                merged["data_repository_associations"], associations_path
+                merged.get("data_repository_associations"), associations_path
             )
         except FsxConfigError as exc:
             raise ConfigValidationError(str(exc)) from exc

@@ -100,6 +100,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [`gco capacity recommend-region` weighs where a job's input data is](#gco-capacity-recommend-region-weighs-where-a-jobs-input-data-is)
   - [The AWS PCS Region ranking reads an EC2 launch outlook](#the-aws-pcs-region-ranking-reads-an-ec2-launch-outlook)
   - [`gco inference invoke` and `health` send a request to a Region that runs the endpoint](#gco-inference-invoke-and-health-send-a-request-to-a-region-that-runs-the-endpoint)
+  - [`gco upgrade --in-place` updates the stacks without a teardown](#gco-upgrade---in-place-updates-the-stacks-without-a-teardown)
   - [`gco stacks synth --no-quiet`](#gco-stacks-synth---no-quiet)
   - [`gco tasks`, `gco mission` and `gco swarm` error lines](#gco-tasks-gco-mission-and-gco-swarm-error-lines)
   - [AWS calls that give up sooner on an unreachable endpoint](#aws-calls-that-give-up-sooner-on-an-unreachable-endpoint)
@@ -2816,6 +2817,20 @@ Since the release after v9.11.1.
   To keep the global path for one command, pass `--global-api` (`gco --global-api inference invoke my-llm -p "Hello"`).
   A script that matched the old 404 text must match the new detail.
   See [Requests That Name No Region](INFERENCE.md#requests-that-name-no-region).
+
+### `gco upgrade --in-place` updates the stacks without a teardown
+
+Since the release after v9.11.1.
+
+- **What happened.** `gco upgrade` deletes every regional stack and recreates it, which takes 45 to 90 minutes per Region and deletes the data those stacks own, even when a release changes nothing that needs a rebuild.
+- **What changed.** `gco upgrade --in-place` is a new, opt-in way to run the stack half of the upgrade: no teardown, and every stack, in deploy-all order, is updated through a change set that runs only when none of its changes can delete or replace a stateful resource.
+  The first change set that can is deleted without running, and the command stops with exit status 1, naming the blocking resources, the stacks it updated and the ones it did not reach; it never falls back to the teardown.
+  `gco upgrade --check --in-place` previews the verdict for every deployed stack when the checkout already holds the release.
+  Plain `gco upgrade` is unchanged, and stays the default.
+  [In place, without a teardown](#in-place-without-a-teardown) has the rule and what it cannot know.
+- **What to do.** Nothing, unless you want the in-place path.
+  The stack cycle runs in the CLI that starts the upgrade, so the upgrade to this release itself cannot use `--in-place`: run it the usual way, or move the checkout and install yourself and run `gco upgrade --in-place --skip-checkout` from a new shell, as that section shows.
+  From this release on, `gco upgrade --in-place` moves to later releases directly.
 
 ### `gco stacks synth --no-quiet`
 
