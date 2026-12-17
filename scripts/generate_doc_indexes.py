@@ -538,6 +538,7 @@ FILE_INDEX_END = "<!-- END FILE INDEX -->"
 #: ``BEGIN FILE INDEX`` … ``END FILE INDEX`` block; tests/test_directory_readmes.py
 #: fails for a README that carries the markers without being listed here.
 FILE_INDEX_READMES: tuple[str, ...] = (
+    "cli/capacity/providers/README.md",
     "cli/dashboard/README.md",
     "cli/dashboard/app_pages/README.md",
     "cli/dashboard/views/README.md",

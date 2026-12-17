@@ -572,6 +572,7 @@ modules = [
     "test_capacity_launch_outlook.py",
     "test_capacity_poller_handler.py",
     "test_capacity_poller_stack.py",
+    "test_capacity_providers.py",
     "test_capacity_reservations.py",
     "test_capacity_runai.py",
     "test_capture_monitoring_screenshots.py",

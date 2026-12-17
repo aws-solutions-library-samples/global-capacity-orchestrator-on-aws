@@ -1955,6 +1955,103 @@ def runai_capacity(
     print(runai.render_table(report))
 
 
+@capacity.command("providers")
+@pass_config
+def capacity_providers(config: Any) -> None:
+    """List the capacity providers 'gco capacity provider' can run.
+
+    A capacity provider is a read-only capacity source. The built-in runai
+    reads an NVIDIA Run:ai control plane, and an installed Python package can
+    add others through the gco.capacity_providers entry-point group. Listing
+    imports none of them, so a package's provider is described by the
+    package's summary. A package's provider that takes a built-in name is
+    shadowed and ignored, a name two packages register runs for neither
+    (duplicate), and a name that is not lowercase letters, digits and hyphens
+    is ignored (invalid-name); stderr says why for each one ignored.
+
+    \b
+    Examples:
+        gco capacity providers
+        gco --output json capacity providers
+    """
+    from ..capacity.providers import registry
+
+    formatter = get_output_formatter(config)
+    discovery = registry.discover()
+    formatter.print(
+        [entry.to_dict() for entry in discovery.entries],
+        columns=["name", "source", "status", "description"],
+    )
+    for warning in discovery.warnings():
+        formatter.print_warning(warning)
+
+
+def _provider_options(
+    ctx: click.Context, param: click.Parameter, values: tuple[str, ...]
+) -> dict[str, str]:
+    """Parse repeatable ``--option KEY=VALUE`` pairs.
+
+    A pair without ``=`` or without a key, and a key given twice, are refused
+    before the provider runs. The value may be empty and may contain ``=``.
+    """
+    options: dict[str, str] = {}
+    for value in values:
+        key, separator, item = value.partition("=")
+        if not separator or not key:
+            raise click.BadParameter(f"{value!r} is not KEY=VALUE", ctx=ctx, param=param)
+        if key in options:
+            raise click.BadParameter(f"{key!r} is given twice", ctx=ctx, param=param)
+        options[key] = item
+    return options
+
+
+@capacity.command("provider")
+@click.argument("name")
+@click.option(
+    "--option",
+    "options",
+    multiple=True,
+    metavar="KEY=VALUE",
+    callback=_provider_options,
+    help="An option for the provider, as KEY=VALUE; each provider documents its own",
+)
+@pass_config
+def capacity_provider(config: Any, name: str, options: dict[str, str]) -> None:
+    """Read capacity from one capacity provider (read-only).
+
+    Runs provider NAME ('gco capacity providers' lists them) once and prints
+    its rows as a table, or its whole report with --output json; its warnings
+    go to stderr. The rows are observations: nothing is submitted, and they
+    are not part of the AWS Region ranking ('recommend-region'). A package's
+    provider runs inside this process, with access to its environment and
+    credentials, so install only providers you trust.
+
+    The built-in runai reads the control plane 'gco capacity runai' reads,
+    configured the same way (the GCO_RUNAI_* variables); its options are
+    cluster, node-pool, gpu-count, project and page-size, that command's flags.
+
+    \b
+    Examples:
+        gco capacity provider runai
+        gco capacity provider runai --option gpu-count=4 --option project=team-a
+        gco --output json capacity provider runai --option node-pool=h100
+    """
+    from ..capacity.providers import ProviderError, registry, render_table
+
+    formatter = get_output_formatter(config)
+    try:
+        result = registry.run(name, options)
+    except ProviderError as exc:
+        raise GCOError(str(exc)) from exc
+    if config.output_format == "table":
+        heading = f"Capacity provider {name} ({result.entry.source}): {result.description}"
+        print(render_table(result.report, heading))
+    else:
+        formatter.print(result.to_dict())
+    for warning in result.report.warnings:
+        formatter.print_warning(warning)
+
+
 @capacity.command("reserve")
 @click.option(
     "--offering-id",
