@@ -34,6 +34,7 @@ registered groups; this table only says what each module owns.
 | `crossplane_cmd.py` | `gco crossplane ...` | Self-managed Crossplane (cdk.json helm.crossplane) and its Crossview dashboard. | [reference](../../docs/CLI.md#crossplane-commands) |
 | `dag_cmd.py` | `gco dag ...` | Run multi-step job pipelines with dependencies. | [reference](../../docs/CLI.md#dag-commands) |
 | `dashboard_cmd.py` | `gco dashboard ...` | Run the local web dashboard for the whole fleet (`cli/dashboard/`), in its own container or in this process. | [reference](../../docs/CLI.md#dashboard-commands) |
+| `datasets_cmd.py` | `gco datasets ...` | Copy S3 datasets into each Region's persistent bucket and find the copies. | [reference](../../docs/CLI.md#datasets-commands) |
 | `deps_cmd.py` | `gco deps ...` | Dependency maintenance (update scans, NodePool registry freshness). | [reference](../../docs/CLI.md#deps-commands) |
 | `examples_cmd.py` | `gco examples ...` | Validate the shipped example manifests. | [reference](../../docs/CLI.md#examples-commands) |
 | `files_cmd.py` | `gco files ...` | Manage file systems (EFS/FSx). | [reference](../../docs/CLI.md#files-commands) |

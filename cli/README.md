@@ -23,6 +23,7 @@ The `gco` command-line interface for managing GCO infrastructure, jobs, inferenc
 | `inference.py` | Inference endpoint deployment, scaling, canary, and invocation |
 | `models.py` | Model weight upload, listing, and [S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html) URI management |
 | `storage.py` | Human-friendly GCO S3 bucket discovery (including each Region's persistent bucket) and incremental download/upload sync |
+| `datasets.py` | Dataset copies behind `gco datasets`: server-side, incremental copies of an S3 prefix into `datasets/<name>/` of each Region's persistent bucket, the manifest written after a sync without failures, `list`/`status`/`delete`, and `dataset_locations(name)`, the Regions that hold a complete copy ([docs](../docs/REGIONAL_PERSISTENT_BUCKET.md#datasets)) |
 | `ecr_replication.py` | Guard around the global stack's ECR replication configuration: refuses deploys and destroys that would delete or overwrite replication rules GCO did not create, and removes only GCO's rule after the global stack is destroyed |
 | `ecr_lifecycle.py` | Puts the project's ECR lifecycle policy (`gco/ecr_lifecycle_policy.py`) on repositories that have none, never replacing one: the repository `gco images init` (and `build`/`push`) finds, the image mirror's repositories and, after every successful regional `gco stacks deploy`, each `<project>/*` repository of the Region |
 | `status.py` | Fleet-wide status document assembly: independent section gathers, findings, degradation model |
@@ -73,6 +74,7 @@ Click command definitions that wire CLI flags to the business logic above.
 | `crossplane_cmd.py` | `gco crossplane status`, `open`, `screenshot` |
 | `dag_cmd.py` | `gco dag ...` |
 | `dashboard_cmd.py` | `gco dashboard start`, `serve`, `status`, `open`, `logs`, `stop` |
+| `datasets_cmd.py` | `gco datasets sync`, `list`, `status`, `uri`, `delete` |
 | `deps_cmd.py` | `gco deps scan` |
 | `examples_cmd.py` | `gco examples ...` |
 | `files_cmd.py` | `gco files ...` |
@@ -109,11 +111,15 @@ GPU capacity checking, region recommendation, and AI-powered advisory.
 | `advisor.py` | AI-powered capacity recommendations via Amazon [Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/what-is-bedrock.html) |
 | `backends.py` | Per-Region SageMaker HyperPod and AWS PCS capacity (cluster health, HyperPod GPU pool, PCS node-group headroom and Slurm queue) behind `recommend-region --backend` |
 | `blocks.py` | Capacity Block search primitives: duration math, instance-type normalization, offering pricing, de-dup and sort helpers |
+| `data_locality.py` | Where a job's input data is (`--data`, `--dataset`) and what moving it into each Region would cost, priced with the AWS Price List; the data term the Region ranking weighs |
 | `history.py` | DynamoDB-backed time-series store behind `gco capacity history` |
+| `launch_outlook.py` | How likely EC2 is to launch each Region's PCS nodes (Spot placement score or On-Demand estimate, by node-group purchase option), scored by the PCS ranking |
 | `models.py` | Data models for capacity responses |
 | `multi_region.py` | Cross-region capacity aggregation and comparison, including the HyperPod- and PCS-only rankings |
 | `placement.py` | What a manifest asks of a Region (HyperPod routing, GPUs requested), read by `gco jobs submit-sqs --auto-region` |
+| [`providers/`](capacity/providers/README.md) | Capacity providers, read-only capacity sources behind `gco capacity providers` and `gco capacity provider NAME`: the contract, the registry of built-in and package-registered providers, and the built-in `runai` |
 | `runai.py` | Read-only GPU capacity from an NVIDIA Run:ai control plane (`gco capacity runai`): node pools' free and whole GPUs, GPU models matched to EC2 families, project quota headroom |
+| `stay_or_move.py` | Whether to wait for capacity where a job's data is or move the data (`gco capacity stay-or-move`): each Region's transfer, copy storage, compute and wait priced from the AWS Price List and EC2, and the break-even wait against staying |
 | `traffic_dial.py` | Manual Global Accelerator traffic-dial controls (`gco capacity traffic-dial show`, `set`, `clear`) |
 | `training_plans.py` | SageMaker Training Plan offering search and account listing (`gco capacity find-training-plans`, `training-plans`): the reserved capacity HyperPod instance groups launch into |
 

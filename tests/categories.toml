@@ -23,6 +23,8 @@ modules = [
     "test_autopilot_ci_contract.py",
     "test_cdk_json_paths.py",
     "test_cli.py",
+    "test_datasets.py",
+    "test_datasets_cmd.py",
     "test_log_redaction.py",
     "test_quotas.py",
     "test_quotas_cmd.py",
@@ -33,6 +35,7 @@ modules = [
     "test_storage_reserved_prefixes.py",
     "test_storage_s3_inventory.py",
     "test_upgrade.py",
+    "test_upgrade_in_place.py",
 ]
 
 [[category]]
@@ -152,7 +155,9 @@ modules = [
     "test_regional_stack.py",
     "test_regional_stack_feature_gap_coverage.py",
     "test_regional_stack_tracing.py",
+    "test_stack_change_safety.py",
     "test_stack_enabled_flags.py",
+    "test_stack_in_place.py",
     "test_stack_state_matrix.py",
     "test_stacks.py",
     "test_stacks_destroy_hardening.py",
@@ -170,6 +175,7 @@ modules = [
     "test_code_diagrams_generator.py",
     "test_diagram_artifact_contract.py",
     "test_infra_diagrams_generator.py",
+    "test_reference_diagrams_generator.py",
 ]
 
 [[category]]
@@ -565,10 +571,14 @@ modules = [
     "test_capacity_history_cli.py",
     "test_capacity_history_config.py",
     "test_capacity_image_policy_matrix.py",
+    "test_capacity_launch_outcomes.py",
+    "test_capacity_launch_outlook.py",
     "test_capacity_poller_handler.py",
     "test_capacity_poller_stack.py",
+    "test_capacity_providers.py",
     "test_capacity_reservations.py",
     "test_capacity_runai.py",
+    "test_capacity_stay_or_move.py",
     "test_capture_monitoring_screenshots.py",
     "test_cli_config.py",
     "test_cli_inference_models.py",
@@ -597,6 +607,8 @@ modules = [
     "test_cross_region_aggregator_extended.py",
     "test_crossplane_cli.py",
     "test_dag.py",
+    "test_data_aware_placement.py",
+    "test_data_locality.py",
     "test_dcgm_exporter_metrics.py",
     "test_default_bedrock_model_consistency.py",
     "test_drift_detection.py",
@@ -610,6 +622,7 @@ modules = [
     "test_example_architecture_pins.py",
     "test_example_disruption_tolerance.py",
     "test_feature_enablement_overrides.py",
+    "test_fsx_data_repository_associations.py",
     "test_ga_registration.py",
     "test_gateway_health_check_config.py",
     "test_gateway_route_coverage.py",

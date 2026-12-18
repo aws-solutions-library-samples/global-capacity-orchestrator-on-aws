@@ -1293,9 +1293,10 @@ surfaces version drift as a single rolling issue.
 
 ### Keep the diagrams current
 
-`diagrams/generate.py` is the canonical driver for the per-stack CDK views,
-the per-function code flowcharts, and the API spec sheets. Refresh the
-catalogues whenever architecture, a charted flow, an HTTP route or model, an
+`diagrams/generate.py` is the canonical driver for the reference architecture
+figures, the per-stack CDK views, the per-function code flowcharts, and the
+API spec sheets. Refresh the catalogues whenever architecture, a NodePool or
+`gco-system` service manifest, a charted flow, an HTTP route or model, an
 API Gateway method or an HTTPRoute rule changes (for the API sheets, refresh
 the documents first — `python scripts/generate_openapi.py`,
 `python scripts/generate_api_gateway_openapi.py`,

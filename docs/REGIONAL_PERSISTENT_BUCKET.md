@@ -13,6 +13,7 @@ been rebuilt.
 - [What deletes it](#what-deletes-it)
 - [Staging data before an upgrade](#staging-data-before-an-upgrade)
 - [Discovery and permissions](#discovery-and-permissions)
+- [Datasets](#datasets)
 - [Removing a Region or turning it off](#removing-a-region-or-turning-it-off)
 
 ## Overview
@@ -88,6 +89,8 @@ days, for example `14`, and run `gco stacks deploy-all -y`. S3 then expires
 every object that many days after it was written, existing objects included,
 and keeps the expired version for another 30 days as a noncurrent version.
 Set it back to `null` to keep objects again.
+
+The rules apply to the dataset copies under `datasets/` too: [Datasets](#datasets) says what expiry does to a copy.
 
 ## What deletes it
 
@@ -211,6 +214,61 @@ one you run `gco storage sync` with, needs the same S3 permissions on the
 bucket and the same KMS permissions on the key in its own IAM policy.
 `gco storage s3-inventory` lists the bucket and its access-logs bucket for
 every configured Region, deployed or not.
+
+## Datasets
+
+`gco datasets sync` copies a dataset, the objects under one S3 prefix, into this bucket in each Region you name ([CLI.md → Datasets Commands](CLI.md#datasets-commands)).
+Jobs in a Region then read that Region's copy, which crosses no Region boundary and survives `gco upgrade`.
+S3 makes the copies server-side, once per sync: nothing replicates the source afterwards, so run the sync again when the source changes.
+
+A dataset named `imagenet` lives under `datasets/imagenet/`, each object under its key relative to the source prefix: with the source `s3://my-datasets/imagenet/`, the object `train/shard-000.tar` becomes `datasets/imagenet/train/shard-000.tar`.
+The `datasets/` prefix belongs to these copies, and `gco storage s3-inventory` reports it among the bucket's `reserved_prefixes`; stage other data under other prefixes.
+
+The manifest, `datasets/<name>/.gco-dataset.json`, is written after the last copy of a sync that had no failures:
+
+| Field | Value |
+|-------|-------|
+| `source` | The source, `s3://<bucket>/<prefix>/` |
+| `source_region` | The source bucket's Region |
+| `object_count` | The objects the sync found under the source |
+| `total_bytes` | Their total size in bytes |
+| `synced_at` | When the sync listed the source, in UTC (`2026-12-04T03:00:00Z`) |
+| `gco_version` | The version of `gco` that ran the sync |
+
+A copy with a manifest is complete: it held every object of the source as the sync listed it.
+A sync that changes a copy deletes the manifest first and writes it again last, so while a sync runs, and after one that failed, the copy has no manifest and `gco datasets list` and `gco datasets status` report it as incomplete.
+Without `--delete`, objects that the source no longer has stay in the copy, and the manifest does not count them.
+
+A job in `gco-jobs` running as `gco-service-account` reads a copy through the grants and the ConfigMap that [Discovery and permissions](#discovery-and-permissions) describes: `persistentBucketName` and `persistentBucketRegion` name the bucket, and the dataset is under `datasets/<name>/`.
+In this container, Kubernetes expands `DATASET_URI` to the copy of `imagenet` in the pod's Region, which an S3 client in the Region that `persistentBucketRegion` names reads:
+
+```yaml
+      containers:
+      - name: train
+        envFrom:
+        - configMapRef:
+            name: gco-regional-persistent-bucket
+        env:
+        - name: DATASET_URI
+          value: s3://$(persistentBucketName)/datasets/imagenet/
+```
+
+`gco datasets uri imagenet -r us-east-1` prints that URI for one Region, for a manifest that names the bucket directly.
+`gco capacity recommend-region --dataset imagenet` and `gco jobs submit-sqs --auto-region --dataset imagenet` count every Region with a complete copy as holding the dataset, so the Region ranking prefers those Regions over one that would pull it across a Region boundary ([CLI.md → recommend-region](CLI.md#gco-capacity-recommend-region)).
+`gco capacity stay-or-move --dataset imagenet` counts those Regions as holding it too, and prices waiting for capacity in one of them against copying the dataset to a Region that has capacity ([CLI.md → stay-or-move](CLI.md#gco-capacity-stay-or-move)).
+The bucket keeps its name across `gco upgrade`, so the URI stays valid.
+
+The sync sends no encryption settings, so every copy is encrypted with this bucket's KMS key, whatever the source used.
+Reading a source whose objects are SSE-KMS encrypted needs `kms:Decrypt` on the source's key for whoever runs the sync.
+
+The [lifecycle rules](#expiry) apply to the copies like to any other object:
+
+- With `expiration_days` set, each object of a copy expires that many days after the sync that copied it, and a later sync that skips the object does not renew it.
+  The next sync copies an expired object again, but until then the copy lacks it while its manifest, written by that later sync, stays.
+  Keep `expiration_days` at `null` in Regions that hold datasets, or sync more often than the objects expire; `gco datasets sync` warns when the bucket expires objects.
+- An object that a sync overwrites or deletes (`--delete`), or that `gco datasets delete` deletes, stays as a noncurrent version for 30 days, billed as storage, before it expires.
+
+The copies go where the bucket goes ([What deletes it](#what-deletes-it)): they survive `gco upgrade` and `gco stacks destroy-all --keep-control-plane`, and a full `gco stacks destroy-all` deletes them.
 
 ## Removing a Region or turning it off
 

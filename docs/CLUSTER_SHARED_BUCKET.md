@@ -332,10 +332,13 @@ an AWS region boundary**.
 
 What this means in practice:
 
-- Inter-region `GET`/`PUT`/`HEAD` and `LIST` requests incur data-
-  transfer charges on the response (inbound to the region where the
-  pod runs). AWS charges for inter-region transfer are per GB, small
-  but non-zero.
+- Object data that crosses the boundary is billed as inter-region
+  data transfer, per GB, in both directions: a `GET`'s object on its
+  way to the pod and a `PUT`'s object on its way to the bucket. `HEAD`
+  and `LIST` move little data. AWS charges for inter-region transfer
+  are small but non-zero; see
+  [Amazon S3 pricing](https://aws.amazon.com/s3/pricing/) for the
+  rates.
 - API-call count, not bytes, drives most of the marginal cost for
   metadata-heavy workloads (many small files). Batch into fewer
   larger objects.
@@ -356,10 +359,22 @@ Recommendations:
 - **Bulk uploads**: batch many small objects into one tarball or
   [Parquet](https://parquet.apache.org/docs/) file before uploading — one cross-region `PUT` is cheaper
   than thousands.
+- **Choosing where a job runs**: `gco capacity recommend-region --data s3://BUCKET/PREFIX` (and `gco jobs submit-sqs --auto-region --data ...`) weighs what each Region would pay to pull that data, priced with the AWS Price List, against its capacity ([CLI.md → recommend-region](CLI.md#gco-capacity-recommend-region)).
+  When the Region holding the data has no capacity yet, `gco capacity stay-or-move --data s3://BUCKET/PREFIX` prices waiting there against copying the data out, with the break-even wait ([CLI.md → stay-or-move](CLI.md#gco-capacity-stay-or-move)).
 - **Multi-region read patterns**: if every region needs the same
-  large dataset, replicate into the regional S3 bucket (owned by the
-  regional stack) via S3 Cross-Region Replication or a scheduled copy
-  job, and keep `Cluster_Shared_Bucket` as the control-plane handoff.
+  large dataset, copy it into each region's
+  [persistent bucket](REGIONAL_PERSISTENT_BUCKET.md#datasets) with
+  `gco datasets sync`, and keep `Cluster_Shared_Bucket` as the
+  control-plane handoff. The sync copies server-side and
+  incrementally, the copies survive `gco upgrade`, and a job finds
+  its region's copy under `datasets/<name>/`
+  ([CLI.md → Datasets Commands](CLI.md#datasets-commands)). It copies
+  when you run it: for continuous copies, set up S3 Cross-Region
+  Replication or a scheduled copy job, and point it at the persistent
+  bucket too. The upgrade recreates the regional stack, and with it
+  `Regional_Shared_Bucket` under a new name, so a replication rule or
+  copy job that writes to that bucket has to be pointed at the new one
+  after every upgrade.
 
 The example manifests print `sharedBucketRegion` at startup so operators
 can confirm the region-crossing behavior in practice.

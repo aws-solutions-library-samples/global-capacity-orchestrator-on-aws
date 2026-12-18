@@ -31,6 +31,7 @@ from aws_cdk import aws_iam as iam
 from aws_cdk import aws_kms as kms
 from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_s3 as s3
+from aws_cdk import aws_sns as sns
 from aws_cdk import aws_ssm as ssm
 from constructs import Construct
 
@@ -521,8 +522,10 @@ class GCOGlobalStack(Stack):
         gated by ``historical.enabled`` in cdk.json. It provisions a DynamoDB
         time-series table plus an EventBridge-scheduled Lambda that snapshots
         capacity signals (spot score, spot price, AZ coverage, capacity-block
-        availability) for the watched instance types across the enabled regions,
-        reusing this stack's DynamoDB/encryption conventions.
+        availability and, with ``historical.launch_outcomes``, the account's
+        launch outcomes from CloudTrail) for the watched instance types across
+        the enabled regions, reusing this stack's DynamoDB/encryption
+        conventions. ``historical.capacity_block_alerts`` adds the alert topic.
         """
         from aws_cdk import aws_events_targets as events_targets
         from aws_cdk import aws_sqs as sqs
@@ -560,6 +563,11 @@ class GCOGlobalStack(Stack):
         # sibling fields above.
         block_duration_hours = int(historical["capacity_block_duration_hours"])
         long_block_duration_hours = int(historical["capacity_block_long_duration_hours"])
+        # Capacity Block alerts, off unless enabled; the getter merges the
+        # block's keys over their defaults too.
+        alerts = historical["capacity_block_alerts"]
+        # The account's launch outcomes, read from CloudTrail (on by default).
+        launch_outcomes = bool(historical["launch_outcomes"])
         # Serialized with compact separators: Lambda caps the whole environment
         # at 4 KB, and the pool catalog plus the watch list are the two big
         # values (~2.9 KB total today). ``spot_score_target_capacities`` is
@@ -644,6 +652,28 @@ class GCOGlobalStack(Stack):
                 resources=["*"],
             )
         )
+        if launch_outcomes:
+            poller_role.add_to_policy(
+                iam.PolicyStatement(
+                    effect=iam.Effect.ALLOW,
+                    # The CreateFleet events of each polled Region, from
+                    # CloudTrail's event history.
+                    actions=["cloudtrail:LookupEvents"],
+                    resources=["*"],
+                )
+            )
+        alert_environment: dict[str, str] = {}
+        if alerts["enabled"]:
+            alert_topic = self._create_capacity_block_alert_topic()
+            # sns:Publish on this topic only.
+            alert_topic.grant_publish(poller_role)
+            alert_environment = {
+                "CAPACITY_BLOCK_ALERT_TOPIC_ARN": alert_topic.topic_arn,
+                # Empty means every watched type.
+                "CAPACITY_BLOCK_ALERT_INSTANCE_TYPES": ",".join(
+                    dict.fromkeys(alerts["instance_types"])
+                ),
+            }
 
         self.capacity_poller_lambda = lambda_.Function(
             self,
@@ -670,6 +700,10 @@ class GCOGlobalStack(Stack):
                 "CAPACITY_BLOCK_LONG_DURATION_HOURS": str(long_block_duration_hours),
                 "SPOT_SCORE_TARGET_CAPACITIES": spot_score_target_capacities_env,
                 "INSTANCE_POOLS": instance_pools_env,
+                # The launch-outcome window is one poll interval long.
+                "CAPACITY_POLL_INTERVAL_MINUTES": str(poll_interval_minutes),
+                "LAUNCH_OUTCOMES_ENABLED": "true" if launch_outcomes else "false",
+                **alert_environment,
             },
             tracing=lambda_.Tracing.ACTIVE,
             description=(
@@ -738,10 +772,11 @@ class GCOGlobalStack(Stack):
                     "reason": (
                         "The EC2 capacity describe/get APIs (DescribeSpotPriceHistory, "
                         "GetSpotPlacementScores, DescribeCapacityBlockOfferings, "
-                        "DescribeCapacityReservations, DescribeAvailabilityZones) do not "
-                        "support resource-level permissions and require a wildcard "
-                        "resource. The DynamoDB index wildcard is scoped to this table's "
-                        "own indexes."
+                        "DescribeCapacityReservations, DescribeAvailabilityZones, "
+                        "DescribeRegions) and CloudTrail LookupEvents do not support "
+                        "resource-level permissions and require a wildcard resource. "
+                        "The DynamoDB index wildcard is scoped to this table's own "
+                        "indexes."
                     ),
                     "appliesTo": [
                         "Resource::*",
@@ -796,6 +831,48 @@ class GCOGlobalStack(Stack):
                 },
             ],
         )
+
+    def _create_capacity_block_alert_topic(self) -> sns.Topic:
+        """The topic the capacity poller notifies when Capacity Block offerings appear.
+
+        Built like the control-plane alert topics
+        (``gco/stacks/control_plane_alarms.py``): TLS-only, SNS without a
+        customer managed key with the encryption findings acknowledged, and
+        its ARN exported as the ``CapacityBlockAlertTopicArn`` output for
+        operators to subscribe to.
+        """
+        from gco.stacks.nag_suppressions import acknowledge_nag_findings
+
+        topic = sns.Topic(
+            self,
+            "CapacityBlockAlertTopic",
+            display_name="GCO (Global Capacity Orchestrator on AWS) Capacity Block Alerts",
+            enforce_ssl=True,
+        )
+        reason = (
+            "The topic carries Capacity Block offering notices: instance types, Regions, "
+            "durations and offering counts that EC2 reports to any account, no workload "
+            "data. It uses SNS without a customer managed key, like the control-plane "
+            "alert topics."
+        )
+        acknowledge_nag_findings(
+            topic,
+            [
+                {"id": "HIPAA.Security-SNSEncryptedKMS", "reason": reason},
+                {"id": "NIST.800.53.R5-SNSEncryptedKMS", "reason": reason},
+                {"id": "PCI.DSS.321-SNSEncryptedKMS", "reason": reason},
+            ],
+        )
+        CfnOutput(
+            self,
+            "CapacityBlockAlertTopicArn",
+            value=topic.topic_arn,
+            description=(
+                "SNS topic the capacity poller notifies when Capacity Block offerings appear "
+                "for a watched instance type; subscribe an endpoint (email, chat, a queue) to it"
+            ),
+        )
+        return topic
 
     def _create_mission_memory(self) -> None:
         """Create the mission-memory table and its directive vector index.

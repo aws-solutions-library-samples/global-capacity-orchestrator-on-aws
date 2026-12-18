@@ -621,19 +621,55 @@ async def test_resolve_upstream_enforces_namespace_boundary(
     assert raised.value.detail == detail
 
 
+_SEVEN_REGIONS = [
+    "us-east-1",
+    "us-east-2",
+    "eu-west-1",
+    "eu-central-1",
+    "ap-south-1",
+    "ap-northeast-1",
+    "sa-east-1",
+]
+
+
 @pytest.mark.parametrize(
-    ("region", "target_regions"),
+    ("region", "target_regions", "where"),
     [
-        ("", ["us-west-2"]),
-        ("us-west-2", "us-west-2"),
-        ("us-west-2", ["us-east-1"]),
+        ("", ["us-west-2"], "this region; it runs in us-west-2"),
+        ("us-west-2", "us-west-2", "us-west-2"),
+        ("us-west-2", ["us-east-1"], "us-west-2; it runs in us-east-1"),
+        ("us-west-2", [], "us-west-2"),
+        ("not a region", ["us-east-1"], "this region; it runs in us-east-1"),
+        (
+            "us-west-2",
+            ["us-east-1", "us-east-1", "eu-west-1"],
+            "us-west-2; it runs in us-east-1, eu-west-1",
+        ),
+        (
+            "us-west-2",
+            ["us-east-1", "<b>x</b>", 7, None, {"r": 1}, "US-EAST-2", "us-gov-west-1"],
+            "us-west-2; it runs in us-east-1, us-gov-west-1",
+        ),
+        ("us-west-2", ["not-a-region", ""], "us-west-2"),
+        (
+            "us-west-2",
+            _SEVEN_REGIONS,
+            "us-west-2; it runs in us-east-1, us-east-2, eu-west-1, eu-central-1, "
+            "ap-south-1 and 2 more",
+        ),
     ],
 )
 async def test_resolve_upstream_hides_endpoints_not_deployed_locally(
     monkeypatch: pytest.MonkeyPatch,
     region: str,
     target_regions: object,
+    where: str,
 ) -> None:
+    """The 404 names this Region and up to five Regions that run the endpoint.
+
+    Only values shaped like Region names reach the caller; anything else in
+    the record's ``target_regions`` is left out of the detail.
+    """
     monkeypatch.setenv("REGION", region)
     monkeypatch.setenv("INFERENCE_NAMESPACE", "gco-inference")
     _install_store(monkeypatch, _running_endpoint(target_regions=target_regions))
@@ -642,7 +678,7 @@ async def test_resolve_upstream_hides_endpoints_not_deployed_locally(
         await proxy._resolve_upstream("model")
 
     assert raised.value.status_code == 404
-    assert raised.value.detail == "Inference endpoint is not deployed in this region"
+    assert raised.value.detail == f"Inference endpoint 'model' is not deployed in {where}"
 
 
 @pytest.mark.parametrize(

@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from aws_cdk import CfnOutput, RemovalPolicy
+import hashlib
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from aws_cdk import CfnOutput, CfnTag, RemovalPolicy
 from aws_cdk import aws_ec2 as ec2
 from aws_cdk import aws_efs as efs
 from aws_cdk import aws_fsx as fsx
@@ -12,8 +16,23 @@ from gco.fsx_lustre_config import default_per_unit_storage_throughput
 from gco.stacks.regional.base import RegionalStackBase
 
 
+def data_repository_association_id(file_system_path: str) -> str:
+    """The construct id, and so the logical ID, of the association of ``file_system_path``.
+
+    A short hash of the (normalized) directory rather than the entry's place
+    in ``data_repository_associations``, so reordering the list in cdk.json
+    keeps every logical ID and CloudFormation replaces no association.
+    """
+    digest = hashlib.sha256(file_system_path.encode("utf-8")).hexdigest()[:10]
+    return f"FsxDataRepositoryAssociation{digest}"
+
+
 class FileSystemsMixin(RegionalStackBase):
-    """EFS and the optional FSx for Lustre file system, with their security groups."""
+    """EFS and the optional FSx for Lustre file system, with their security groups.
+
+    The FSx file system also gets its data repository associations, the
+    links from its directories to S3 that cdk.json lists.
+    """
 
     def _create_efs(self) -> None:
         """Create EFS file system for shared storage across jobs.
@@ -225,6 +244,12 @@ class FileSystemsMixin(RegionalStackBase):
         # This prevents "security group does not permit Lustre LNET traffic" errors
         self.fsx_file_system.node.add_dependency(self.fsx_security_group)
 
+        # Link the directories cdk.json lists to S3 (the only S3 link a
+        # PERSISTENT_2 file system takes).
+        self._create_fsx_data_repository_associations(
+            self.fsx_file_system, fsx_config.get("data_repository_associations") or []
+        )
+
         # Create FSx CSI Driver add-on for Kubernetes integration
         self._create_fsx_csi_driver_addon(self.fsx_file_system)
 
@@ -249,3 +274,43 @@ class FileSystemsMixin(RegionalStackBase):
             value=self.fsx_file_system.attr_lustre_mount_name,
             description="FSx for Lustre Mount Name",
         )
+
+    def _create_fsx_data_repository_associations(
+        self, file_system: fsx.CfnFileSystem, associations: Sequence[Mapping[str, Any]]
+    ) -> None:
+        """One ``AWS::FSx::DataRepositoryAssociation`` per ``data_repository_associations`` entry.
+
+        The entries come validated and normalized from the loader
+        (``gco.fsx_data_repository_associations.resolve_data_repository_associations``). An
+        empty event list leaves its policy out, which FSx reads as that
+        automatic import or export being off, and an association with
+        neither has no ``S3`` property. The tags mirror the file system's
+        ``Project`` tag.
+        See https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-fsx-datarepositoryassociation.html
+        """
+        for association in associations:
+            auto_import = list(association["auto_import"])
+            auto_export = list(association["auto_export"])
+            s3 = fsx.CfnDataRepositoryAssociation.S3Property(
+                auto_import_policy=(
+                    fsx.CfnDataRepositoryAssociation.AutoImportPolicyProperty(events=auto_import)
+                    if auto_import
+                    else None
+                ),
+                auto_export_policy=(
+                    fsx.CfnDataRepositoryAssociation.AutoExportPolicyProperty(events=auto_export)
+                    if auto_export
+                    else None
+                ),
+            )
+            fsx.CfnDataRepositoryAssociation(
+                self,
+                data_repository_association_id(association["file_system_path"]),
+                file_system_id=file_system.ref,
+                file_system_path=association["file_system_path"],
+                data_repository_path=association["data_repository_path"],
+                batch_import_meta_data_on_create=association["batch_import_metadata_on_create"],
+                imported_file_chunk_size=association["imported_file_chunk_size_mib"],
+                s3=s3 if auto_import or auto_export else None,
+                tags=[CfnTag(key="Project", value=self._project_tag())],
+            )

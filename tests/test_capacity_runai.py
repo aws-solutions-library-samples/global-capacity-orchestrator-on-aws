@@ -11,9 +11,9 @@ object without a number read as 0, a missing one as unknown), the whole-GPU
 bound under fractional allocations, filters and fit columns, GPU-model matching
 against the catalog, the table and JSON outputs, environment validation, log
 redaction of the secret and token, the MCP tool's argument list, and the scope
-boundaries: only `capacity_cmd.py` imports the reader, `BACKENDS` has no Run:ai
-entry, and the contract declares exactly the routes the reader calls with every
-field present in the fixtures.
+boundaries: only `capacity_cmd.py` and the built-in `runai` capacity provider
+import the reader, `BACKENDS` has no Run:ai entry, and the contract declares
+exactly the routes the reader calls with every field present in the fixtures.
 
 The transport is proven against ``tests/runai_fake_control_plane.py``, a real
 HTTPS server with its own CA: certificate verification (trusted only through
@@ -890,7 +890,10 @@ def test_only_the_capacity_command_imports_the_reader() -> None:
         for path in (ROOT / top).rglob("*.py")
         if "-build" not in str(path) and _imports_runai(path)
     )
-    assert importers == ["cli/commands/capacity_cmd.py"]
+    assert importers == [
+        "cli/capacity/providers/runai_provider.py",
+        "cli/commands/capacity_cmd.py",
+    ]
 
 
 def test_the_region_ranking_has_no_runai_backend() -> None:

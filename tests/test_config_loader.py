@@ -1517,6 +1517,21 @@ class TestFsxLustreConfig:
                 {"import_path": "s3://a/in", "export_path": "s3://b/out"},
                 r"export_path must use the import_path bucket",
             ),
+            (
+                {"deployment_type": "PERSISTENT_2", "import_path": "s3://data-bucket/in"},
+                r"fsx_lustre\.import_path cannot be used with fsx_lustre\.deployment_type "
+                r"PERSISTENT_2: .* data repository associations\. Remove import_path and "
+                r"export_path and list the links in fsx_lustre\.data_repository_associations",
+            ),
+            (
+                {
+                    "deployment_type": "PERSISTENT_2",
+                    "import_path": "s3://data-bucket/in",
+                    "export_path": "s3://data-bucket/out",
+                },
+                r"fsx_lustre\.import_path cannot be used with fsx_lustre\.deployment_type "
+                r"PERSISTENT_2",
+            ),
             ({"node_groups": {}}, r"fsx_lustre contains unknown key\(s\): fsx_lustre\.node_groups"),
             ("on", r"fsx_lustre must be an object, got str"),
         ],
@@ -1548,6 +1563,35 @@ class TestFsxLustreConfig:
         }
         fsx_config = ConfigLoader(ContextApp(valid_context)).get_fsx_lustre_config()
         assert fsx_config["export_path"] == "s3://data-bucket/results"
+
+    @pytest.mark.parametrize("deployment_type", ["SCRATCH_1", "SCRATCH_2", "PERSISTENT_1"])
+    def test_fsx_s3_link_is_accepted_by_the_types_fsx_links_that_way(
+        self, valid_context, deployment_type
+    ):
+        """Every type but PERSISTENT_2 takes the file system's own import and export path."""
+        valid_context["fsx_lustre"] = {
+            "deployment_type": deployment_type,
+            "import_path": "s3://data-bucket/training",
+            "export_path": "s3://data-bucket/results",
+        }
+        fsx_config = ConfigLoader(ContextApp(valid_context)).get_fsx_lustre_config()
+        assert (fsx_config["deployment_type"], fsx_config["import_path"]) == (
+            deployment_type,
+            "s3://data-bucket/training",
+        )
+
+    def test_fsx_s3_link_is_refused_where_an_overlay_makes_the_type_persistent_2(
+        self, valid_context
+    ):
+        """The message names the block each half of the conflict came from."""
+        valid_context["fsx_lustre"] = {"import_path": "s3://data-bucket/training"}
+        valid_context["fsx_lustre_regions"] = {"us-west-2": {"deployment_type": "PERSISTENT_2"}}
+        with pytest.raises(
+            ConfigValidationError,
+            match=r"fsx_lustre\.import_path cannot be used with "
+            r"fsx_lustre_regions\.us-west-2\.deployment_type PERSISTENT_2",
+        ):
+            ConfigLoader(ContextApp(valid_context))
 
     def test_fsx_region_overlay_errors_name_the_overlay(self, valid_context):
         """A bad value in an overlay names fsx_lustre_regions.<region>, not the global block."""

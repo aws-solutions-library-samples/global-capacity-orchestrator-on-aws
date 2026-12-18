@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import os
 import secrets
+from collections.abc import Iterable, Mapping
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any, Literal, TypedDict, TypeGuard
 
@@ -1275,6 +1276,66 @@ class InferenceManager:
         if result is None:
             self._raise_write_conflict(endpoint_name, "updated")
         return result
+
+
+# ---------------------------------------------------------------------------
+# Where a request for an endpoint goes when the caller names no Region
+# ---------------------------------------------------------------------------
+
+
+def endpoint_target_regions(endpoint: Mapping[str, Any]) -> list[str]:
+    """The record's ``target_regions``: the non-empty names, in order, each once."""
+    targets = endpoint.get("target_regions")
+    if not isinstance(targets, list):
+        return []
+    return list(dict.fromkeys(region for region in targets if isinstance(region, str) and region))
+
+
+def _runs_with_ready_replicas(region_status: Any, region: str) -> bool:
+    """Whether the record says ``region`` is running with at least one ready replica."""
+    status = region_status.get(region) if isinstance(region_status, dict) else None
+    if not isinstance(status, dict) or status.get("state") != "running":
+        return False
+    ready = status.get("replicas_ready")
+    return isinstance(ready, int) and not isinstance(ready, bool) and ready > 0
+
+
+def choose_request_region(
+    endpoint: Mapping[str, Any],
+    deployed_regions: Iterable[str],
+    *,
+    current_region: str | None = None,
+    global_route: bool = True,
+) -> str | None:
+    """The Region to send a request for ``endpoint`` to when the caller named none.
+
+    ``None`` leaves the request where it goes anyway, which is right when
+    that place runs the endpoint: ``current_region`` (the Region regional API
+    mode sends the request to) is one of the endpoint's ``target_regions``,
+    or, for the global API (``current_region`` is ``None``), the target
+    Regions cover every deployed Region, so Global Accelerator can reach no
+    Region without the endpoint. ``global_route`` is ``False`` where the
+    global API serves no inference requests (a partition without Global
+    Accelerator), and a Region is then always chosen.
+
+    The chosen Region is the first target Region, in the record's order,
+    whose recorded status is ``running`` with ready replicas, or the first
+    target Region when none is. A record without target Regions gets
+    ``None``.
+    """
+    targets = endpoint_target_regions(endpoint)
+    if not targets:
+        return None
+    if current_region is not None:
+        if current_region in targets:
+            return None
+    elif global_route and set(deployed_regions) <= set(targets):
+        return None
+    region_status = endpoint.get("region_status")
+    for region in targets:
+        if _runs_with_ready_replicas(region_status, region):
+            return region
+    return targets[0]
 
 
 def get_inference_manager(config: GCOConfig | None = None) -> InferenceManager:

@@ -22,6 +22,13 @@ from ..jobs import (
 )
 from ..kubectl_helpers import kubectl_could_not_connect
 from ..output import confirm, format_job_table, get_output_formatter
+from .capacity_cmd import (
+    check_data_size,
+    data_inputs,
+    data_option,
+    data_size_option,
+    dataset_option,
+)
 from .queue_cmd import (
     allow_local_zones_option,
     keep_warm_option,
@@ -493,6 +500,9 @@ def submit_job_direct(
         "HyperPod is placed only where HyperPod is deployed); ignored with --region"
     ),
 )
+@data_option
+@dataset_option
+@data_size_option
 @pass_config
 def submit_job_sqs(
     config: Any,
@@ -506,6 +516,9 @@ def submit_job_sqs(
     local_zone: Any,
     allow_local_zones: Any,
     auto_region: Any,
+    data_uris: tuple[str, ...],
+    dataset_names: tuple[str, ...],
+    data_size_gb: float | None,
 ) -> None:
     """Submit a job to a regional SQS queue for processing.
 
@@ -523,10 +536,15 @@ def submit_job_sqs(
     pool fits the GPUs the manifest requests; the command fails when no such
     Region exists rather than queueing the job where it could never start.
 
+    With --auto-region, --data (an S3 URI) and --dataset (a gco datasets
+    dataset) name the input the job reads, and the ranking weighs what each
+    Region would have to move of it, as gco capacity recommend-region does.
+
     \b
     Examples:
         gco jobs submit-sqs job.yaml --region us-east-1
         gco jobs submit-sqs job.yaml --auto-region
+        gco jobs submit-sqs job.yaml --auto-region --data s3://my-training-data/tokens/
         gco jobs submit-sqs job.yaml -r us-west-2 --priority 10
     """
     formatter = get_output_formatter(config)
@@ -544,6 +562,12 @@ def submit_job_sqs(
                 param_hint="--label",
             )
         labels[key] = value
+    if (data_uris or dataset_names or data_size_gb is not None) and not auto_region:
+        raise click.UsageError(
+            "--data, --dataset and --data-size-gb are weighed when --auto-region picks the "
+            "Region: add --auto-region"
+        )
+    check_data_size(data_uris, dataset_names, data_size_gb)
     # A --local-zone names its Region, so --auto-region has nothing to choose.
     region = resolve_local_zone_region(local_zone, region)
 
@@ -564,14 +588,19 @@ def submit_job_sqs(
             else:
                 formatter.print_info("Analyzing capacity across regions...")
 
+            inputs = data_inputs(config, data_uris, dataset_names, data_size_gb)
+            weighed: dict[str, Any] = {"data": inputs} if inputs else {}
             checker = get_capacity_checker(config)
             recommendation = checker.recommend_region_for_job(
                 gpu_required=hints.gpu_count > 0,
                 gpu_count=hints.gpu_count,
                 backend=hints.backend,
+                **weighed,
             )
             region = recommendation["region"]
             formatter.print_info(f"Selected region: {region} ({recommendation['reason']})")
+            for note in recommendation.get("data_locality", {}).get("notes", []):
+                formatter.print_warning(f"Input data: {note}")
         elif not region:
             region = config.default_region
 

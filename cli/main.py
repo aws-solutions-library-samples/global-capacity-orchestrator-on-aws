@@ -31,6 +31,7 @@ from .commands import (
     crossplane,
     dag,
     dashboard,
+    datasets,
     deps,
     examples,
     files,
@@ -233,6 +234,7 @@ cli.add_command(nodepools)
 cli.add_command(costs)
 cli.add_command(stacks)
 cli.add_command(storage)
+cli.add_command(datasets)
 cli.add_command(files)
 cli.add_command(config_cmd)
 cli.add_command(analytics)

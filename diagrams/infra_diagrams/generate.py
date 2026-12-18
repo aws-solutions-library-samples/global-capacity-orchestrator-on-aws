@@ -154,8 +154,9 @@ def _run_cdk_dia(
 #: The required cdk.json fields, each at the value ``ConfigLoader``'s getters
 #: fall back to when it is absent. The diagrams synthesize without cdk.json to
 #: show the all-defaults topology, and ``ConfigLoader`` validates every
-#: context, so the required fields are spelled out here; every optional block
-#: is left out and keeps its default.
+#: context, so the required fields are spelled out here. Every optional block
+#: keeps its default except the two at the end, which the shipped cdk.json
+#: turns on and whose resources the views should show.
 _BASE_CONTEXT: dict[str, Any] = {
     "deployment_regions": {
         "global": "us-east-2",
@@ -188,6 +189,10 @@ _BASE_CONTEXT: dict[str, Any] = {
     # On in the shipped cdk.json, so the full views show each Region's
     # persistent-bucket stack.
     "regional_persistent_bucket": {"enabled": True},
+    # Also on in the shipped cdk.json and off when the block is absent: the
+    # global stack's capacity poller, its history table, schedule and
+    # dead-letter queue.
+    "historical": {"enabled": True},
 }
 
 

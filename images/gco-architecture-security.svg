@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="664" viewBox="0 0 1200 664" role="img" aria-labelledby="title desc">
+  <title id="title">GCO security model: six controls and the authenticated request flow</title>
+  <desc id="desc">Six controls protect a backend request: IAM authentication at API Gateway, TLS trust separation, a request-bound HMAC, private backend exposure, freshness and integrity validation in the backend middleware, and IRSA or EKS Pod Identity for pod-level AWS access. A request takes the global path through API Gateway, a Lambda proxy and Global Accelerator in the commercial aws partition, or the regional path through a Regional API Gateway and a VPC Lambda proxy in every partition. Both reach the Region's internal Application Load Balancer, the pod's TLS proxy and the authentication middleware.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#334155"/></marker>
+  </defs>
+  <rect width="1200" height="664" fill="#ffffff"/>
+  <rect x="24" y="24" width="512" height="600" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+  <rect x="24" y="24" width="22" height="22" rx="4" fill="#94a3b8"/>
+  <text x="54" y="40" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Controls</text>
+  <rect x="46" y="68" width="474" height="68" rx="6" fill="#fdf0f2" stroke="#dd344c" stroke-width="1.2"/>
+  <text x="60" y="91.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">IAM authentication</text>
+  <text x="60" y="108.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">API Gateway validates the caller's AWS credentials (SigV4).</text>
+  <text x="60" y="123.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">The caller needs execute-api:Invoke in its own IAM policy.</text>
+  <rect x="35" y="57" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="46" y="72.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">1</text>
+  <rect x="46" y="162.4" width="474" height="68" rx="6" fill="#f5f0ff" stroke="#8c4fff" stroke-width="1.2"/>
+  <text x="60" y="185.9" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">TLS trust separation</text>
+  <text x="60" y="202.9" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">AWS-managed TLS at API Gateway, a deployment-local private</text>
+  <text x="60" y="217.9" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">root from the proxies to the ALB, and a cluster-local CA behind it.</text>
+  <rect x="35" y="151.4" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="46" y="166.9" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">2</text>
+  <rect x="46" y="256.8" width="474" height="68" rx="6" fill="#fff5eb" stroke="#ed7100" stroke-width="1.2"/>
+  <text x="60" y="280.3" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Request-bound HMAC</text>
+  <text x="60" y="297.3" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">A trusted Lambda signs the timestamp, nonce, method, target</text>
+  <text x="60" y="312.3" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">and body digest with a rotating key that is never transmitted.</text>
+  <rect x="35" y="245.8" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="46" y="261.3" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">3</text>
+  <rect x="46" y="351.2" width="474" height="68" rx="6" fill="#f5f0ff" stroke="#8c4fff" stroke-width="1.2"/>
+  <text x="60" y="374.7" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Private backend exposure</text>
+  <text x="60" y="391.7" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Regional ALBs are internal, and the</text>
+  <text x="60" y="406.7" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">EKS API endpoint is private by default.</text>
+  <rect x="35" y="340.2" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="46" y="355.7" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">4</text>
+  <rect x="46" y="445.6" width="474" height="68" rx="6" fill="#edf3fe" stroke="#326ce5" stroke-width="1.2"/>
+  <text x="60" y="469.1" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Freshness and integrity validation</text>
+  <text x="60" y="486.1" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Backend middleware rejects stale, altered or replayed</text>
+  <text x="60" y="501.1" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">envelopes before a service handles the request.</text>
+  <rect x="35" y="434.6" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="46" y="450.1" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">5</text>
+  <rect x="46" y="540" width="474" height="68" rx="6" fill="#fdf0f2" stroke="#dd344c" stroke-width="1.2"/>
+  <text x="60" y="571" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">IRSA / EKS Pod Identity</text>
+  <text x="60" y="588" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Pods receive scoped AWS permissions without static credentials.</text>
+  <rect x="35" y="529" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="46" y="544.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">6</text>
+  <rect x="560" y="24" width="616" height="600" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+  <rect x="560" y="24" width="22" height="22" rx="4" fill="#94a3b8"/>
+  <text x="590" y="40" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Request flow</text>
+  <text x="580" y="72" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Global path: commercial aws partition</text>
+  <text x="880" y="72" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Regional path: every partition</text>
+  <rect x="580" y="82" width="280" height="46" rx="6" fill="#f8fafc" stroke="#64748b" stroke-width="1.2"/>
+  <text x="594" y="102" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Caller</text>
+  <text x="594" y="119" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Signs with AWS credentials (SigV4)</text>
+  <path d="M 720 128 L 720 150" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="580" y="150" width="280" height="46" rx="6" fill="#f5f0ff" stroke="#8c4fff" stroke-width="1.2"/>
+  <text x="594" y="170" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Amazon API Gateway</text>
+  <text x="594" y="187" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">AWS-managed TLS, IAM authorization</text>
+  <rect x="831" y="139" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="842" y="154.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">2</text>
+  <rect x="805" y="139" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="816" y="154.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">1</text>
+  <path d="M 720 196 L 720 218" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="580" y="218" width="280" height="46" rx="6" fill="#fff5eb" stroke="#ed7100" stroke-width="1.2"/>
+  <text x="594" y="238" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Lambda proxy</text>
+  <text x="594" y="255" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Signs the HMAC envelope</text>
+  <rect x="831" y="207" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="842" y="222.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">3</text>
+  <path d="M 720 264 L 720 286" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="580" y="286" width="280" height="46" rx="6" fill="#f5f0ff" stroke="#8c4fff" stroke-width="1.2"/>
+  <text x="594" y="306" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">AWS Global Accelerator</text>
+  <text x="594" y="323" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">TCP 443 pass-through</text>
+  <rect x="880" y="82" width="276" height="46" rx="6" fill="#f8fafc" stroke="#64748b" stroke-width="1.2"/>
+  <text x="894" y="102" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Caller or aggregator</text>
+  <text x="894" y="119" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Signs with AWS credentials (SigV4)</text>
+  <path d="M 1018 128 L 1018 150" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="880" y="150" width="276" height="46" rx="6" fill="#f5f0ff" stroke="#8c4fff" stroke-width="1.2"/>
+  <text x="894" y="170" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Regional API Gateway</text>
+  <text x="894" y="187" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">AWS-managed TLS, IAM authorization</text>
+  <rect x="1127" y="139" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="1138" y="154.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">2</text>
+  <rect x="1101" y="139" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="1112" y="154.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">1</text>
+  <path d="M 1018 196 L 1018 218" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="880" y="218" width="276" height="46" rx="6" fill="#fff5eb" stroke="#ed7100" stroke-width="1.2"/>
+  <text x="894" y="238" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">VPC Lambda proxy</text>
+  <text x="894" y="255" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Signs the HMAC envelope</text>
+  <rect x="1127" y="207" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="1138" y="222.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">3</text>
+  <path d="M 720 332 L 720 354" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M 1018 264 L 1018 354" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="580" y="354" width="576" height="46" rx="6" fill="#f5f0ff" stroke="#8c4fff" stroke-width="1.2"/>
+  <text x="594" y="374" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Internal Application Load Balancer</text>
+  <text x="594" y="391" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Terminates private-root TLS; has no public address</text>
+  <rect x="1127" y="343" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="1138" y="358.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">4</text>
+  <rect x="1101" y="343" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="1112" y="358.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">2</text>
+  <path d="M 868 400 L 868 422" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="580" y="422" width="576" height="46" rx="6" fill="#edf3fe" stroke="#326ce5" stroke-width="1.2"/>
+  <text x="594" y="442" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Pod TLS proxy</text>
+  <text x="594" y="459" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Re-encrypted HTTPS from the ALB, then pod loopback</text>
+  <rect x="1127" y="411" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="1138" y="426.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">2</text>
+  <path d="M 868 468 L 868 490" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="580" y="490" width="576" height="46" rx="6" fill="#edf3fe" stroke="#326ce5" stroke-width="1.2"/>
+  <text x="594" y="510" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Authentication middleware</text>
+  <text x="594" y="527" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Checks the envelope before the service runs</text>
+  <rect x="1127" y="479" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="1138" y="494.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">5</text>
+  <path d="M 868 536 L 868 558" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="580" y="558" width="576" height="46" rx="6" fill="#edf3fe" stroke="#326ce5" stroke-width="1.2"/>
+  <text x="594" y="578" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Platform service</text>
+  <text x="594" y="595" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Calls AWS APIs with its pod's own role</text>
+  <rect x="1127" y="547" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="1138" y="562.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">6</text>
+  <text x="16" y="652" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" fill="#64748b">Numbers on a hop are the controls that act there. Generated by diagrams/reference_diagrams; regenerate with `python diagrams/generate.py --reference-only`.</text>
+</svg>

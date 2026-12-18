@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-source-digest" content="b443e2e0b1baa43d9be6147c008fbdf1bb0804db3a640651c5c48ddcb213cb99">
+        <meta name="gco-source-digest" content="a9eb12c435916f15e751bb22a4ad27fd2bc61cd690c290f4152aa2a11ea73579">
         <title>Authenticated inference target resolution (region, readiness, namespace, canary)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -215,7 +215,7 @@ op21=>operation: allowed_namespace = os.getenv('INFERENCE_NAMESPACE', 'gco-infer
 cond24=>operation: raise HTTPException(status_code=503, detail='Inference endpoint namespace is not routable') if  namespace != allowed_namespace
 op34=>operation: region = os.getenv('REGION', '')
 op36=>operation: target_regions = endpoint.get('target_regions')
-cond39=>operation: raise HTTPException(status_code=404, detail='Inference endpoint is not deployed in this region') if  not region or not isinstance(target_regions, list) or region not in target_regions
+cond39=>operation: raise HTTPException(status_code=404, detail=_not_deployed_detail(endpoint_name, region, target_regions)) if  not region or not isinstance(target_regions, list) or region not in target_regions
 op49=>operation: desired_state = endpoint.get('desired_state')
 op51=>operation: region_status = endpoint.get('region_status')
 op53=>operation: local_status = region_status.get(region, {}) if isinstance(region_status, dict) else {}

@@ -213,6 +213,30 @@ def get_stack_deployment_order(
     return [s[1] for s in global_stacks] + regional_stacks + regional_api_stacks
 
 
+def get_deploy_all_order(stacks: list[str], *, project_name: str = "gco") -> list[str]:
+    """Return the order ``gco stacks deploy-all`` deploys ``stacks`` in.
+
+    That is :meth:`cli.stacks.StackManager.deploy_orchestrated`'s four levels
+    one after another: the pre-regional global tier (global, analytics, API
+    Gateway, each Region's persistent stack), the base regional stacks, the
+    regional API bridges, and the monitoring stack, which
+    :func:`get_stack_deployment_order` places among the global stacks.
+    ``gco upgrade --in-place`` updates the stacks one at a time in this order.
+    """
+    stack_names = set(stacks)
+    ordered = get_stack_deployment_order(stacks, project_name=project_name)
+    pre_regional = [s for s in ordered if _is_pre_regional_stack(s, project_name=project_name)]
+    bridges = [
+        s
+        for s in ordered
+        if _is_regional_api_bridge_stack(s, project_name=project_name, stack_names=stack_names)
+    ]
+    monitoring = [s for s in ordered if s.endswith("-monitoring")]
+    placed = {*pre_regional, *bridges, *monitoring}
+    regional = [s for s in ordered if s not in placed]
+    return [*pre_regional, *regional, *bridges, *monitoring]
+
+
 def get_stack_destroy_order(
     stacks: list[str],
     *,

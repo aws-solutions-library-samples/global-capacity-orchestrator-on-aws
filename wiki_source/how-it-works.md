@@ -9,7 +9,7 @@ with the conceptual model in
 
 ## The multi-region platform
 
-![GCO multi-region reference architecture — global control plane and workload entry](assets/images/gco_ref_architecture_part1.png)
+![GCO multi-region reference architecture — global control plane and workload entry](assets/images/gco-architecture-multi-region.svg)
 
 *Part 1 — the multi-region reference architecture: global control plane and workload entry.*
 
@@ -25,7 +25,7 @@ accelerator and route through IAM-authenticated regional APIs instead.
 
 ## Inside a region
 
-![GCO regional reference architecture — EKS Auto Mode data plane and regional services](assets/images/gco_ref_architecture_part2.png)
+![GCO regional reference architecture — EKS Auto Mode data plane and regional services](assets/images/gco-architecture-regional.svg)
 
 *Part 2 — the regional EKS Auto Mode data plane and platform services.*
 
@@ -66,7 +66,7 @@ transparent; placement is deliberate.
 
 ## The security posture
 
-![GCO security model — layered controls and the authenticated request flow](assets/images/gco_ref_architecture_part3.png)
+![GCO security model — the six controls and the authenticated request flow](assets/images/gco-architecture-security.svg)
 
 *Part 3 — security controls and the authenticated request flow.*
 

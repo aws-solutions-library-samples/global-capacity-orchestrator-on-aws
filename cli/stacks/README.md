@@ -26,6 +26,7 @@ The code behind `gco stacks` and the stack cycle of `gco upgrade`: CDK bootstrap
 | `bootstrap.py` | CDK bootstrap: checking and creating the ``CDKToolkit`` stack of each Region. |
 | `cdk_cli.py` | Running the AWS CDK CLI. |
 | `cdk_json.py` | Rewriting cdk.json without losing a concurrent edit. |
+| `change_safety.py` | Judging a CloudFormation change set: can it delete or replace a stateful resource? |
 | `change_sets.py` | Strict deployments through prepared change sets. |
 | `cleanup_backup.py` | Teardown cleanup: the recovery points in the global stack's backup vault. |
 | `cleanup_iam.py` | Teardown cleanup: IAM that blocks a stack delete or outlives the stacks. |
@@ -40,6 +41,7 @@ The code behind `gco stacks` and the stack cycle of `gco upgrade`: CDK bootstrap
 | `ecr.py` | ECR around a deploy: the replication-rule fences, the pre-deploy image mirror and the lifecycle policies of the project's repositories. |
 | `feature_toggles.py` | The cdk.json feature blocks that ``gco stacks`` commands read and change. |
 | `file_locks.py` | Interprocess file locks with an announced, bounded wait. |
+| `in_place.py` | Updating one stack in place through a change set that is read before it runs. |
 | `orchestrated_deploy.py` | ``gco stacks deploy-all``: every stack, in dependency order. |
 | `orchestrated_destroy.py` | ``gco stacks destroy-all``: every stack in reverse dependency order, with the sweeps around it. |
 | `ordering.py` | Classifying GCO stacks by name, and the order they are deployed and destroyed in. |
@@ -59,6 +61,7 @@ The code behind `gco stacks` and the stack cycle of `gco upgrade`: CDK bootstrap
 | `deploy.py`, `change_sets.py`, `deploy_diagnostics.py`, `ecr.py`, `api_tls.py` | Deploying one stack, strictly through a prepared change set when asked, with the ECR checks and the API Gateway TLS policy check before it and the report of a failed deploy after it |
 | `destroy.py`, `cleanup_*.py` | Destroying one stack, and the sweeps for what CloudFormation leaves behind: bastions, network interfaces and security groups, EBS volumes, log groups, IAM, backup recovery points and SSM parameters |
 | `orchestrated_deploy.py`, `orchestrated_destroy.py` | `gco stacks deploy-all` and `gco stacks destroy-all`: every stack in dependency order |
+| `in_place.py` | One stack updated through a change set that is read before it runs, and executed or deleted: the stack cycle of `gco upgrade --in-place`, which never deletes a stack |
 
 The modules without a mixin hold the functions around the manager:
 
@@ -66,7 +69,8 @@ The modules without a mixin hold the functions around the manager:
 - `file_locks.py` and `cdk_json.py`: interprocess locks, and the cdk.json transaction lock and serializer;
 - `feature_toggles.py`: `get_*_config` and `update_*_config` for the cdk.json feature blocks;
 - `ordering.py`: stack classification, and the deploy and destroy order;
-- `addons.py`: add-on status records.
+- `addons.py`: add-on status records;
+- `change_safety.py`: whether a change set can delete or replace a stateful resource, the check behind `gco upgrade --in-place`.
 
 Every name other code uses is re-exported from `cli.stacks`, so `from cli.stacks import X` works whichever module defines `X`.
 A test that patches a name patches it in the module that looks it up, for example `cli.stacks.deploy._detect_container_runtime`.

@@ -20,14 +20,16 @@ What each backend can tell the picker from outside the cluster:
   agent does not run on HyperPod nodes; Kueue's queue usage has no API
   route), so the Region's shared job queue stands in for load.
 * **PCS**: the cluster behind the stack's ``PcsClusterId`` output, its
-  compute node groups' scaling bounds, the instances PCS has launched for
-  them (the ``aws:pcs:compute-node-group-id`` tag) and, through the regional
-  API, Slurm's pending and running jobs and idle nodes. Headroom is how many
-  more instances the ``ACTIVE`` groups may launch; a group whose
-  ``maxInstanceCount`` cannot be read leaves the headroom unknown, not zero.
-  An idle node is one whose Slurm state is ``IDLE`` with no flag that stops
-  Slurm starting work on it now (``POWERED_DOWN``, ``DRAIN``, ``DOWN`` and the
-  rest of :data:`SLURM_BLOCKING_NODE_FLAGS`).
+  compute node groups' scaling bounds and purchase options, the instances
+  PCS has launched for them (the ``aws:pcs:compute-node-group-id`` tag) and,
+  through the regional API, Slurm's pending and running jobs and idle nodes.
+  Headroom is how many more instances the ``ACTIVE`` groups may launch; a
+  group whose ``maxInstanceCount`` cannot be read leaves the headroom
+  unknown, not zero. How likely EC2 is to supply those instances is
+  :mod:`cli.capacity.launch_outlook`'s question. An idle node is one whose
+  Slurm state is ``IDLE`` with no flag that stops Slurm starting work on it
+  now (``POWERED_DOWN``, ``DRAIN``, ``DOWN`` and the rest of
+  :data:`SLURM_BLOCKING_NODE_FLAGS`).
 """
 
 from __future__ import annotations
@@ -85,6 +87,8 @@ PCS_HEALTHY_STATUS = "ACTIVE"
 #: Instance states counted as a node group's launched instances: PCS tags an
 #: instance at launch, so a ``pending`` one is capacity already spoken for.
 _LAUNCHED_INSTANCE_STATES = ("pending", "running")
+#: The purchase option PCS gives a compute node group that names none.
+PCS_DEFAULT_PURCHASE_OPTION = "ONDEMAND"
 
 #: Slurm node state flags under which Slurm will not start new work on a node
 #: now, or the node is not up yet: a node carrying any of them is not idle even
@@ -280,6 +284,9 @@ class PcsNodeGroup:
     #: Instances PCS has launched for the group (pending or running); ``None``
     #: when EC2 could not be asked.
     running: int | None = None
+    #: How the group buys its instances (``purchaseOption``): ``ONDEMAND``,
+    #: ``SPOT``, ``CAPACITY_BLOCK`` or ``INTERRUPTIBLE_CAPACITY_RESERVATION``.
+    purchase_option: str = PCS_DEFAULT_PURCHASE_OPTION
 
     @property
     def active(self) -> bool:
@@ -358,6 +365,9 @@ def _compute_node_groups(pcs: Any, cluster_id: str, login_group_id: str) -> list
                     ],
                     min_nodes=_whole_number(scaling.get("minInstanceCount")) or 0,
                     max_nodes=_whole_number(scaling.get("maxInstanceCount")),
+                    purchase_option=str(
+                        detail.get("purchaseOption") or PCS_DEFAULT_PURCHASE_OPTION
+                    ),
                 )
             )
     return groups

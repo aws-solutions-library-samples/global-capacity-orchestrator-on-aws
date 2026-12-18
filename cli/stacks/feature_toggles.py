@@ -13,6 +13,8 @@ import stat
 from collections.abc import Iterable
 from typing import Any
 
+from gco.fsx_data_repository_associations import resolve_data_repository_associations
+
 from .cdk_json import _atomic_write_bytes, _config_mutation_lock, _find_cdk_json, serialize_cdk_json
 
 # =============================================================================
@@ -34,11 +36,16 @@ _FSX_DEFAULTS: dict[str, Any] = {
     "import_path": None,
     "export_path": None,
     "auto_import_policy": "NEW_CHANGED_DELETED",
+    "data_repository_associations": [],
 }
 
 
 def get_fsx_config(region: str | None = None) -> dict[str, Any]:
     """Get current FSx for Lustre configuration from cdk.json.
+
+    ``data_repository_associations`` comes back validated, each association
+    with its defaults filled in, as the regional stack deploys it (a Region's
+    overlay that sets the list replaces the global one).
 
     Args:
         region: Optional region to get config for. If provided, checks for
@@ -46,8 +53,15 @@ def get_fsx_config(region: str | None = None) -> dict[str, Any]:
 
     Returns:
         FSx configuration dictionary
+
+    Raises:
+        gco.fsx_data_repository_associations.FsxConfigError: the associations are not valid.
     """
-    return _get_feature_config("fsx_lustre", _FSX_DEFAULTS, region)
+    config = _get_feature_config("fsx_lustre", _FSX_DEFAULTS, region)
+    config["data_repository_associations"] = resolve_data_repository_associations(
+        config["data_repository_associations"], "data_repository_associations"
+    )
+    return config
 
 
 def update_fsx_config(

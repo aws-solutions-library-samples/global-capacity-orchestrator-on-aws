@@ -15,8 +15,18 @@ from gco.bedrock import BEDROCK_FTU_REMEDIATION, is_bedrock_ftu_form_error
 
 from ..capacity import get_capacity_checker
 from ..capacity.blocks import group_rejections
+from ..capacity.data_locality import (
+    BASIS_LABELS,
+    DEFAULT_DATA_WEIGHT,
+    DataInput,
+    format_amount,
+    format_usd,
+    parse_s3_uri,
+    resolve_data_inputs,
+)
 from ..capacity.history import METRIC_FIELDS
 from ..capacity.multi_region import NO_GPU_NODES_REASON
+from ..capacity.stay_or_move import AFTER_JOB_CHOICES, AFTER_JOB_KEEP
 from ..config import GCOConfig
 from ..errors import GCOError
 from ..output import confirm, format_capacity_table, get_output_formatter, interactive_echo
@@ -480,13 +490,143 @@ def _ranked_region_line(backend: str, entry: dict[str, Any]) -> str:
         cluster = entry.get("pcs") or {}
         pending = cluster.get("slurm_pending_jobs")
         headroom = entry.get("headroom")
-        return (
+        outlook = entry.get("launch_outlook") or {}
+        lines = [
             f"{line}, pcs={cluster.get('status') or 'unknown'}, "
             f"pending={'?' if pending is None else pending}, "
-            f"headroom={'?' if headroom is None else headroom}"
-        )
+            f"headroom={'?' if headroom is None else headroom}, "
+            f"outlook={outlook.get('outlook') or '?'}"
+        ]
+        if outlook.get("summary"):
+            lines.append(f"      {outlook['summary']}")
+        lines.extend(f"      not known: {item}" for item in outlook.get("not_known") or [])
+        return "\n".join(lines)
     gpu = _gpu_cell(entry["gpu_utilization"], entry.get("total_gpus"))
     return f"{line}, queue={entry['queue_depth']}, gpu={gpu}"
+
+
+def _data_uris(
+    ctx: click.Context, param: click.Parameter, value: tuple[str, ...]
+) -> tuple[str, ...]:
+    """Refuse a ``--data`` value that is not an S3 URI; drop repeats."""
+    for uri in value:
+        try:
+            parse_s3_uri(uri)
+        except ValueError as exc:
+            raise click.BadParameter(str(exc), ctx=ctx, param=param) from exc
+    return tuple(dict.fromkeys(value))
+
+
+def _dataset_names(
+    ctx: click.Context, param: click.Parameter, value: tuple[str, ...]
+) -> tuple[str, ...]:
+    """Refuse a ``--dataset`` value that cannot name a dataset; drop repeats."""
+    from ..datasets import validate_name
+
+    for name in value:
+        try:
+            validate_name(name)
+        except ValueError as exc:
+            raise click.BadParameter(str(exc), ctx=ctx, param=param) from exc
+    return tuple(dict.fromkeys(value))
+
+
+#: ``--data``, ``--dataset`` and ``--data-size-gb``, shared with ``gco jobs submit-sqs``.
+data_option = click.option(
+    "--data",
+    "data_uris",
+    multiple=True,
+    metavar="S3_URI",
+    callback=_data_uris,
+    help=(
+        "Input data the job reads, as s3://BUCKET/PREFIX (repeatable): the EKS ranking prefers "
+        "Regions that would move less of it, priced with the AWS Price List"
+    ),
+)
+dataset_option = click.option(
+    "--dataset",
+    "dataset_names",
+    multiple=True,
+    metavar="NAME",
+    callback=_dataset_names,
+    help=(
+        "A gco datasets dataset the job reads (repeatable): every Region with a complete copy "
+        "holds it"
+    ),
+)
+data_size_option = click.option(
+    "--data-size-gb",
+    type=click.FloatRange(min=0, min_open=True),
+    default=None,
+    help=(
+        "Total size in GB of the --data and --dataset inputs, split evenly between them; "
+        "skips listing the objects and reading the dataset manifests"
+    ),
+)
+
+
+def check_data_size(
+    data_uris: tuple[str, ...], dataset_names: tuple[str, ...], data_size_gb: float | None
+) -> None:
+    """Refuse ``--data-size-gb`` without an input to size."""
+    if data_size_gb is not None and not (data_uris or dataset_names):
+        raise click.UsageError(
+            "--data-size-gb is the size of the --data and --dataset inputs: name at least one"
+        )
+
+
+def data_inputs(
+    config: GCOConfig,
+    data_uris: tuple[str, ...],
+    dataset_names: tuple[str, ...],
+    data_size_gb: float | None,
+) -> list[DataInput]:
+    """The ``--data`` and ``--dataset`` inputs, located and sized; empty without either."""
+    if not (data_uris or dataset_names):
+        return []
+    return resolve_data_inputs(
+        data_uris,
+        dataset_names,
+        probe_region=config.default_region,
+        total_size_gb=data_size_gb,
+        config=config,
+    )
+
+
+def data_locality_lines(recommendation: dict[str, Any]) -> list[str]:
+    """The table output's data columns, shown only when data was given.
+
+    What each ranked Region would move and its estimated cost, then the notes
+    on what could not be read.
+    """
+    summary = recommendation.get("data_locality")
+    if not summary:
+        return []
+    basis = summary.get("basis")
+    if not summary.get("weighed"):
+        header = "Input data (for reference: this ranking does not weigh it)"
+    elif basis:
+        header = f"Input data (weight {summary['weight']:g}, compared on {BASIS_LABELS[basis]})"
+    else:
+        header = "Input data (not weighed: no input's Region is known)"
+    lines = [header]
+    entries = [entry for entry in recommendation.get("all_regions", []) if "data_locality" in entry]
+    if entries:
+        lines.append(f"  {'REGION':<15} {'TO MOVE':<36} EST. COST")
+    for entry in entries:
+        numbers = entry["data_locality"]
+        moved = "nothing"
+        if numbers["inputs_to_move"]:
+            moved = format_amount(
+                numbers["gb_to_move"],
+                lower_bound=numbers["gb_is_lower_bound"],
+                unsized=numbers["inputs_of_unknown_size"],
+            )
+        usd = numbers["estimated_usd"]
+        cost = "-" if usd is None else format_usd(usd)
+        lines.append(f"  {entry['region']:<15} {moved:<36} {cost}")
+    lines.extend(f"  Note: {note}" for note in summary.get("notes", []))
+    return lines
 
 
 @capacity.command("recommend-region")
@@ -519,12 +659,34 @@ def _ranked_region_line(backend: str, entry: dict[str, Any]) -> str:
         "Capacity pool to place on: eks (the Region's EKS cluster), hyperpod (only Regions "
         "running SageMaker HyperPod, ranked on the cluster's health and GPU pool), pcs (only "
         "Regions running AWS PCS, ranked on the ACTIVE node groups' headroom, idle Slurm "
-        "nodes and the Slurm queue)"
+        "nodes, the Slurm queue and how likely EC2 is to launch the nodes)"
+    ),
+)
+@data_option
+@dataset_option
+@data_size_option
+@click.option(
+    "--data-weight",
+    type=click.FloatRange(min=0),
+    default=DEFAULT_DATA_WEIGHT,
+    show_default=True,
+    help=(
+        "How much the input data counts against capacity, on the weighted ranking's 0-1 "
+        "scale; 0 reports the data without changing the order"
     ),
 )
 @pass_config
 def recommend_region(
-    config: Any, gpu: Any, min_gpus: Any, instance_type: Any, gpu_count: Any, backend: Any
+    config: Any,
+    gpu: Any,
+    min_gpus: Any,
+    instance_type: Any,
+    gpu_count: Any,
+    backend: Any,
+    data_uris: tuple[str, ...],
+    dataset_names: tuple[str, ...],
+    data_size_gb: float | None,
+    data_weight: float,
 ) -> None:
     """Recommend optimal region for job placement.
 
@@ -542,10 +704,20 @@ def recommend_region(
     pool fits --gpu-count (and has --instance-type, if given), and the
     Region's job queue. --backend pcs considers only Regions running AWS PCS
     and ranks them on the cluster's health, how many more compute nodes its
-    ACTIVE node groups can launch, and Slurm's pending jobs; with
+    ACTIVE node groups can launch and how likely EC2 is to supply them (the
+    Spot placement score of a Spot node group's instance pool, the On-Demand
+    estimate for an On-Demand group), and Slurm's pending jobs; with
     --instance-type or --gpu-count only the node groups that launch that
     shape count. Either fails when no Region runs the backend instead of
     falling back to the default Region.
+
+    --data names S3 data the job reads and --dataset a gco datasets
+    dataset (both repeatable). The EKS ranking then adds to each Region's
+    score what moving that data there would cost, relative to the costliest
+    Region, times --data-weight. The bucket's Region comes from HeadBucket,
+    the size from listing the prefix (or --data-size-gb) and the price from
+    the AWS Price List; what cannot be read is reported, not guessed.
+    --backend hyperpod and pcs report the numbers without reordering.
 
     \b
     Examples:
@@ -556,24 +728,34 @@ def recommend_region(
         gco capacity recommend-region --backend hyperpod --gpu-count 8
         gco capacity recommend-region --backend pcs
         gco capacity recommend-region --backend pcs -i p5.48xlarge --gpu-count 16
+        gco capacity recommend-region -i p5.48xlarge --data s3://my-training-data/tokens/
+        gco capacity recommend-region --dataset imagenet --data-size-gb 150
     """
     from ..capacity import get_multi_region_capacity_checker
 
     formatter = get_output_formatter(config)
+    check_data_size(data_uris, dataset_names, data_size_gb)
 
     try:
         checker = get_multi_region_capacity_checker(config)
+        inputs = data_inputs(config, data_uris, dataset_names, data_size_gb)
+        weighed: dict[str, Any] = {"data": inputs, "data_weight": data_weight} if inputs else {}
         recommendation = checker.recommend_region_for_job(
             gpu_required=gpu,
             min_gpus=min_gpus,
             instance_type=instance_type,
             gpu_count=gpu_count,
             backend=backend,
+            **weighed,
         )
 
         if config.output_format == "table":
             formatter.print_success(f"Recommended region: {recommendation['region']}")
             formatter.print_info(f"Reason: {recommendation['reason']}")
+            data_lines = data_locality_lines(recommendation)
+            if data_lines:
+                print()
+                print("\n".join(data_lines))
 
             if config.verbose:
                 print("\nAll regions ranked:")
@@ -1023,6 +1205,199 @@ def ai_recommend(
         # Advisor errors are already fully worded (and may carry their own
         # remediation); re-prefixing here used to print the same phrase twice.
         raise GCOError(str(e)) from e
+
+
+@capacity.command("stay-or-move")
+@click.option(
+    "--data",
+    "data_uris",
+    multiple=True,
+    metavar="S3_URI",
+    callback=_data_uris,
+    help=(
+        "Input data the job reads, as s3://BUCKET/PREFIX (repeatable); a Region holding all of "
+        "it runs the job without moving any"
+    ),
+)
+@dataset_option
+@data_size_option
+@click.option(
+    "--instance-type",
+    "-i",
+    default=None,
+    callback=_canonical_instance_types,
+    help=(
+        "Instance type the job runs on: prices its compute On-Demand in each Region, or names "
+        "the blocks --capacity-blocks searches; without it the compute is left out"
+    ),
+)
+@click.option(
+    "--instance-count",
+    type=click.IntRange(min=1),
+    default=1,
+    show_default=True,
+    help="Instances the job runs on",
+)
+@click.option(
+    "--hours",
+    type=click.FloatRange(min=0, min_open=True),
+    default=24.0,
+    show_default=True,
+    help="How long the job runs, in hours",
+)
+@click.option(
+    "--region",
+    "-r",
+    "regions",
+    multiple=True,
+    callback=_aws_region_names,
+    help=(
+        "A Region to compare (repeatable; default: every deployed Region); the Regions holding "
+        "the data are always compared"
+    ),
+)
+@click.option(
+    "--wait-days",
+    type=click.FloatRange(min=0),
+    default=None,
+    help=(
+        "Days until capacity comes in the Region holding the data, such as when a future-dated "
+        "On-Demand Capacity Reservation would start; the other Regions are taken to have "
+        "capacity now"
+    ),
+)
+@click.option(
+    "--capacity-blocks",
+    is_flag=True,
+    help=(
+        "Read each Region's wait and compute price from its earliest Capacity Block for the job "
+        "(needs --instance-type of a family EC2 sells as Capacity Blocks)"
+    ),
+)
+@click.option(
+    "--delay-cost-per-day",
+    type=click.FloatRange(min=0),
+    default=0.0,
+    show_default=True,
+    help="What a day's delay to the job costs you, in USD",
+)
+@click.option(
+    "--copy-days",
+    type=click.FloatRange(min=0),
+    default=0.0,
+    show_default=True,
+    help="How long copying the data to another Region takes; a move starts once it ends",
+)
+@click.option(
+    "--after-job",
+    type=click.Choice(AFTER_JOB_CHOICES),
+    default=AFTER_JOB_KEEP,
+    show_default=True,
+    help=(
+        "What happens to the data after the job: keep (it stays in S3 Standard, so waiting "
+        "costs no storage), archive (to S3 Glacier Deep Archive) or delete; with archive or "
+        "delete, every day of waiting costs the S3 Standard storage it holds"
+    ),
+)
+@pass_config
+def stay_or_move(
+    config: Any,
+    data_uris: tuple[str, ...],
+    dataset_names: tuple[str, ...],
+    data_size_gb: float | None,
+    instance_type: str | None,
+    instance_count: int,
+    hours: float,
+    regions: tuple[str, ...],
+    wait_days: float | None,
+    capacity_blocks: bool,
+    delay_cost_per_day: float,
+    copy_days: float,
+    after_job: str,
+) -> None:
+    """Compare waiting for capacity where a job's data is with moving the data.
+
+    Prices running the job in the Region holding its input data, once
+    capacity comes there, against copying the data to each other Region
+    compared and running there now: the transfer (the AWS Price List's
+    inter-Region rate) and the copy's S3 Standard storage for the job, the
+    instances' On-Demand price for --hours, and the wait, each day of which
+    costs --delay-cost-per-day plus, with --after-job archive or delete, the
+    storage it holds.
+
+    For each other Region it prints the break-even wait: how long capacity
+    where the data is can take before moving costs less. With the wait
+    there (--wait-days, or --capacity-blocks, which reads every Region's
+    wait and price from its earliest Capacity Block), it recommends the
+    cheaper option. What cannot be read is reported, not guessed.
+
+    \b
+    Examples:
+        gco capacity stay-or-move --data s3://my-training-data/tokens/ -i p5.48xlarge
+        gco capacity stay-or-move --dataset imagenet --data-size-gb 150000 --wait-days 12
+        gco capacity stay-or-move --data s3://my-data/ -i p5 --instance-count 4 --hours 72 \\
+            --capacity-blocks --delay-cost-per-day 500
+        gco capacity stay-or-move --data s3://my-raw-data/ --after-job archive --wait-days 20
+    """
+    from ..capacity.data_locality import TransferPriceList
+    from ..capacity.stay_or_move import (
+        StoragePriceList,
+        data_regions,
+        plan_stay_or_move,
+        report_lines,
+        search_capacity_blocks,
+    )
+
+    if not (data_uris or dataset_names):
+        raise click.UsageError("Name the job's input data with --data or --dataset")
+    if capacity_blocks and wait_days is not None:
+        raise click.UsageError(
+            "--capacity-blocks reads the waits: pass it or --wait-days, not both"
+        )
+    if capacity_blocks and not instance_type:
+        raise click.UsageError("--capacity-blocks needs --instance-type to name the blocks")
+
+    formatter = get_output_formatter(config)
+    try:
+        inputs = data_inputs(config, data_uris, dataset_names, data_size_gb)
+        compared = list(regions) or _default_capacity_regions(config)
+        checker = get_capacity_checker(config) if instance_type else None
+        search = None
+        if checker is not None and capacity_blocks:
+            searched = list(dict.fromkeys([*data_regions(inputs), *compared]))
+            search = search_capacity_blocks(
+                checker.find_capacity_blocks,
+                str(instance_type),
+                searched,
+                instance_count=instance_count,
+                hours=hours,
+            )
+        plan = plan_stay_or_move(
+            inputs,
+            compared,
+            instance_type=instance_type,
+            instance_count=instance_count,
+            hours=hours,
+            wait_days=wait_days,
+            block_search=search,
+            delay_per_day=delay_cost_per_day,
+            copy_days=copy_days,
+            after_job=after_job,
+            transfer_prices=TransferPriceList(),
+            storage_prices=StoragePriceList(),
+            hourly_price=None if checker is None else checker.get_on_demand_price,
+        )
+    except GCOError:
+        raise
+    except ValueError as e:
+        raise GCOError(str(e)) from e
+    except Exception as e:
+        raise GCOError(f"Failed to compare staying and moving: {e}") from e
+
+    if config.output_format == "table":
+        print("\n".join(report_lines(plan)))
+    else:
+        formatter.print(plan.to_dict())
 
 
 def _print_reservation_errors(errors: list[dict[str, Any]]) -> None:
@@ -1775,6 +2150,104 @@ def runai_capacity(
         formatter.print(report)
         return
     print(runai.render_table(report))
+
+
+@capacity.command("providers")
+@pass_config
+def capacity_providers(config: Any) -> None:
+    """List the capacity providers 'gco capacity provider' can run.
+
+    A capacity provider is a read-only capacity source. The built-in runai
+    reads an NVIDIA Run:ai control plane, and an installed Python package can
+    add others through the gco.capacity_providers entry-point group. Listing
+    imports none of them, so a package's provider is described by the
+    package's summary. A package's provider that takes a built-in name is
+    shadowed and ignored, a name two packages register runs for neither
+    (duplicate), and a name that is not lowercase letters and digits with
+    single hyphens between them is ignored (invalid-name); stderr says why
+    for each one ignored.
+
+    \b
+    Examples:
+        gco capacity providers
+        gco --output json capacity providers
+    """
+    from ..capacity.providers import registry
+
+    formatter = get_output_formatter(config)
+    discovery = registry.discover()
+    formatter.print(
+        [entry.to_dict() for entry in discovery.entries],
+        columns=["name", "source", "status", "description"],
+    )
+    for warning in discovery.warnings():
+        formatter.print_warning(warning)
+
+
+def _provider_options(
+    ctx: click.Context, param: click.Parameter, values: tuple[str, ...]
+) -> dict[str, str]:
+    """Parse repeatable ``--option KEY=VALUE`` pairs.
+
+    A pair without ``=`` or without a key, and a key given twice, are refused
+    before the provider runs. The value may be empty and may contain ``=``.
+    """
+    options: dict[str, str] = {}
+    for value in values:
+        key, separator, item = value.partition("=")
+        if not separator or not key:
+            raise click.BadParameter(f"{value!r} is not KEY=VALUE", ctx=ctx, param=param)
+        if key in options:
+            raise click.BadParameter(f"{key!r} is given twice", ctx=ctx, param=param)
+        options[key] = item
+    return options
+
+
+@capacity.command("provider")
+@click.argument("name")
+@click.option(
+    "--option",
+    "options",
+    multiple=True,
+    metavar="KEY=VALUE",
+    callback=_provider_options,
+    help="An option for the provider, as KEY=VALUE; each provider documents its own",
+)
+@pass_config
+def capacity_provider(config: Any, name: str, options: dict[str, str]) -> None:
+    """Read capacity from one capacity provider (read-only).
+
+    Runs provider NAME ('gco capacity providers' lists them) once and prints
+    its rows as a table, or its whole report with --output json; its warnings
+    go to stderr. The rows are observations: nothing is submitted, and they
+    are not part of the AWS Region ranking ('recommend-region'). A package's
+    provider runs inside this process, with access to its environment and
+    credentials, so install only providers you trust.
+
+    The built-in runai reads the control plane 'gco capacity runai' reads,
+    configured the same way (the GCO_RUNAI_* variables); its options are
+    cluster, node-pool, gpu-count, project and page-size, that command's flags.
+
+    \b
+    Examples:
+        gco capacity provider runai
+        gco capacity provider runai --option gpu-count=4 --option project=team-a
+        gco --output json capacity provider runai --option node-pool=h100
+    """
+    from ..capacity.providers import ProviderError, registry, render_table
+
+    formatter = get_output_formatter(config)
+    try:
+        result = registry.run(name, options)
+    except ProviderError as exc:
+        raise GCOError(str(exc)) from exc
+    if config.output_format == "table":
+        heading = f"Capacity provider {name} ({result.entry.source}): {result.description}"
+        print(render_table(result.report, heading))
+    else:
+        formatter.print(result.to_dict())
+    for warning in result.report.warnings:
+        formatter.print_warning(warning)
 
 
 @capacity.command("reserve")

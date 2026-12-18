@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <meta name="gco-source-digest" content="b014adca1ce4143a7e4dfde1fc31c7c1e7d518d4df56b91bd6e72c6f80b1e228">
+        <meta name="gco-source-digest" content="1325908cdfc7a24dad217f1ec6ee9e77fcab156913f96253a47bb76d9de01d3d">
         <title>gco upgrade stack cycle (asset gate, retried teardown, control-plane update + regional recreate)</title>
         <style type="text/css">
           .end-element { fill : #FFCCFF; }
@@ -210,43 +210,34 @@ function base64ToSvgDocument(base64) {
 op4=>operation: import time
 op6=>operation: wait = sleep or time.sleep
 op8=>operation: result = StackCycleResult()
-sub10=>subroutine: manager.ensure_asset_sources_readable()
-sub12=>subroutine: log("Checking cdk.json with the checked-out release's configuration loader...")
-op14=>operation: configuration = check_preserved_configuration(Path(manager.project_root), cdk_context)
-cond17=>operation: (warn or log)(f'cdk.json: {warning}') while  warning in configuration.warnings
-cond27=>operation: raise UpgradeError(f"Stopped before the teardown: {configuration.error.rstrip('.')}. No stack was changed. Fix cdk.json (the upgrade kept it byte for byte), then run 'gco upgrade --skip-checkout' to cycle the stacks on this checkout.") if  configuration.error is not None
-op37=>operation: from cli.stacks import ApiTlsPolicyRefusedError
-sub42=>subroutine: manager.check_api_tls_policies(log=log)
-cond39=>condition: exception raised?
-cond44=>condition: except ApiTlsPolicyRefusedError as exc
-sub48=>subroutine: raise UpgradeError(f"Stopped before the teardown: {exc} The upgrade kept cdk.json byte for byte; after the change, run 'gco upgrade --skip-checkout' to cycle the stacks on this checkout.") from exc
-sub53=>subroutine: log('Phase 1/2: scaling the workload tier to zero (control plane stays)...')
-op55=>operation: ok = False
-op57=>operation: failed: list[str] = []
-cond60=>condition: for attempt in range(1, max_attempts + 1)
-op64=>operation: result.teardown_attempts = attempt
-cond67=>condition: if attempt > 1
-sub71=>subroutine: log('Clearing orphaned network interfaces that can block VPC deletion...')
-sub73=>subroutine: manager.cleanup_orphaned_network_interfaces(keep_control_plane=True)
-sub75=>subroutine: log(f'Teardown attempt {attempt}/{max_attempts} in {retry_wait_seconds:.0f}s...')
-sub77=>subroutine: wait(retry_wait_seconds)
-op82=>operation: ok, destroyed, failed = manager.destroy_orchestrated(force=True, keep_control_plane=True, parallel=parallel, max_workers=max_workers, on_stack_start=on_stack_start, on_stack_complete=on_stack_complete)
-cond85=>condition: for stack in destroyed
-cond90=>operation: result.destroyed.append(stack) if  stack not in result.destroyed
-cond103=>operation: break if  ok
-cond116=>condition: if not ok
-op120=>operation: result.failed = list(failed)
-op122=>operation: result.phase_failed = 'teardown'
-io127=>inputoutput: output: result
-e125=>end: end function return
-sub133=>subroutine: log('Phase 2/2: updating the control plane in place and recreating the regional stacks...')
-op135=>operation: ok, deployed, failed = manager.deploy_orchestrated(require_approval=False, parallel=parallel, max_workers=max_workers, on_stack_start=on_stack_start, on_stack_complete=on_stack_complete)
-op137=>operation: result.deployed = list(deployed)
-cond140=>condition: if not ok
-op144=>operation: result.failed = list(failed)
-op146=>operation: result.phase_failed = 'deploy'
-io154=>inputoutput: output: result
-e152=>end: end function return
+sub10=>subroutine: _check_before_the_stacks(manager, cdk_context=cdk_context, log=log, warn=warn, stopped='Stopped before the teardown', rerun="'gco upgrade --skip-checkout' to cycle the stacks")
+sub12=>subroutine: log('Phase 1/2: scaling the workload tier to zero (control plane stays)...')
+op14=>operation: ok = False
+op16=>operation: failed: list[str] = []
+cond19=>condition: for attempt in range(1, max_attempts + 1)
+op23=>operation: result.teardown_attempts = attempt
+cond26=>condition: if attempt > 1
+sub30=>subroutine: log('Clearing orphaned network interfaces that can block VPC deletion...')
+sub32=>subroutine: manager.cleanup_orphaned_network_interfaces(keep_control_plane=True)
+sub34=>subroutine: log(f'Teardown attempt {attempt}/{max_attempts} in {retry_wait_seconds:.0f}s...')
+sub36=>subroutine: wait(retry_wait_seconds)
+op41=>operation: ok, destroyed, failed = manager.destroy_orchestrated(force=True, keep_control_plane=True, parallel=parallel, max_workers=max_workers, on_stack_start=on_stack_start, on_stack_complete=on_stack_complete)
+cond44=>condition: for stack in destroyed
+cond49=>operation: result.destroyed.append(stack) if  stack not in result.destroyed
+cond62=>operation: break if  ok
+cond75=>condition: if not ok
+op79=>operation: result.failed = list(failed)
+op81=>operation: result.phase_failed = 'teardown'
+io86=>inputoutput: output: result
+e84=>end: end function return
+sub92=>subroutine: log('Phase 2/2: updating the control plane in place and recreating the regional stacks...')
+op94=>operation: ok, deployed, failed = manager.deploy_orchestrated(require_approval=False, parallel=parallel, max_workers=max_workers, on_stack_start=on_stack_start, on_stack_complete=on_stack_complete)
+op96=>operation: result.deployed = list(deployed)
+cond99=>condition: if not ok
+op103=>operation: result.failed = list(failed)
+op105=>operation: result.phase_failed = 'deploy'
+io113=>inputoutput: output: result
+e111=>end: end function return
 
 op2->op4
 op4->op6
@@ -254,45 +245,35 @@ op6->op8
 op8->sub10
 sub10->sub12
 sub12->op14
-op14->cond17
-cond17->cond27
-cond27->op37
-op37->sub42
-sub42->cond39
-cond39(yes)->cond44
-cond44(yes)->sub48
-cond44(no)->sub53
-sub53->op55
-op55->op57
-op57->cond60
-cond60(yes)->op64
-op64->cond67
-cond67(yes)->sub71
-sub71->sub73
-sub73->sub75
-sub75->sub77
-sub77->op82
-op82->cond85
-cond85(yes)->cond90
-cond90->cond85
-cond85(no)->cond103
-cond103->cond60
-cond67(no)->op82
-cond60(no)->cond116
-cond116(yes)->op120
-op120->op122
-op122->io127
-io127->e125
-cond116(no)->sub133
-sub133->op135
-op135->op137
-op137->cond140
-cond140(yes)->op144
-op144->op146
-op146->io154
-io154->e152
-cond140(no)->io154
-cond39(no)->sub53
+op14->op16
+op16->cond19
+cond19(yes)->op23
+op23->cond26
+cond26(yes)->sub30
+sub30->sub32
+sub32->sub34
+sub34->sub36
+sub36->op41
+op41->cond44
+cond44(yes)->cond49
+cond49->cond44
+cond44(no)->cond62
+cond62->cond19
+cond26(no)->op41
+cond19(no)->cond75
+cond75(yes)->op79
+op79->op81
+op81->io86
+io86->e84
+cond75(no)->sub92
+sub92->op94
+op94->op96
+op96->cond99
+cond99(yes)->op103
+op103->op105
+op105->io113
+io113->e111
+cond99(no)->io113
 </textarea></div>
         <div><button id="run" type="button">Run</button> <button onclick="HelpText()">Format Help</button></div>
         <div id="HelpTextBlock" style="display:none"><br/>Conditions can also be redirected like cond(yes, bottom) or cond(yes, right)

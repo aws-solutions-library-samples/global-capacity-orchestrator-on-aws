@@ -14,6 +14,7 @@ from .costs_cmd import costs
 from .crossplane_cmd import crossplane
 from .dag_cmd import dag
 from .dashboard_cmd import dashboard
+from .datasets_cmd import datasets
 from .deps_cmd import deps
 from .examples_cmd import examples
 from .files_cmd import files
@@ -50,6 +51,7 @@ __all__ = [
     "crossplane",
     "dag",
     "dashboard",
+    "datasets",
     "deps",
     "examples",
     "files",

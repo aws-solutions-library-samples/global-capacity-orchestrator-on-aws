@@ -62,6 +62,7 @@ import re
 import statistics
 import sys
 import threading
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -76,6 +77,7 @@ from gco.ec2_accelerators import gpu_entries
 from gco.services.structured_logging import sanitize_log_value
 
 from . import blocks
+from .data_locality import DEFAULT_DATA_WEIGHT, DataInput
 from .models import (
     CapacityCheckError,
     CapacityEstimate,
@@ -97,6 +99,13 @@ class SpotPlacementConfigLimitError(Exception):
     data". Callers degrade to non-SPS signals and say the score was
     unavailable.
     """
+
+
+# The On-Demand estimate reads this many hours of the capacity history for
+# the launch outcomes the poller records from the account's CloudTrail
+# CreateFleet events, and gives a verdict they decide this confidence.
+LAUNCH_OUTCOME_HOURS = 2
+LAUNCH_OUTCOME_CONFIDENCE = 0.85
 
 
 # Checkout-relative location of the pool catalog module, used when a plain
@@ -967,6 +976,27 @@ class CapacityChecker:
 
         return estimates
 
+    def estimate_on_demand_capacity(
+        self, instance_type: str, region: str, *, spot_placement_scores: dict[str, int]
+    ) -> CapacityEstimate | None:
+        """The On-Demand estimate of :meth:`estimate_capacity`, for a caller that holds the scores.
+
+        ``spot_placement_scores`` are the scores of the type's instance pool
+        in the Region, as :meth:`get_spot_placement_score` returns them (empty
+        when none were obtained). The estimate makes no Spot placement score
+        request of its own: the AWS PCS Region ranking asks for each pool once
+        per Region and shares the answer between its Spot and On-Demand node
+        groups. Everything else is read as ``estimate_capacity(...,
+        "on-demand")`` reads it: the account's launch outcomes first, then
+        the market signals.
+        """
+        return self._estimate_on_demand_capacity(
+            instance_type,
+            region,
+            self._region_instance_info(instance_type, region),
+            spot_placement_scores,
+        )
+
     def _estimate_spot_capacity(
         self, instance_type: str, region: str, instance_info: InstanceTypeInfo | None
     ) -> list[CapacityEstimate]:
@@ -1172,14 +1202,22 @@ class CapacityChecker:
 
         az_coverage = self.get_az_coverage(instance_type, region)
 
-        availability, confidence, recommendation = self._assess_on_demand_availability(
-            instance_type,
-            instance_info,
-            on_demand_price,
-            spot_placement_scores,
-            spot_prices,
-            az_coverage,
-        )
+        # The account's own recent launches come first; without a verdict
+        # from them, the market signals decide.
+        launch_outcomes = self.get_recent_launch_outcomes(instance_type, region)
+        source = "launch_outcomes"
+        assessment = self._launch_outcome_assessment(instance_type, launch_outcomes)
+        if assessment is None:
+            source = "market_signals"
+            assessment = self._assess_on_demand_availability(
+                instance_type,
+                instance_info,
+                on_demand_price,
+                spot_placement_scores,
+                spot_prices,
+                az_coverage,
+            )
+        availability, confidence, recommendation = assessment
 
         if on_demand_price:
             recommendation += f" Price: ${on_demand_price:.4f}/hr."
@@ -1190,7 +1228,10 @@ class CapacityChecker:
         details: dict[str, Any] = {
             "price_per_hour": on_demand_price,
             "is_gpu": instance_info.is_gpu if instance_info else False,
+            "availability_source": source,
         }
+        if launch_outcomes is not None:
+            details["launch_outcomes"] = {"hours": LAUNCH_OUTCOME_HOURS, **launch_outcomes}
         if spot_placement_scores:
             scores = [s for s in spot_placement_scores.values() if s > 0]
             if scores:
@@ -1207,6 +1248,79 @@ class CapacityChecker:
             recommendation=recommendation,
             details=details,
         )
+
+    def get_recent_launch_outcomes(self, instance_type: str, region: str) -> dict[str, int] | None:
+        """The account's launch outcomes for the type in the Region over ``LAUNCH_OUTCOME_HOURS``.
+
+        The capacity poller records them on its snapshots from CloudTrail
+        (``historical.launch_outcomes``); this sums the window's snapshots
+        that carry them, read with one query through this checker's session
+        (two hours of snapshots are a few kilobytes, one page). ``None`` when
+        none does, or when the history cannot be read (the table is not
+        deployed, access is denied), so the estimate keeps to its market
+        signals.
+        """
+        from boto3.dynamodb.conditions import Key
+
+        from .history import LAUNCH_OUTCOME_FIELDS, history_table_location, make_pk
+
+        cutoff = (datetime.now(UTC) - timedelta(hours=LAUNCH_OUTCOME_HOURS)).isoformat()
+        try:
+            table_name, table_region = history_table_location()
+            with self._client_lock:
+                dynamodb = self._session.resource("dynamodb", region_name=table_region)
+            response = dynamodb.Table(table_name).query(
+                KeyConditionExpression=Key("pk").eq(make_pk(instance_type, region))
+                & Key("sk").gte(cutoff)
+            )
+        except Exception as e:
+            logger.debug(
+                "No launch outcomes for %s in %s: %s", sanitize_log_value(instance_type), region, e
+            )
+            return None
+        items = response.get("Items") if isinstance(response, dict) else None
+        recorded = [
+            item
+            for item in items or []
+            if isinstance(item, dict) and all(field in item for field in LAUNCH_OUTCOME_FIELDS)
+        ]
+        if not recorded:
+            return None
+        return {
+            field: sum(int(item[field]) for item in recorded) for field in LAUNCH_OUTCOME_FIELDS
+        }
+
+    @staticmethod
+    def _launch_outcome_assessment(
+        instance_type: str, launch_outcomes: dict[str, int] | None
+    ) -> tuple[str, float, str] | None:
+        """On-Demand availability from the account's own recent launches, when they decide it.
+
+        On-Demand capacity failures with no On-Demand launch mean low
+        availability, and launches with no failure high. No data, no
+        On-Demand attempt, or both outcomes decide nothing (``None``).
+        """
+        if not launch_outcomes:
+            return None
+        failures = launch_outcomes.get("launch_failures_on_demand", 0)
+        launches = launch_outcomes.get("launches_on_demand", 0)
+        if failures and not launches:
+            return (
+                "low",
+                LAUNCH_OUTCOME_CONFIDENCE,
+                f"On-demand launches of {instance_type} in this account failed in the last "
+                f"{LAUNCH_OUTCOME_HOURS} hours: EC2 refused {failures} instance pool(s) for "
+                "lack of capacity and launched none."
+                " Capacity reservations or Capacity Blocks are strongly recommended.",
+            )
+        if launches and not failures:
+            return (
+                "high",
+                LAUNCH_OUTCOME_CONFIDENCE,
+                f"On-demand {instance_type} launched {launches} instance(s) in this account in "
+                f"the last {LAUNCH_OUTCOME_HOURS} hours with no capacity failure.",
+            )
+        return None
 
     @staticmethod
     def _assess_on_demand_availability(
@@ -2854,6 +2968,8 @@ class CapacityChecker:
         gpu_count: int = 0,
         *,
         backend: str = "eks",
+        data: Sequence[DataInput] | None = None,
+        data_weight: float = DEFAULT_DATA_WEIGHT,
     ) -> dict[str, Any]:
         """
         Recommend the optimal region for job placement.
@@ -2867,6 +2983,8 @@ class CapacityChecker:
             gpu_count: Number of GPUs required
             backend: ``eks`` (default), or ``hyperpod`` / ``pcs`` to rank only
                 the Regions running that backend on its own capacity
+            data: The job's input data, which the EKS ranking weighs
+            data_weight: How much the input data counts against capacity
 
         Returns:
             Dictionary with recommended region and justification
@@ -2880,6 +2998,8 @@ class CapacityChecker:
             instance_type=instance_type,
             gpu_count=gpu_count,
             backend=backend,
+            data=data,
+            data_weight=data_weight,
         )
 
 

@@ -411,9 +411,10 @@ def slurm_job(config: Any, job_id: int, region: str | None, backend: str | None)
     help=(
         "Pick the Region among those running AWS PCS, ranked as gco capacity "
         "recommend-region --backend pcs ranks them (each cluster's health, the compute "
-        "nodes its node groups can still launch, its pending Slurm jobs); implies --backend "
-        "pcs and fails when no Region runs PCS. Ignored with --region; refused with "
-        "--backend slinky, which has no cross-Region recommendation."
+        "nodes its node groups can still launch and how likely EC2 is to supply them, its "
+        "pending Slurm jobs); implies --backend pcs and fails when no Region runs PCS. "
+        "Ignored with --region; refused with --backend slinky, which has no cross-Region "
+        "recommendation."
     ),
 )
 @pass_config

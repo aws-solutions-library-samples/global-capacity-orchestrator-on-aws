@@ -141,9 +141,20 @@ An idle node is one whose Slurm state includes `IDLE` and none of the flags unde
 The rule is conservative for reservations: a node in a `RESERVED` or `PLANNED` state is not counted as idle, although a job submitted into that reservation, or the job Slurm planned it for, could still start there.
 A Region whose node groups are at their maximum with no idle node ranks behind one with room; pending jobs count against a Region; ties go to the larger headroom, then more idle nodes.
 Each of the three sources fails on its own as a named missing signal that ranks the Region behind those fully read.
+A Region with no idle Slurm node has to launch nodes for new work, so the ranking also reads how likely EC2 is to supply them, for each compute node group that can still launch, from the signal that matches its purchase option:
+a `SPOT` group reads the Spot placement score of the instance pool that contains each of its types (asked once per Region and pool, for one instance),
+and an `ONDEMAND` group reads the On-Demand estimate of [`gco capacity check`](CLI.md#gco-capacity-check), which looks at the account's own [launch outcomes](../lambda/capacity-poller/README.md#launch-outcomes) before the market signals.
+A score of 7 or more, or On-Demand availability `high`, makes a good launch outlook; 4 to 6, or `medium`, a fair one; anything lower, or a type EC2 does not offer in the Region, a poor one.
+The Region takes the outlook of its best node group, since Slurm work can go to any of them.
+A node group whose maximum cannot be read may still have room, so its outlook is read too.
+A poor outlook costs as much as 25 pending jobs and a fair one as much as 10, so Regions with similar queues are ordered by how likely their nodes are to start; on its own the outlook never outweighs a cluster that is not `ACTIVE` or at its maximum.
+A `CAPACITY_BLOCK` or `INTERRUPTIBLE_CAPACITY_RESERVATION` group launches only into its own reservation, which no market signal describes, so it is not assessed.
+An `ONDEMAND` group that launches into an On-Demand Capacity Reservation (`capacity_reservation` of type `odcr`) is read like any other `ONDEMAND` group: the outlook does not read reservations.
+A signal that cannot be read (a refused call, no data, an instance type in no pool) costs nothing and is named under `launch_outlook.not_known` in the Region's entry; `--verbose` prints each Region's outlook, what it rests on and what was not known.
 `gco capacity recommend-region --backend pcs --instance-type TYPE` and/or `--gpu-count N` make the ranking shape-aware: only the node groups that list `TYPE` (and, for `--gpu-count`, an instance type with GPUs, sized by EC2's GPU count) count toward headroom.
 A Region where none does is not eligible, and the Region ranks behind those with room when those groups cannot launch the instances the GPUs need (`N` over the smallest matching type's GPUs).
 Idle nodes are not tied to a node group, so with a shape they do not lift that penalty; the JSON gains `matching_node_groups`, `matching_headroom` and `required_instances`. Without either option the ranking is the one above.
+With a shape, the launch outlook reads only the matching node groups, and only `TYPE` of each; an idle node does not spare the Region that read, since it need not be of the shape.
 An unknown maximum on a node group that does not match the shape does not count against the Region when every matching group's headroom is known.
 `required_instances` is sized by the smallest matching GPU type among the groups that still have room or whose headroom is unknown: a matching group at its maximum (headroom 0) is left out whenever another matching group has room or unknown headroom, and stays in only when every matching group is full.
 A group whose headroom is unknown stays in the sizing set because it may have room.
@@ -155,6 +166,7 @@ The type is matched case-insensitively.
 The local web dashboard's Capacity page (`gco dashboard serve` or `start`) always sends its GPUs field, which defaults to 1, so its PCS recommendation is shape-aware: it asks for one GPU, counts only node groups with a GPU instance type, and leaves out a Region that runs only CPU node groups.
 That is the intended meaning of a 1-GPU request; set the field to 0 for the ranking without a shape.
 Your IAM identity needs `pcs:GetCluster`, `pcs:ListComputeNodeGroups`, `pcs:GetComputeNodeGroup` and `ec2:DescribeInstances` for this, in addition to the API access `gco slurm status` already uses.
+The launch outlook makes the read-only calls of `gco capacity check` (`ec2:GetSpotPlacementScores`, `ec2:DescribeSpotPriceHistory`, `ec2:DescribeInstanceTypes`, `ec2:DescribeInstanceTypeOfferings`, `ec2:DescribeAvailabilityZones`, `pricing:GetProducts`, and `dynamodb:Query` on the capacity history table for the launch outcomes); a refused one leaves the signal it feeds unknown.
 The Region's EKS job queue plays no part: Slurm work never goes through it.
 
 **The login node.**

@@ -44,7 +44,11 @@ GCO ships **three** complementary observability surfaces:
   a global or API Gateway stack outside the monitoring Region creates its own
   alarms and topic (`GlobalAlertTopicArn`, `ApiGatewayAlertTopicArn`); see
   [MAINTENANCE.md → Monitoring and alerting](MAINTENANCE.md#monitoring-and-alerting).
-  This stack is unaffected by the `cluster_observability` toggle.
+  This stack is unaffected by the `cluster_observability` toggle. One more
+  global-stack topic carries capacity notices rather than alarms: with
+  `historical.capacity_block_alerts.enabled`, the `CapacityBlockAlertTopicArn`
+  topic gets a message when Capacity Block offerings appear for a watched
+  instance type ([capacity poller README](../lambda/capacity-poller/README.md#capacity-block-alerts)).
 - **Cluster observability (this feature)** — per-cluster Prometheus/Grafana at a
   cardinality CloudWatch does not surface: per-GPU DCGM series, scheduler queue
   depth, KEDA scaler lag, per-pod GCO service RED metrics.

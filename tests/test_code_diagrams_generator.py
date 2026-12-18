@@ -2063,7 +2063,9 @@ class _FakeRepo:
 
     def contract_issues(self) -> list[str]:
         contract = importlib.import_module("diagrams.generate")
-        return list(contract.check_diagram_contract(self.root, infra=False, api=False))
+        return list(
+            contract.check_diagram_contract(self.root, infra=False, api=False, reference=False)
+        )
 
     def run(self, *argv: str, png: bool = True) -> None:
         self.png_renderer = _FakePngRenderer() if png else None

@@ -43,6 +43,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from starlette.types import Receive, Scope, Send
 
+from gco.aws_names import is_aws_region_name
 from gco.services import internal_tls, tracing
 from gco.services.inference_store import InferenceEndpointStore, get_inference_endpoint_store
 
@@ -215,6 +216,37 @@ def _target_service(endpoint: dict[str, Any], endpoint_name: str) -> str:
     return endpoint_name
 
 
+#: How many of the Regions that run an endpoint a "not deployed" 404 names.
+_MAX_NAMED_REGIONS = 5
+
+
+def _not_deployed_detail(endpoint_name: str, region: str, target_regions: object) -> str:
+    """The 404 detail for a request that reached a Region the endpoint does not run in.
+
+    It names this Region and the first :data:`_MAX_NAMED_REGIONS` Regions of
+    the record's ``target_regions``, so the caller can send the request to
+    one of those Regions' regional API instead. The detail goes back to the
+    caller, so only values shaped like Region names are named.
+    """
+    here = region if is_aws_region_name(region) else "this region"
+    detail = f"Inference endpoint '{endpoint_name}' is not deployed in {here}"
+    if not isinstance(target_regions, list):
+        return detail
+    serving = list(
+        dict.fromkeys(
+            value
+            for value in target_regions
+            if isinstance(value, str) and is_aws_region_name(value)
+        )
+    )
+    if not serving:
+        return detail
+    named = ", ".join(serving[:_MAX_NAMED_REGIONS])
+    if len(serving) > _MAX_NAMED_REGIONS:
+        named += f" and {len(serving) - _MAX_NAMED_REGIONS} more"
+    return f"{detail}; it runs in {named}"
+
+
 async def _resolve_upstream(endpoint_name: str) -> tuple[str, str, str]:
     """Resolve the authorized Service, namespace, and configured health path."""
     endpoint_name = _validate_label(endpoint_name, "name")
@@ -233,7 +265,8 @@ async def _resolve_upstream(endpoint_name: str) -> tuple[str, str, str]:
     target_regions = endpoint.get("target_regions")
     if not region or not isinstance(target_regions, list) or region not in target_regions:
         raise HTTPException(
-            status_code=404, detail="Inference endpoint is not deployed in this region"
+            status_code=404,
+            detail=_not_deployed_detail(endpoint_name, region, target_regions),
         )
 
     desired_state = endpoint.get("desired_state")

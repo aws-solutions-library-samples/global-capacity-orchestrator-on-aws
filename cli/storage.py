@@ -1974,6 +1974,10 @@ BUCKET_DESCRIPTORS: tuple[BucketDescriptor, ...] = (
         removal_policy="destroy",
         logical_id_prefix="PersistentBucket",
         sync_alias="regional-persistent",
+        # `gco datasets sync` copies each dataset under datasets/<name>/
+        # (cli.datasets.DATASETS_PREFIX, spelled out because that module
+        # imports this one).
+        reserved_prefixes=("datasets/",),
         opt_in="regional_persistent_bucket.enabled",
     ),
     BucketDescriptor(

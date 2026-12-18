@@ -349,16 +349,47 @@ CONFIGS.extend(
         (
             "fsx-with-s3-import",
             {
+                # PERSISTENT_1: FSx refuses an import path on PERSISTENT_2, which
+                # links to S3 only through data repository associations.
                 "fsx_lustre": {
                     "enabled": True,
                     "storage_capacity_gib": 1200,
-                    "deployment_type": "PERSISTENT_2",
+                    "deployment_type": "PERSISTENT_1",
                     "file_system_type_version": "2.15",
-                    "per_unit_storage_throughput": 500,
+                    "per_unit_storage_throughput": 200,
                     "data_compression_type": "LZ4",
                     "import_path": "s3://my-bucket/data",
                     "export_path": "s3://my-bucket/output",
                     "auto_import_policy": "NEW_CHANGED_DELETED",
+                }
+            },
+        ),
+        (
+            # PERSISTENT_2 links to S3 through data repository associations:
+            # one importing (the defaults) and one exporting only, each an
+            # AWS::FSx::DataRepositoryAssociation, read by drift detection.
+            "fsx-persistent-2-data-repository-associations",
+            {
+                "fsx_lustre": {
+                    "enabled": True,
+                    "storage_capacity_gib": 2400,
+                    "deployment_type": "PERSISTENT_2",
+                    "file_system_type_version": "2.15",
+                    "per_unit_storage_throughput": 250,
+                    "data_compression_type": "LZ4",
+                    "data_repository_associations": [
+                        {
+                            "file_system_path": "/datasets",
+                            "data_repository_path": "s3://my-bucket/datasets",
+                        },
+                        {
+                            "file_system_path": "/results",
+                            "data_repository_path": "s3://my-bucket/results",
+                            "auto_import": [],
+                            "auto_export": ["NEW", "CHANGED", "DELETED"],
+                            "batch_import_metadata_on_create": False,
+                        },
+                    ],
                 }
             },
         ),
@@ -781,9 +812,10 @@ CONFIGS.extend(
         # only synthesizes here.
         ("historical-disabled", {"historical": {"enabled": False}}),
         # Historical tuned: long-block probe disabled (0 hours), a single
-        # spot-score target capacity, an explicit region subset, and a
-        # trimmed watch list — env-serialization branches the defaults
-        # never exercise.
+        # spot-score target capacity, an explicit region subset, a trimmed
+        # watch list, and the CloudTrail launch-outcome read (and its
+        # permission) off — env-serialization branches the defaults never
+        # exercise.
         (
             "historical-tuned",
             {
@@ -800,6 +832,22 @@ CONFIGS.extend(
                         "trn2.48xlarge",
                     ],
                     "enabled_regions": ["us-east-1"],
+                    "launch_outcomes": False,
+                }
+            },
+        ),
+        # Capacity Block alerts on for two watched types: the alert topic
+        # (TLS-only, with its SNS encryption acknowledgments), the poller's
+        # sns:Publish on that topic and the alert environment. Off in the
+        # shipped cdk.json, so only this entry builds them (also in NAG_CONFIGS).
+        (
+            "historical-capacity-block-alerts",
+            {
+                "historical": {
+                    "capacity_block_alerts": {
+                        "enabled": True,
+                        "instance_types": ["p5.48xlarge", "p5en.48xlarge"],
+                    }
                 }
             },
         ),
@@ -1169,6 +1217,9 @@ _NAG_CONFIG_NAMES = {
     # SSM tree, DLQ without its own redrive) — so the single enforce entry
     # covers the whole controller surface under cdk-nag.
     "ga-traffic-dial-enforce",
+    # The Capacity Block alert topic is built nowhere else: its SNS encryption
+    # acknowledgments and the poller role's sns:Publish grant on it.
+    "historical-capacity-block-alerts",
     # The opt-in vector store adds an IAM surface nothing else in this set
     # builds: the ingest Lambda's execution role (corpus-prefix object reads,
     # PutItem on the replicated table, InvokeModel on the embedding model, and

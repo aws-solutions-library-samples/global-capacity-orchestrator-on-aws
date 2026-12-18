@@ -82,6 +82,7 @@ This guide shows you how to customize Global Capacity Orchestrator (GCO) for you
   - [Lustre Version Compatibility](#lustre-version-compatibility)
   - [Enable FSx](#enable-fsx)
   - [Configure FSx Storage](#configure-fsx-storage)
+  - [Link FSx to S3 with Data Repository Associations](#link-fsx-to-s3-with-data-repository-associations)
   - [Using FSx in Jobs](#using-fsx-in-jobs)
 - [Configure Valkey Cache](#configure-valkey-cache)
   - [Using Valkey in Jobs](#using-valkey-in-jobs)
@@ -2015,12 +2016,30 @@ controls it:
 | `historical.watch_instance_types` | 81 NVIDIA GPU and AWS Neuron types | The instance types to snapshot |
 | `historical.enabled_regions` | `[]` | AWS Regions to poll; empty means every Region in `deployment_regions.regional` |
 | `historical.additional_regions` | `[]` | AWS Regions to poll as well, such as Regions with no cluster. Each must be in the global Region's partition |
+| `historical.launch_outcomes` | `true` | JSON boolean. Reads each polled Region's CloudTrail `CreateFleet` events every run and records, per watched instance type, the On-Demand and Spot pools EC2 refused for lack of capacity and the instances it launched; `false` skips the read and its `cloudtrail:LookupEvents` permission |
+| `historical.capacity_block_alerts.enabled` | `false` | JSON boolean. Adds an SNS topic that gets a message when Capacity Block offerings appear for a watched instance type |
+| `historical.capacity_block_alerts.instance_types` | `[]` | The watched instance types the alerts cover; empty means every one in `historical.watch_instance_types` |
 
 The poller runs in the global stack, so a Region needs no cluster to get a
 history. List the Regions you have not deployed to, for example to compare
 them before you add one, in `historical.additional_regions` and redeploy the
 global stack with `gco stacks deploy <project>-global -y`. A control-plane-only
 deployment, with no `regional` Regions, can keep a history this way too.
+
+With `historical.capacity_block_alerts.enabled` set to `true`, the global
+stack exports the alert topic as its `CapacityBlockAlertTopicArn` output;
+subscribe an endpoint, such as an email address, to it. Each polled Region
+gets at most one message a run, listing the watched instance types and block
+lengths whose Capacity Block offerings appeared since the poller last asked,
+with a `gco capacity find-blocks` command for each. The first run after the
+alerts are turned on records what is already offered and sends nothing.
+`historical.capacity_block_alerts.instance_types` may list only types in
+`historical.watch_instance_types`; `cdk synth` refuses any other.
+
+The launch outcomes are this account's own launches, by EKS Auto Mode, AWS
+PCS or anything else that calls `CreateFleet`; EC2 has no On-Demand
+availability API, and `gco capacity check` uses the last two hours of them
+in its On-Demand estimate.
 
 What a snapshot holds, the poller's permissions and its cost are in
 [`lambda/capacity-poller/README.md`](../lambda/capacity-poller/README.md).
@@ -2295,10 +2314,16 @@ with the key's full path instead of failing the deploy.
 | `file_system_type_version` | `2.15` | `2.10`, `2.12`, `2.15` (`PERSISTENT_2` does not support `2.10`) |
 | `per_unit_storage_throughput` | `200` for `PERSISTENT_1`, `250` for `PERSISTENT_2` | `PERSISTENT_1`: 50, 100, 200; `PERSISTENT_2`: 125, 250, 500, 1000 (MB/s per TiB). The `SCRATCH` types take no throughput setting; a value set for them is ignored |
 | `data_compression_type` | `LZ4` | `LZ4`, `NONE` |
-| `import_path` / `export_path` | `null` | `s3://bucket[/prefix]`; an export path needs an import path in the same bucket |
+| `import_path` / `export_path` | `null` | `s3://bucket[/prefix]`; an export path needs an import path in the same bucket. Not with `PERSISTENT_2` (see below) |
 | `auto_import_policy` | `NEW_CHANGED_DELETED` | `NONE`, `NEW`, `NEW_CHANGED`, `NEW_CHANGED_DELETED` (used only with an import path) |
+| `data_repository_associations` | none | Up to 8 links from a directory of the file system to an S3 bucket or prefix; see [Link FSx to S3 with Data Repository Associations](#link-fsx-to-s3-with-data-repository-associations). Not with `import_path`, `SCRATCH_1` or `2.10` |
 
 The values follow the [`AWS::FSx::FileSystem` `LustreConfiguration` reference](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-properties-fsx-filesystem-lustreconfiguration.html) for the SSD storage GCO creates.
+
+`import_path`, `export_path` and `auto_import_policy` are the file system's own link to S3, the one FSx for Lustre calls [linking with older deployment types](https://docs.aws.amazon.com/fsx/latest/LustreGuide/older-deployment-types.html).
+`SCRATCH_1`, `SCRATCH_2` and `PERSISTENT_1` take it; `PERSISTENT_2` does not, because FSx links that type to S3 only through data repository associations, so synth refuses an `import_path` on it.
+Link a `PERSISTENT_2` file system with `data_repository_associations` instead ([Link FSx to S3 with Data Repository Associations](#link-fsx-to-s3-with-data-repository-associations)).
+Automatic import needs the bucket in the file system's own Region, so link each Region's file system to a bucket in that Region.
 
 **Deployment Types:**
 
@@ -2323,11 +2348,87 @@ keys override the global block for that Region only, for example
 -r <region>` writes such an entry. `gco stacks fsx enable` writes the settings
 it shows and removes the ones you leave out (an earlier import path, export
 path or throughput, and the deprecated `node_group`) from the block it writes.
+It keeps `file_system_type_version` and `data_repository_associations`, which it
+has no options for, as they are.
 
 **Removed setting:** earlier releases documented an `fsx_lustre.node_group`
 block, but nothing ever read it: FSx workloads run on the EKS Auto Mode node
 pools. A `node_group` key still validates, with a deprecation warning, and has
 no effect; delete it (`gco stacks fsx enable` removes it).
+
+### Link FSx to S3 with Data Repository Associations
+
+A [data repository association](https://docs.aws.amazon.com/fsx/latest/LustreGuide/create-dra-linked-data-repo.html) links one directory of the file system to an S3 bucket or prefix.
+FSx can [import](https://docs.aws.amazon.com/fsx/latest/LustreGuide/autoimport-data-repo-dra.html) the objects added to, changed in or deleted from the bucket, and [export](https://docs.aws.amazon.com/fsx/latest/LustreGuide/autoexport-data-repo-dra.html) the files written to the directory, without a data repository task.
+Associations are the only way to link a `PERSISTENT_2` file system to S3, and `SCRATCH_2` and `PERSISTENT_1` file systems take them too.
+List them in `fsx_lustre.data_repository_associations`, and the regional stack creates one [`AWS::FSx::DataRepositoryAssociation`](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-fsx-datarepositoryassociation.html) per entry on the Region's file system.
+The shipped `cdk.json` has no such key, which means no association.
+
+**Example: a `PERSISTENT_2` file system with two associations.**
+The first imports a training data set; the second imports nothing and exports every file a job writes under `/results`:
+
+```json
+"fsx_lustre": {
+  "enabled": true,
+  "storage_capacity_gib": 2400,
+  "deployment_type": "PERSISTENT_2",
+  "data_repository_associations": [
+    {
+      "file_system_path": "/datasets",
+      "data_repository_path": "s3://my-datasets-bucket/training"
+    },
+    {
+      "file_system_path": "/results",
+      "data_repository_path": "s3://my-results-bucket/runs",
+      "auto_import": [],
+      "auto_export": ["NEW", "CHANGED", "DELETED"],
+      "batch_import_metadata_on_create": false
+    }
+  ]
+}
+```
+
+| Key | Default | Accepted values |
+|-----|---------|-----------------|
+| `file_system_path` | required | A directory of the file system, such as `/datasets`: an absolute path of up to 4096 characters, without empty, `.` or `..` parts; a trailing slash makes no difference. `/` links the whole file system and must then be the only association. Two directories may not overlap: `/ns1` and `/ns1/sub` do, `/ns1` and `/ns10` do not |
+| `data_repository_path` | required | `s3://bucket` or `s3://bucket/prefix`, read with a trailing slash as FSx does. Two may not overlap: in one bucket, no prefix may contain another |
+| `auto_import` | `["NEW", "CHANGED", "DELETED"]` | The bucket events FSx imports automatically, any of `NEW`, `CHANGED` and `DELETED`; `[]` turns automatic import off |
+| `auto_export` | `[]` | The file system events FSx exports to the bucket automatically, from the same three; off unless you list them, because export writes into the bucket |
+| `batch_import_metadata_on_create` | `true` | Whether FSx imports the metadata of the objects already under the prefix when it creates the association |
+| `imported_file_chunk_size_mib` | FSx's own, 1024 | 1 to 512000: how many MiB of an imported file FSx stores on one disk before it stripes the file onto the next |
+
+Synth refuses, with the key's full path:
+
+- more than 8 associations, which is the FSx limit for one file system;
+- associations together with `import_path` or `export_path`: a file system links to S3 through its own paths or through associations, not both;
+- associations on `SCRATCH_1` or with `file_system_type_version` `2.10`: FSx creates them on `SCRATCH_2`, `PERSISTENT_1` and `PERSISTENT_2` file systems running Lustre 2.12 or 2.15.
+
+The checks apply whether or not `fsx_lustre` is enabled.
+In a Region's `fsx_lustre_regions` entry the list replaces the global one, so `"data_repository_associations": []` there links nothing in that Region.
+
+Rules synth cannot check:
+
+- **Regions.** Automatic import needs the bucket in the file system's own Region; automatic export may write to a bucket in another Region.
+  The global list applies to every Region's file system, so give each Region its own list, with buckets in that Region, in its `fsx_lustre_regions` entry (for example `"fsx_lustre_regions": {"us-west-2": {"data_repository_associations": [...]}}`).
+  Synth cannot see a bucket's Region, but it warns when the file systems of two Regions would import automatically from the same bucket, which can work in one of them at most.
+- **Encryption.** FSx works with buckets encrypted with S3-managed keys (SSE-S3) as they are.
+  For a bucket encrypted with a customer managed KMS key (SSE-KMS), the key policy must allow the file system's FSx service-linked role to use the key; [Working with server-side encrypted Amazon S3 buckets](https://docs.aws.amazon.com/fsx/latest/LustreGuide/s3-server-side-encryption-support.html) has the policy statement.
+- **Permissions.** FSx reaches the bucket through a service-linked role it creates for each file system, and for automatic import it adds an event notification named `FSx` to the bucket, which must stay as it is.
+  The role that deploys the regional stack, the CDK bootstrap's CloudFormation execution role, needs `iam:CreateServiceLinkedRole`, `iam:AttachRolePolicy` and `iam:PutRolePolicy` on `arn:aws:iam::*:role/aws-service-role/s3.data-source.lustre.fsx.amazonaws.com/*`.
+  [Adding permissions to use data repositories in Amazon S3](https://docs.aws.amazon.com/fsx/latest/LustreGuide/setting-up.html#fsx-adding-permissions-s3) lists them.
+  The default CDK bootstrap gives that role `AdministratorAccess`, which includes them; a bootstrap with narrower execution policies must add them.
+
+**Changing an association.**
+Each association's CloudFormation logical ID comes from its `file_system_path`, so reordering the list changes nothing.
+`auto_import`, `auto_export` and `imported_file_chunk_size_mib` change in place.
+A change to `file_system_path`, `data_repository_path` or `batch_import_metadata_on_create` replaces the association, and CloudFormation creates the replacement before it deletes the original, which FSx refuses while the original still holds the directory or the prefix.
+Make such a change in two deploys: remove the entry and deploy, then add the changed entry and deploy.
+Removing an association, or the file system, drops the changes automatic export has not written yet; wait for the association's `AgeOfOldestQueuedMessage` metric to reach zero first ([monitoring automatic export](https://docs.aws.amazon.com/fsx/latest/LustreGuide/autoexport-data-repo-dra.html#monitoring-autoexport)).
+
+**Where the files appear.**
+The `gco-fsx-storage` claims mount the whole file system, so a job that mounts one at `/scratch`, as in [Using FSx in Jobs](#using-fsx-in-jobs), sees `/datasets` at `/scratch/datasets`.
+A managed [AWS PCS](PCS.md) cluster in the Region mounts the same file system at `/scratch` too (with the default `storage.scratch: auto`), so its nodes see `/datasets` at `/scratch/datasets` as well.
+`gco stacks fsx status` lists the associations with their defaults filled in, and `gco stacks fsx enable` keeps the list as it is.
 
 ### Using FSx in Jobs
 

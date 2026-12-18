@@ -22,7 +22,7 @@ Every mixin derives from `RegionalStackBase` in `base.py`, which is an `aws_cdk.
 | `databases.py` | `DatabasesMixin`: the optional ElastiCache Serverless Valkey cache and Aurora Serverless v2 PostgreSQL cluster with pgvector |
 | `eks.py` | `EksClusterMixin`: the EKS Auto Mode cluster with its secrets key, control-plane subnets and OIDC provider, the developer access entries, and the EKS Capabilities |
 | `eks_addons.py` | `EksAddonsMixin`: the Pod Identity Agent, Metrics Server, EFS CSI driver, CloudWatch Observability and FSx CSI driver add-ons, their IRSA roles, and the custom resources that attach those roles |
-| `file_systems.py` | `FileSystemsMixin`: EFS and the optional FSx for Lustre file system, with their security groups |
+| `file_systems.py` | `FileSystemsMixin`: EFS and the optional FSx for Lustre file system, with their security groups, and the file system's data repository associations (its links to S3) |
 | `global_accelerator.py` | `GlobalAcceleratorMixin`: the registration Lambda, which publishes the Gateway ALB (and registers it with Global Accelerator in the `aws` partition), and the deregistration guard |
 | `helm_installer.py` | `HelmInstallerMixin`: the Helm installer Lambda, the convergence state machine, and the Helm teardown that runs when the stack is deleted |
 | `helm_values.py` | `HelmValuesMixin`: which Helm charts are enabled, the Volcano image mirror, and the deploy-time values for MLflow, OpenCost and kube-prometheus-stack, with their TLS sidecars |

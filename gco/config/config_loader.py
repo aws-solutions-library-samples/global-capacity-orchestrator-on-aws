@@ -63,6 +63,12 @@ from gco.eks_capabilities_config import (
     validate_eks_capabilities_config,
 )
 from gco.enablement_overrides import HELM_CHART_CONFIG_KEYS
+from gco.fsx_data_repository_associations import (
+    FSX_DRA_DEPLOYMENT_TYPES,
+    FSX_DRA_FILE_SYSTEM_TYPE_VERSIONS,
+    FsxConfigError,
+    resolve_data_repository_associations,
+)
 from gco.fsx_lustre_config import (
     FSX_AUTO_IMPORT_POLICIES,
     FSX_CAPACITY_INCREMENT_GIB,
@@ -428,8 +434,11 @@ BLOCK_KEYS: dict[str, frozenset[str]] = {
             "watch_instance_types",
             "enabled_regions",
             "additional_regions",
+            "capacity_block_alerts",
+            "launch_outcomes",
         }
     ),
+    "historical.capacity_block_alerts": frozenset({"enabled", "instance_types"}),
 }
 
 #: Top-level context keys GCO reads besides the blocks above: scalars, blocks
@@ -2627,7 +2636,7 @@ class ConfigLoader:
         surface is disabled and no validation is needed. When present, types
         are validated so a typo fails fast at synth time:
 
-        - ``enabled``: bool if present.
+        - ``enabled`` / ``launch_outcomes``: bools if present.
         - ``retention_days`` / ``poll_interval_minutes``: positive ints if present.
         - ``watch_instance_types`` / ``enabled_regions`` / ``additional_regions``:
           lists of strings if present.
@@ -2639,16 +2648,20 @@ class ConfigLoader:
           integers (booleans rejected), every value a member of the supported
           set exported by ``cli/capacity/history.py`` — metric fields are
           statically named, so an unsupported capacity has nowhere to land.
+        - ``capacity_block_alerts``: ``enabled`` a bool if present, and
+          ``instance_types`` a list of watched instance types if present
+          (the poller looks up Capacity Blocks for watched types only).
         """
         historical_ctx = self.app.node.try_get_context("historical")
         if not isinstance(historical_ctx, dict):
             return
 
-        if "enabled" in historical_ctx and not isinstance(historical_ctx["enabled"], bool):
-            raise ConfigValidationError(
-                f"historical.enabled must be a bool, got "
-                f"{type(historical_ctx['enabled']).__name__}: {historical_ctx['enabled']!r}"
-            )
+        for bool_field in ("enabled", "launch_outcomes"):
+            value = historical_ctx.get(bool_field, False)
+            if not isinstance(value, bool):
+                raise ConfigValidationError(
+                    f"historical.{bool_field} must be a bool, got {type(value).__name__}: {value!r}"
+                )
 
         for int_field in (
             "retention_days",
@@ -2735,6 +2748,41 @@ class ConfigLoader:
                         f"{list(SUPPORTED_SPOT_SCORE_TARGET_CAPACITIES)} (each needs a "
                         "statically declared metric field; see cli/capacity/history.py)"
                     )
+
+        # The block's shape and keys are checked with every BLOCK_KEYS block.
+        alerts = historical_ctx.get("capacity_block_alerts")
+        if isinstance(alerts, dict):
+            self._validate_capacity_block_alerts(alerts)
+
+    def _validate_capacity_block_alerts(self, alerts: dict[str, Any]) -> None:
+        """Validate ``historical.capacity_block_alerts``, an object with known keys.
+
+        ``enabled`` must be a bool and ``instance_types`` a list of watched
+        instance types: the poller looks up Capacity Blocks for those only.
+        """
+        enabled = alerts.get("enabled", False)
+        if not isinstance(enabled, bool):
+            raise ConfigValidationError(
+                "historical.capacity_block_alerts.enabled must be a bool, got "
+                f"{type(enabled).__name__}: {enabled!r}"
+            )
+        alert_types = alerts.get("instance_types", [])
+        if not isinstance(alert_types, list) or not all(
+            isinstance(value, str) for value in alert_types
+        ):
+            raise ConfigValidationError(
+                "historical.capacity_block_alerts.instance_types must be a list of "
+                f"strings, got {alert_types!r}"
+            )
+        watched = set(self.get_capacity_history_config()["watch_instance_types"])
+        unwatched = sorted(set(alert_types) - watched)
+        if unwatched:
+            raise ConfigValidationError(
+                "historical.capacity_block_alerts.instance_types lists "
+                f"{', '.join(unwatched)}, which historical.watch_instance_types does "
+                "not hold. The poller looks up Capacity Blocks for watched types only; "
+                "leave the list empty to alert on every watched type."
+            )
 
     #: Distance functions the DynamoDB vector-index API accepts. The choice is
     #: immutable after index creation, so a typo must fail at synth time.
@@ -3552,6 +3600,7 @@ class ConfigLoader:
             "import_path",
             "export_path",
             "auto_import_policy",
+            "data_repository_associations",
             "node_group",
         }
     )
@@ -3570,6 +3619,39 @@ class ConfigLoader:
         )
         for region in sorted(overlays):
             self.get_fsx_lustre_config(str(region))
+        self._warn_fsx_import_bucket_in_several_regions()
+
+    def _warn_fsx_import_bucket_in_several_regions(self) -> None:
+        """Warn when the file systems of two Regions import automatically from one bucket.
+
+        Automatic import needs the bucket in the file system's own Region, and
+        a bucket is in one Region, so at most one of them can. The usual cause
+        is a global ``data_repository_associations`` list with FSx enabled in
+        several Regions: each Region needs its own list, with its own bucket.
+        """
+        importers: dict[str, list[str]] = {}
+        for region in self.get_regions():
+            fsx_config = self.get_fsx_lustre_config(region)
+            if not fsx_config["enabled"]:
+                continue
+            buckets = {
+                association["data_repository_path"][len("s3://") :].split("/", 1)[0]
+                for association in fsx_config["data_repository_associations"]
+                if association["auto_import"]
+            }
+            for bucket in sorted(buckets):
+                importers.setdefault(bucket, []).append(region)
+        for bucket, regions in sorted(importers.items()):
+            if len(regions) > 1:
+                self._warn(
+                    f"FSx for Lustre file systems in {', '.join(regions)} import automatically "
+                    f"from s3://{bucket}, but automatic import needs the bucket in the file "
+                    "system's own Region, so it can work in one of them at most. Give each "
+                    "Region its own fsx_lustre_regions.<region>.data_repository_associations "
+                    "with a bucket in that Region, or set auto_import to [] where the bucket is "
+                    "in another Region (docs/CUSTOMIZATION.md, Link FSx to S3 with Data "
+                    "Repository Associations)."
+                )
 
     def get_fsx_lustre_config(self, region: str | None = None) -> dict[str, Any]:
         """Get the validated FSx for Lustre configuration.
@@ -3599,6 +3681,12 @@ class ConfigLoader:
             - export_path: S3 path for data export in the import bucket, or None
             - auto_import_policy: NONE, NEW, NEW_CHANGED or NEW_CHANGED_DELETED
               (default), used only with an import path
+            - data_repository_associations: the file system's links from a
+              directory to an S3 bucket or prefix, normalized by
+              :func:`gco.fsx_data_repository_associations.resolve_data_repository_associations`
+              (``[]`` when cdk.json lists none). A Region's overlay that sets
+              the key replaces the global list. Not with an import path, on
+              SCRATCH_1, or on Lustre 2.10.
 
         FSx workloads run on the EKS Auto Mode node pools, so there is no
         node-group setting: a ``node_group`` key, which earlier releases
@@ -3728,9 +3816,36 @@ class ConfigLoader:
                     f"{path_of('export_path')} must use the import_path bucket, got "
                     f"{paths['export_path']!r} for import_path {paths['import_path']!r}"
                 )
+        # FSx refuses the file system's own S3 link (ImportPath, and with it
+        # ExportPath and AutoImportPolicy) on PERSISTENT_2: that type links to
+        # S3 only through data repository associations, which
+        # data_repository_associations creates. Refuse it here rather than at
+        # CreateFileSystem.
+        if deployment_type == "PERSISTENT_2" and paths["import_path"] is not None:
+            raise ConfigValidationError(
+                f"{path_of('import_path')} cannot be used with "
+                f"{path_of('deployment_type')} PERSISTENT_2: FSx for Lustre links a "
+                "PERSISTENT_2 file system to S3 only through data repository associations. "
+                "Remove import_path and export_path and list the links in "
+                f"{path_of('data_repository_associations')} instead (see docs/CUSTOMIZATION.md, "
+                "FSx for Lustre Configuration), or use PERSISTENT_1 or SCRATCH_2"
+            )
         auto_import_policy = _require_choice(
             path_of("auto_import_policy"), merged["auto_import_policy"], FSX_AUTO_IMPORT_POLICIES
         )
+        # .get(): during ``gco upgrade`` FSX_LUSTRE_DEFAULTS can be the previous
+        # release's, which has no such key. Absent means no association.
+        associations_path = path_of("data_repository_associations")
+        try:
+            associations = resolve_data_repository_associations(
+                merged.get("data_repository_associations"), associations_path
+            )
+        except FsxConfigError as exc:
+            raise ConfigValidationError(str(exc)) from exc
+        if associations:
+            ConfigLoader._check_fsx_dra_compatible(
+                associations_path, deployment_type, version, paths["import_path"], path_of
+            )
         return {
             "enabled": enabled,
             "storage_capacity_gib": capacity,
@@ -3741,7 +3856,45 @@ class ConfigLoader:
             "import_path": paths["import_path"],
             "export_path": paths["export_path"],
             "auto_import_policy": auto_import_policy,
+            "data_repository_associations": associations,
         }
+
+    @staticmethod
+    def _check_fsx_dra_compatible(
+        associations_path: str,
+        deployment_type: str,
+        version: str,
+        import_path: str | None,
+        path_of: Callable[[str], str],
+    ) -> None:
+        """Refuse data repository associations on a file system that cannot take them.
+
+        A file system links to S3 through its own import path or through
+        associations, never both, and FSx creates associations on every
+        deployment type but SCRATCH_1, on Lustre 2.12 and 2.15 only. An
+        export path needs an import path, so ``import_path`` stands for both.
+        """
+        if import_path is not None:
+            raise ConfigValidationError(
+                f"{associations_path} cannot be used with {path_of('import_path')}: a file "
+                "system links to S3 through its own import and export paths or through data "
+                "repository associations, not both. Remove import_path and export_path, or the "
+                "associations"
+            )
+        if deployment_type not in FSX_DRA_DEPLOYMENT_TYPES:
+            raise ConfigValidationError(
+                f"{associations_path} cannot be used with {path_of('deployment_type')} "
+                f"{deployment_type}: FSx for Lustre creates data repository associations on "
+                f"{', '.join(FSX_DRA_DEPLOYMENT_TYPES)} file systems only. Use one of those, or "
+                "link a SCRATCH_1 file system through import_path and export_path"
+            )
+        if version not in FSX_DRA_FILE_SYSTEM_TYPE_VERSIONS:
+            raise ConfigValidationError(
+                f"{associations_path} cannot be used with "
+                f"{path_of('file_system_type_version')} {version}: FSx for Lustre creates data "
+                "repository associations on Lustre "
+                f"{' and '.join(FSX_DRA_FILE_SYSTEM_TYPE_VERSIONS)} only. Use one of those"
+            )
 
     def _feature_override_enabled(self, feature_key: str) -> bool:
         """True when ``feature_enabled_overrides`` context forces this feature on."""
@@ -4206,6 +4359,14 @@ class ConfigLoader:
             - enabled_regions: regions to poll; empty means all deployed regions
             - additional_regions: regions polled on top of ``enabled_regions``
               (or of the deployed regions), such as regions with no cluster
+            - capacity_block_alerts: ``enabled`` (default False) adds an SNS
+              topic the poller notifies when Capacity Block offerings appear
+              for a watched type; ``instance_types`` (default empty, meaning
+              every watched type) narrows the alerts. Merged key by key over
+              its defaults.
+            - launch_outcomes: read the account's CloudTrail CreateFleet events
+              each run and record the launch failures and launches of every
+              watched type (default True)
         """
         default_config: dict[str, Any] = {
             "enabled": False,
@@ -4299,10 +4460,18 @@ class ConfigLoader:
             ],
             "enabled_regions": [],
             "additional_regions": [],
+            "capacity_block_alerts": {"enabled": False, "instance_types": []},
+            "launch_outcomes": True,
         }
         historical_ctx = self.app.node.try_get_context("historical")
         historical_config = historical_ctx if isinstance(historical_ctx, dict) else {}
-        return {**default_config, **historical_config}
+        merged = {**default_config, **historical_config}
+        alerts = historical_config.get("capacity_block_alerts")
+        merged["capacity_block_alerts"] = {
+            **default_config["capacity_block_alerts"],
+            **(alerts if isinstance(alerts, dict) else {}),
+        }
+        return merged
 
     def get_capacity_history_enabled(self) -> bool:
         """Return whether the historical capacity surface is enabled."""

@@ -203,7 +203,9 @@ those is a PR-time failure:
   lints every Markdown file in the repository, these pages included.
 - The staged content carries its own guards: the spec sheets and the
   interaction diagram are byte-exact under `diagrams/api_specs/generate.py
-  --check`, and every tracked SVG is held to the content policy in
+  --check`, the reference architecture figures under
+  `diagrams/reference_diagrams/generate.py --check`, and every tracked SVG is
+  held to the content policy in
   [`.github/scripts/validate_svg_assets.py`](../.github/scripts/validate_svg_assets.py)
   because each one is also published as its own document on the Pages origin.
 

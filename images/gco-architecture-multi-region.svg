@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="724" viewBox="0 0 1200 724" role="img" aria-labelledby="title desc">
+  <title id="title">GCO multi-Region architecture: global control plane and workload entry</title>
+  <desc id="desc">Platform engineers deploy every stack from one AWS CDK app. Users sign requests with SigV4 to an edge-optimized Amazon API Gateway; Lambda proxies add a short-lived HMAC envelope with a rotating key from AWS Secrets Manager and forward through AWS Global Accelerator to a healthy Region. Each Region has an internal Application Load Balancer in front of an Amazon EKS Auto Mode cluster. The Regions share the global stack's DynamoDB tables, S3 buckets, capacity poller and CloudWatch monitoring.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#334155"/></marker>
+  </defs>
+  <rect width="1200" height="724" fill="#ffffff"/>
+  <rect x="228" y="92" width="956" height="598" rx="4" fill="#ffffff" stroke="#232f3e" stroke-width="1.5"/>
+  <rect x="228" y="92" width="22" height="22" rx="4" fill="#232f3e"/>
+  <text x="258" y="108" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">AWS Cloud</text>
+  <rect x="16" y="136" width="188" height="61" rx="6" fill="#f8fafc" stroke="#64748b" stroke-width="1.2"/>
+  <text x="30" y="156" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Platform engineers</text>
+  <text x="30" y="173" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Configure cdk.json and</text>
+  <text x="30" y="188" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">drive the gco CLI</text>
+  <rect x="5" y="125" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="16" y="140.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">1</text>
+  <path d="M 110 197 L 110 246" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="16" y="246" width="188" height="61" rx="6" fill="#f8fafc" stroke="#64748b" stroke-width="1.2"/>
+  <text x="30" y="266" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">AWS CDK app</text>
+  <text x="30" y="283" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">gco stacks deploy-all</text>
+  <text x="30" y="298" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">deploys every stack</text>
+  <rect x="5" y="235" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="16" y="250.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">2</text>
+  <path d="M 204 276 L 228 276" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="248" y="16" width="272" height="46" rx="6" fill="#f8fafc" stroke="#64748b" stroke-width="1.2"/>
+  <text x="262" y="36" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Users</text>
+  <text x="262" y="53" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">gco CLI, MCP server or a SigV4 client</text>
+  <rect x="237" y="5" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="248" y="20.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">3</text>
+  <path d="M 384 62 L 384 136" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="248" y="136" width="272" height="61" rx="6" fill="#f5f0ff" stroke="#8c4fff" stroke-width="1.2"/>
+  <text x="262" y="156" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Amazon API Gateway</text>
+  <text x="262" y="173" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Edge-optimized endpoint</text>
+  <text x="262" y="188" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">IAM (SigV4) authorization</text>
+  <rect x="237" y="125" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="248" y="140.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">4</text>
+  <path d="M 520 166.5 L 565 166.5" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="565" y="136" width="272" height="61" rx="6" fill="#fff5eb" stroke="#ed7100" stroke-width="1.2"/>
+  <text x="579" y="156" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">AWS Lambda proxies</text>
+  <text x="579" y="173" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Sign each request with a</text>
+  <text x="579" y="188" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">short-lived HMAC envelope</text>
+  <rect x="554" y="125" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="565" y="140.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">5</text>
+  <path d="M 837 166.5 L 882 166.5" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="882" y="136" width="272" height="61" rx="6" fill="#f5f0ff" stroke="#8c4fff" stroke-width="1.2"/>
+  <text x="896" y="156" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">AWS Global Accelerator</text>
+  <text x="896" y="173" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">TCP 443 over the AWS backbone</text>
+  <text x="896" y="188" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">to a healthy Region</text>
+  <rect x="871" y="125" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="882" y="140.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">6</text>
+  <path d="M 701 197 L 701 221" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="565" y="221" width="272" height="46" rx="6" fill="#fdf0f2" stroke="#dd344c" stroke-width="1.2"/>
+  <text x="579" y="241" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">AWS Secrets Manager</text>
+  <text x="579" y="258" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Rotating HMAC signing key</text>
+  <rect x="248" y="312" width="292" height="215" rx="4" fill="#ffffff" stroke="#00a4a6" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <rect x="248" y="312" width="22" height="22" rx="4" fill="#00a4a6"/>
+  <text x="278" y="328" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Region</text>
+  <rect x="264" y="350" width="260" height="46" rx="6" fill="#f5f0ff" stroke="#8c4fff" stroke-width="1.2"/>
+  <text x="278" y="370" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Application Load Balancer</text>
+  <text x="278" y="387" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Internal; HTTPS 443 only</text>
+  <rect x="253" y="339" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="264" y="354.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">7</text>
+  <path d="M 394 396 L 394 420" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="264" y="420" width="260" height="91" rx="4" fill="#ffffff" stroke="#ed7100" stroke-width="1.5"/>
+  <rect x="264" y="420" width="22" height="22" rx="4" fill="#ed7100"/>
+  <rect x="294" y="420" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="305" y="435.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">8</text>
+  <text x="324" y="436" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Amazon EKS Auto Mode</text>
+  <text x="278" y="466" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">NodePools for GPU, Trainium,</text>
+  <text x="278" y="481" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Inferentia and CPU instances</text>
+  <text x="278" y="496" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Platform services and workloads</text>
+  <rect x="560" y="312" width="292" height="215" rx="4" fill="#ffffff" stroke="#00a4a6" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <rect x="560" y="312" width="22" height="22" rx="4" fill="#00a4a6"/>
+  <text x="590" y="328" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Region</text>
+  <rect x="576" y="350" width="260" height="46" rx="6" fill="#f5f0ff" stroke="#8c4fff" stroke-width="1.2"/>
+  <text x="590" y="370" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Application Load Balancer</text>
+  <text x="590" y="387" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Internal; HTTPS 443 only</text>
+  <rect x="565" y="339" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="576" y="354.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">7</text>
+  <path d="M 706 396 L 706 420" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="576" y="420" width="260" height="91" rx="4" fill="#ffffff" stroke="#ed7100" stroke-width="1.5"/>
+  <rect x="576" y="420" width="22" height="22" rx="4" fill="#ed7100"/>
+  <rect x="606" y="420" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="617" y="435.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">8</text>
+  <text x="636" y="436" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Amazon EKS Auto Mode</text>
+  <text x="590" y="466" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">NodePools for GPU, Trainium,</text>
+  <text x="590" y="481" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Inferentia and CPU instances</text>
+  <text x="590" y="496" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Platform services and workloads</text>
+  <rect x="872" y="312" width="292" height="215" rx="4" fill="#ffffff" stroke="#00a4a6" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <rect x="872" y="312" width="22" height="22" rx="4" fill="#00a4a6"/>
+  <text x="902" y="328" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Region</text>
+  <rect x="888" y="350" width="260" height="46" rx="6" fill="#f5f0ff" stroke="#8c4fff" stroke-width="1.2"/>
+  <text x="902" y="370" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Application Load Balancer</text>
+  <text x="902" y="387" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Internal; HTTPS 443 only</text>
+  <rect x="877" y="339" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="888" y="354.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">7</text>
+  <path d="M 1018 396 L 1018 420" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="888" y="420" width="260" height="91" rx="4" fill="#ffffff" stroke="#ed7100" stroke-width="1.5"/>
+  <rect x="888" y="420" width="22" height="22" rx="4" fill="#ed7100"/>
+  <rect x="918" y="420" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="929" y="435.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">8</text>
+  <text x="948" y="436" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Amazon EKS Auto Mode</text>
+  <text x="902" y="466" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">NodePools for GPU, Trainium,</text>
+  <text x="902" y="481" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Inferentia and CPU instances</text>
+  <text x="902" y="496" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Platform services and workloads</text>
+  <path d="M 1018 197 L 1018 290" fill="none" stroke="#334155" stroke-width="1.5"/>
+  <path d="M 394 290 L 1018 290" fill="none" stroke="#334155" stroke-width="1.5"/>
+  <path d="M 394 290 L 394 350" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M 706 290 L 706 350" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M 1018 290 L 1018 350" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M 394 527 L 394 557" fill="none" stroke="#334155" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+  <path d="M 706 527 L 706 557" fill="none" stroke="#334155" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+  <path d="M 1018 527 L 1018 557" fill="none" stroke="#334155" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+  <rect x="248" y="557" width="916" height="113" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+  <rect x="248" y="557" width="22" height="22" rx="4" fill="#94a3b8"/>
+  <rect x="278" y="557" width="22" height="22" rx="11" fill="#0f172a"/>
+  <text x="289" y="572.5" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" text-anchor="middle" fill="#ffffff">9</text>
+  <text x="308" y="573" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Shared by every Region: the global and monitoring stacks</text>
+  <rect x="264" y="593" width="212" height="61" rx="6" fill="#fceefd" stroke="#c925d1" stroke-width="1.2"/>
+  <text x="278" y="613" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Amazon DynamoDB</text>
+  <text x="278" y="630" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Jobs, inference endpoints,</text>
+  <text x="278" y="645" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">capacity history</text>
+  <rect x="488" y="593" width="212" height="61" rx="6" fill="#f4f9e9" stroke="#7aa116" stroke-width="1.2"/>
+  <text x="502" y="613" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Amazon S3</text>
+  <text x="502" y="630" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Model weights and the</text>
+  <text x="502" y="645" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">cluster shared bucket</text>
+  <rect x="712" y="593" width="212" height="61" rx="6" fill="#fff5eb" stroke="#ed7100" stroke-width="1.2"/>
+  <text x="726" y="613" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Capacity poller</text>
+  <text x="726" y="630" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Spot scores, Capacity</text>
+  <text x="726" y="645" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Blocks, launch outcomes</text>
+  <rect x="936" y="593" width="212" height="61" rx="6" fill="#feedf5" stroke="#e7157b" stroke-width="1.2"/>
+  <text x="950" y="613" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Amazon CloudWatch</text>
+  <text x="950" y="630" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Dashboard, alarms and</text>
+  <text x="950" y="645" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">alert topics</text>
+  <text x="16" y="712" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" fill="#64748b">The global path of the commercial aws partition; other partitions enter through each Region's API Gateway. Generated by diagrams/reference_diagrams; regenerate with `python diagrams/generate.py --reference-only`.</text>
+</svg>

@@ -8,6 +8,7 @@ back up before you run it, and how to put the data back afterwards.
 
 **Read the "What is destroyed" section before the first run.** The upgrade
 recreates every regional stack, and the data inside those stacks goes with them.
+`gco upgrade --in-place` updates the stacks instead, and stops before any change that would delete or replace a stateful resource ([In place, without a teardown](#in-place-without-a-teardown)).
 
 ## Table of Contents
 
@@ -20,6 +21,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [4. Restore the data you staged](#4-restore-the-data-you-staged)
 - [If it stops halfway](#if-it-stops-halfway)
 - [Variations](#variations)
+  - [In place, without a teardown](#in-place-without-a-teardown)
 - [Rolling back](#rolling-back)
 - [What the command does not do](#what-the-command-does-not-do)
 - [How the upgrade path is tested](#how-the-upgrade-path-is-tested)
@@ -91,6 +93,15 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [The capacity poller paces its Capacity Block calls and asks for 7-day blocks](#the-capacity-poller-paces-its-capacity-block-calls-and-asks-for-7-day-blocks)
   - [p7-rubin and trn3 join the catalog, the watch list and the NodePools](#p7-rubin-and-trn3-join-the-catalog-the-watch-list-and-the-nodepools)
   - [`gco capacity find-blocks` stops a Region at its first refused duration](#gco-capacity-find-blocks-stops-a-region-at-its-first-refused-duration)
+  - [`fsx_lustre` with `PERSISTENT_2` and an S3 import path fails at synth](#fsx_lustre-with-persistent_2-and-an-s3-import-path-fails-at-synth)
+  - [`fsx_lustre.data_repository_associations` links FSx directories to S3](#fsx_lustredata_repository_associations-links-fsx-directories-to-s3)
+  - [The capacity poller records launch outcomes from CloudTrail, and can alert on new Capacity Blocks](#the-capacity-poller-records-launch-outcomes-from-cloudtrail-and-can-alert-on-new-capacity-blocks)
+  - [`gco datasets` keeps copies of a dataset under `datasets/` in the persistent buckets](#gco-datasets-keeps-copies-of-a-dataset-under-datasets-in-the-persistent-buckets)
+  - [`gco capacity recommend-region` weighs where a job's input data is](#gco-capacity-recommend-region-weighs-where-a-jobs-input-data-is)
+  - [`gco capacity stay-or-move` prices waiting for capacity against moving the data](#gco-capacity-stay-or-move-prices-waiting-for-capacity-against-moving-the-data)
+  - [The AWS PCS Region ranking reads an EC2 launch outlook](#the-aws-pcs-region-ranking-reads-an-ec2-launch-outlook)
+  - [`gco inference invoke` and `health` send a request to a Region that runs the endpoint](#gco-inference-invoke-and-health-send-a-request-to-a-region-that-runs-the-endpoint)
+  - [`gco upgrade --in-place` updates the stacks without a teardown](#gco-upgrade---in-place-updates-the-stacks-without-a-teardown)
   - [`gco stacks synth --no-quiet`](#gco-stacks-synth---no-quiet)
   - [`gco tasks`, `gco mission` and `gco swarm` error lines](#gco-tasks-gco-mission-and-gco-swarm-error-lines)
   - [AWS calls that give up sooner on an unreachable endpoint](#aws-calls-that-give-up-sooner-on-an-unreachable-endpoint)
@@ -133,7 +144,8 @@ in them.
 A release can change the workload tier in ways CloudFormation cannot apply in
 place (cluster configuration, add-on wiring, storage layout), so the upgrade
 does not try. It scales the workload tier to zero and builds it again on the new
-release, while the control plane is updated in place and keeps its state:
+release, while the control plane is updated in place and keeps its state
+(`--in-place` tries instead, and stops at the first change it cannot make without deleting or replacing a stateful resource; see [In place, without a teardown](#in-place-without-a-teardown)):
 
 1. **Resolve the release.** Fetch the tags of the git remote and pick the highest
    `vMAJOR.MINOR.PATCH` (or the tag named with `--ref`).
@@ -389,15 +401,61 @@ Every step reports what it did, and the command tells you where it stopped.
   --keep-control-plane` is the teardown half on its own; see
   [Scaling to zero workload Regions](CUSTOMIZATION.md#scaling-to-zero-workload-regions).
 
+### In place, without a teardown
+
+`gco upgrade --in-place` resolves the release, moves the checkout and refreshes the local install as the default upgrade does, and then updates every stack in place instead of destroying and recreating the regional stacks.
+It takes the stacks one at a time, in the order `gco stacks deploy-all` deploys them: the global tier, each Region's stack, the regional API bridges, then the monitoring stack.
+For each stack, CDK prepares a change set without running it, and the command reads every change in it (every page, and the change sets of nested stacks) before it decides.
+A safe change set runs, and a stack with nothing to change is skipped.
+
+A change set is unsafe when one of its changes can delete or replace a stateful resource: a `Remove`, a `Modify` whose `Replacement` is `True` or `Conditional`, or any action other than `Add` and `Import`.
+`Conditional` counts because CloudFormation decides it only while the change set runs, so a replacement cannot be ruled out beforehand.
+Stateful means a resource that holds data, or an identity a new one does not bring back: file systems, buckets, tables, databases, caches, queues, log groups, keys, secrets, the Cognito user pool, the Studio domain, and the EKS, PCS and HyperPod clusters.
+The REST APIs (their invoke URLs), Elastic IPs, the accelerator and SNS topics (their subscriptions) count too, and so does every custom resource, whose deletion runs code that can remove what it created, such as Helm releases or a bucket's objects.
+`STATEFUL_RESOURCE_TYPES` in [`cli/stacks/change_safety.py`](../cli/stacks/change_safety.py) is the list.
+A change the check cannot read, and a nested stack whose own change set it was not given, are unsafe as well.
+
+What stops the upgrade (nothing is torn down, and nothing falls back to the default upgrade):
+
+- **An unsafe change set.** It is deleted without running. The command prints each blocking resource with the reason and the properties CloudFormation names as the cause, then the stacks it updated and the ones it did not reach, and exits 1.
+  To finish, stage the data of the listed resources ([The procedure](#the-procedure), steps 2 to 4) and run `gco upgrade --skip-checkout`: it recreates the regional stacks and updates the others in place, so it makes the same change.
+- **A stack CloudFormation cannot update from its status**, such as `UPDATE_ROLLBACK_FAILED`, a failed delete, or an operation in progress. The in-place upgrade deletes no stack: bring the stack back to a completed state, then run `gco upgrade --in-place --skip-checkout`.
+- **A change set CloudFormation could not create, or one that ran and rolled back.** The stack's failure events are printed. Fix the cause and run `gco upgrade --in-place --skip-checkout`; the stacks it already updated then have no changes.
+
+What it guarantees, and what it cannot know:
+
+- No change set that can delete or replace a stateful resource runs, so the data the default upgrade asks you to stage stays where it is.
+- Nodes, add-ons and pods can still restart while their stack updates, and an EKS version change takes as long as it does in any update.
+- The check judges CloudFormation resources only. A change inside a cluster that a stack update triggers, such as a Helm chart upgrade, is not one, and neither is the data inside a resource that an update changes in place, such as a database engine upgrade.
+- A custom resource's provider decides while it runs whether an update replaces the resource. The change set cannot show that, so a custom resource blocks only when CloudFormation reports it removed or replaced.
+
+`gco upgrade --check --in-place` previews the cycle: it prepares the change set of every deployed stack, judges it, deletes it, and prints the verdict for each stack without changing any (CDK still builds and uploads the release's assets, as for a deploy).
+It judges the templates of the release the checkout holds, so it runs with `--skip-checkout` or when the checkout is already at the target, and otherwise says why it did not.
+Each change set is judged against the stacks as they are, before the ones ahead of it update, so the preview is indicative: the upgrade judges every change set again before it runs it.
+`gco -o json upgrade --check --in-place` reports the preview as `in_place.preview`, and an in-place run reports every stack's outcome and verdict under `steps.stacks`, also when it stops.
+
+The default upgrade stays the teardown: `--in-place` is opt-in, and it does not combine with `--parallel`.
+The stack cycle runs in the process that started the upgrade, which still runs the release you upgrade from ([Run the upgrade](#3-run-the-upgrade)), so `--in-place` is there only when you upgrade from a release that has it.
+From an earlier release, move the checkout yourself, keeping your `cdk.json`, refresh the install as step 3 of [How an upgrade works](#how-an-upgrade-works) describes, and run the new release's in-place cycle from a new shell:
+
+```bash
+cp cdk.json ../cdk.json.mine && git checkout -- cdk.json
+git fetch --tags origin && git checkout --detach v<new>
+cp ../cdk.json.mine cdk.json
+pip install -e '.[cdk]'
+gco upgrade --in-place --skip-checkout
+```
+
 ## Rolling back
 
-There is no one-step rollback for an upgrade that completed, for the same reason
-there is no in-place upgrade: the regional stacks were recreated. To go back,
-run the same procedure toward the previous release — `gco upgrade --ref
-v<previous>` — after staging data again. `gco upgrade` treats any tagged release
-as a valid target, so a downgrade is the same command with an older tag. Release
-notes on the GitHub Releases page say when a release changes shared-state
-schemas in a way that makes going back unsafe.
+There is no one-step rollback for an upgrade that completed: the regional
+stacks were recreated. To go back, run the same procedure toward the previous
+release — `gco upgrade --ref v<previous>` — after staging data again.
+`gco upgrade` treats any tagged release as a valid target, so a downgrade is the
+same command with an older tag. Release notes on the GitHub Releases page say
+when a release changes shared-state schemas in a way that makes going back
+unsafe.
+After an in-place upgrade, `gco upgrade --in-place --ref v<previous>` can go back in place too; like any in-place run, it stops at a change set that is not safe.
 
 ## What the command does not do
 
@@ -2663,6 +2721,129 @@ Since v9.11.1.
 - **What changed.** Regions are still searched at once, but each asks its durations shortest first, one call at a time, and once EC2 refuses a duration, the Region's longer durations are not asked.
   The table names them, and the JSON report lists them under a new `skipped_probes` key. A throttled or failed call does not stop the Region's sweep.
 - **What to do.** Nothing. A script that reads `rejected_probes` now sees one refusal per Region where it saw one per refused duration; `skipped_probes` names the durations that were not asked.
+
+### `fsx_lustre` with `PERSISTENT_2` and an S3 import path fails at synth
+
+Since the release after v9.11.1.
+
+- **What happened.** `cdk.json` accepted an `fsx_lustre` block or an `fsx_lustre_regions` entry that sets `deployment_type` to `PERSISTENT_2` together with an `import_path` (and an `export_path`), and `gco stacks fsx enable -d PERSISTENT_2 --import-path ...` wrote one.
+  FSx for Lustre links a `PERSISTENT_2` file system to S3 only through data repository associations, so it refused that file system at creation ("Linking a Persistent 2 file system to an S3 bucket using the LustreConfiguration is not supported") and the regional stack failed to deploy.
+- **What changed.** Synth refuses the combination, names the path of both values and points to `data_repository_associations`, and `gco stacks fsx enable` refuses `--import-path` or `--export-path` with `-d PERSISTENT_2`.
+  As with every `fsx_lustre` value, the check applies whether or not the block is enabled.
+- **What to do.** Nothing for a running deployment, which cannot have a file system created that way.
+  To link a `PERSISTENT_2` file system to S3, remove `import_path` and `export_path` and list the links in `fsx_lustre.data_repository_associations` (or in the Region's `fsx_lustre_regions` entry), as [Link FSx to S3 with Data Repository Associations](CUSTOMIZATION.md#link-fsx-to-s3-with-data-repository-associations) describes.
+  To keep the file system's own import path instead, set `deployment_type` to `PERSISTENT_1` or `SCRATCH_2`.
+
+### `fsx_lustre.data_repository_associations` links FSx directories to S3
+
+Since the release after v9.11.1.
+
+- **What happened.** GCO linked a Region's FSx for Lustre file system to S3 only through the file system's own `import_path` and `export_path`, which FSx refuses on `PERSISTENT_2`, so a `PERSISTENT_2` file system could not be linked to S3 at all.
+- **What changed.** `fsx_lustre.data_repository_associations`, and the same key in a Region's `fsx_lustre_regions` entry (whose list replaces the global one), lists up to 8 data repository associations, and the regional stack creates one `AWS::FSx::DataRepositoryAssociation` per entry on the Region's file system.
+  Each entry links a `file_system_path` to a `data_repository_path` (`s3://bucket[/prefix]`), with automatic import of new, changed and deleted objects by default and automatic export only when `auto_export` lists events.
+  Synth validates every entry and refuses associations together with `import_path` or `export_path`, on `SCRATCH_1` and on Lustre `2.10`.
+  It warns when the file systems of two Regions would import automatically from the same bucket, since automatic import needs the bucket in the file system's own Region.
+  `gco stacks fsx status` shows the list (a `data_repository_associations` key in its JSON output, `[]` when there is none), and `gco stacks fsx enable` keeps it; into a `cdk.json` without an `fsx_lustre` block, `enable` now also writes `"data_repository_associations": []`.
+  In a stack with associations, the drift detection role can also call `fsx:DescribeDataRepositoryAssociations`.
+- **What to do.** Nothing: the shipped `cdk.json` has no such key, and a `cdk.json` without it deploys what it did.
+  To link a file system to S3 this way, follow [Link FSx to S3 with Data Repository Associations](CUSTOMIZATION.md#link-fsx-to-s3-with-data-repository-associations); check the bucket's Region, its KMS key policy and the deploy role's permissions there first.
+
+### The capacity poller records launch outcomes from CloudTrail, and can alert on new Capacity Blocks
+
+Since the release after v9.11.1.
+
+- **What happened.** EC2 has no public API for On-Demand availability, so `gco capacity check` inferred it from Spot signals only, and nothing told an operator when Capacity Block offerings appeared for an instance type the capacity history watches.
+- **What changed.** With `historical.launch_outcomes` (on by default, shipped `true`), the capacity poller reads each polled Region's CloudTrail `CreateFleet` events every run and writes `launch_failures_on_demand`, `launch_failures_spot`, `launches_on_demand` and `launches_spot` on each watched type's snapshot.
+  The global stack's poller role gains `cloudtrail:LookupEvents`, and the function two environment variables (`CAPACITY_POLL_INTERVAL_MINUTES`, `LAUNCH_OUTCOMES_ENABLED`).
+  `gco capacity history` shows the four fields and accepts them as `--metric` values, and the On-Demand estimate of `gco capacity check` and `gco capacity recommend` uses the last two hours of them before its market signals, naming the source in `details.availability_source`.
+  `historical.capacity_block_alerts` (off by default) adds an SNS topic, the global stack's `CapacityBlockAlertTopicArn` output, that gets one message per Region and run listing the watched (instance type, duration) pairs newly offered as Capacity Blocks.
+- **What to do.** Nothing is required.
+  The launch outcomes start with the next deploy of the global stack (`gco stacks deploy <project>-global -y`, or `gco stacks deploy-all`); snapshots written before carry no launch fields, and the On-Demand estimate keeps to its market signals until such snapshots exist.
+  To leave the CloudTrail read and its permission out, set `historical.launch_outcomes` to `false` before that deploy.
+  For Capacity Block alerts, set `historical.capacity_block_alerts.enabled` to `true` (and `instance_types` to narrow them), redeploy the global stack and subscribe an endpoint to the `CapacityBlockAlertTopicArn` topic; the first run after that records what is already offered and sends nothing.
+
+### `gco datasets` keeps copies of a dataset under `datasets/` in the persistent buckets
+
+Since the release after v9.11.1.
+
+- **What happened.** GCO moved no data between Regions: to give jobs in several Regions the same large dataset, you copied it into a bucket in each Region yourself.
+- **What changed.** `gco datasets sync NAME s3://BUCKET/PREFIX -r REGION ...` (or `--all-regions`) copies the objects under the prefix server-side into `datasets/NAME/` of each Region's [persistent bucket](REGIONAL_PERSISTENT_BUCKET.md#datasets), incrementally, and writes the manifest `datasets/NAME/.gco-dataset.json` last in each Region whose sync had no failures.
+  `gco datasets list`, `status`, `uri` and `delete` find, compare and remove the copies.
+  `gco storage s3-inventory` and the MCP `s3_inventory` tool now report `datasets/` among the persistent bucket's `reserved_prefixes`.
+  No stack, IAM policy or `cdk.json` key changes; the commands need a persistent bucket (`regional_persistent_bucket.enabled`), and the principal that runs them needs the permissions [CLI.md → `gco datasets sync`](CLI.md#gco-datasets-sync) lists.
+- **What to do.** Nothing, unless you keep objects of your own under `datasets/` in a persistent bucket.
+  `gco datasets list` shows each folder there as an incomplete dataset, and `gco datasets sync NAME ... --delete` or `gco datasets delete NAME` deletes objects in the folder of that name.
+  Move such objects under another prefix (for example with `gco storage sync`) before you use `gco datasets`.
+
+### `gco capacity recommend-region` weighs where a job's input data is
+
+Since the release after v9.11.1.
+
+- **What happened.** The Region recommendation ranked Regions on capacity signals only, so `gco capacity recommend-region` and `gco jobs submit-sqs --auto-region` could place a job in a Region that has to pull hundreds of GB of input across Regions, billed per GB and slow, when a Region next to the data would do.
+- **What changed.** `--data s3://BUCKET/PREFIX` and `--dataset NAME` (both repeatable) name the input a job reads, `--data-size-gb` gives its total size and `--data-weight` (default 0.25) sets how much it counts; `gco jobs submit-sqs` takes the first three with `--auto-region`, and the MCP `recommend_region` tool takes `data`, `datasets` and `data_size_gb`.
+  The EKS ranking then adds what moving the inputs into each Region would cost, relative to the costliest Region, priced with the AWS Price List; every Region's numbers are under `data_locality` in the JSON, and the reason says when the data changed the pick.
+  The HyperPod and PCS rankings report the numbers without reordering.
+  Without any data option, every command and the MCP tool return what they did before.
+- **What to do.** Nothing for a running deployment: the options are opt-in, nothing is deployed, and the MCP server role's permissions are unchanged.
+  For sizes, whoever runs the command needs `s3:ListBucket` on the input bucket (or passes `--data-size-gb`); for prices, `pricing:GetProducts`.
+  Without them the ranking compares the GB or the number of inputs each Region would move and says so in `data_locality.notes` ([CLI.md → recommend-region](CLI.md#gco-capacity-recommend-region)).
+
+### `gco capacity stay-or-move` prices waiting for capacity against moving the data
+
+Since the release after v9.11.1.
+
+- **What happened.** `gco capacity recommend-region --data` weighs moving a job's input among Regions that have capacity now, but nothing priced the other choice: waiting for capacity in the Region holding the data, such as a Capacity Block or a future-dated On-Demand Capacity Reservation that starts in some days.
+- **What changed.** `gco capacity stay-or-move --data s3://BUCKET/PREFIX` (or `--dataset NAME`) prices running the job in the Region holding its data, after the wait, against copying the data to each other Region compared and running there.
+  Each option's total is the transfer and the copy's S3 Standard storage, the On-Demand price of `--instance-count` instances of `-i` for `--hours`, and the days until the job starts at `--delay-cost-per-day`, plus, with `--after-job archive` or `delete`, the S3 Standard storage each day of waiting holds.
+  For each other Region it prints the break-even wait, how long capacity where the data is can take before moving costs less, and with the wait (`--wait-days`, or `--capacity-blocks` for each Region's earliest Capacity Block) the cheaper option; `-o json` carries every figure.
+- **What to do.** Nothing: the command is new and read-only, and nothing is deployed.
+  Whoever runs it needs `pricing:GetProducts` for the prices, `s3:ListBucket` on the input bucket for its size (or passes `--data-size-gb`), and for `--capacity-blocks` `ec2:DescribeCapacityBlockOfferings` and `ec2:DescribeInstanceTypes` ([CLI.md → stay-or-move](CLI.md#gco-capacity-stay-or-move)).
+
+### The AWS PCS Region ranking reads an EC2 launch outlook
+
+Since the release after v9.11.1.
+
+- **What happened.** `gco slurm submit --auto-region` and `gco capacity recommend-region --backend pcs` ranked PCS Regions on the cluster's health, the node groups' headroom and the Slurm queue only.
+  They read no EC2 capacity signal, so they kept choosing a Region whose nodes EC2 could not supply until jobs were already pending there.
+- **What changed.** For a Region with no idle Slurm node, the ranking now reads how likely EC2 is to launch the nodes, for each compute node group that can still launch: the Spot placement score of the instance pool of a `SPOT` group's types, and the On-Demand estimate of `gco capacity check` (the account's launch outcomes first) for an `ONDEMAND` group.
+  A poor outlook adds 250 to the Region's score and a fair one 100, as much as 25 and 10 pending Slurm jobs; a good or unreadable one adds nothing, and `CAPACITY_BLOCK` and `INTERRUPTIBLE_CAPACITY_RESERVATION` groups are not assessed.
+  With `--instance-type` or `--gpu-count`, which make the ranking count only the node groups that launch that shape, the outlook reads only those groups and that type, and an idle Slurm node does not spare the read; a node group whose maximum cannot be read is read too, since it may still launch.
+  Each ranked entry and the result gain `launch_outlook` (the outlook, its penalty, the node groups and readings it came from, and `not_known`), and the reason names the winner's outlook and the Region it passed when the outlook changed the pick.
+- **What to do.** Nothing is required: the change is in the CLI, and no stack changes.
+  The outlook makes the read-only calls of `gco capacity check` with your credentials (`ec2:GetSpotPlacementScores`, `ec2:DescribeSpotPriceHistory`, `ec2:DescribeInstanceTypes`, `ec2:DescribeInstanceTypeOfferings`, `ec2:DescribeAvailabilityZones`, `pricing:GetProducts`, and `dynamodb:Query` on the capacity history table); a refused call leaves that signal unknown, and an unknown outlook ranks as before.
+  Scripts that read the `-o json` output see the new `launch_outlook` key, and the `score` of a Region with no idle Slurm node can be up to 250 higher than before.
+
+### `gco inference invoke` and `health` send a request to a Region that runs the endpoint
+
+Since the release after v9.11.1.
+
+- **What happened.** Without `-r`, `gco inference invoke` and `gco inference health` sent the request to the global API, where Global Accelerator picks a healthy Region without knowing which Regions run the endpoint.
+  For an endpoint deployed to some Regions with `-r`, or deployed before a Region was added to the deployment, the request could land in a Region without it and get `404` "Inference endpoint is not deployed in this region".
+  Outside the commercial `aws` partition, where the global API has no inference route, the commands failed without `-r`, and in regional API mode the request went to the default Region whether or not it ran the endpoint.
+- **What changed.** When the request could reach a Region without the endpoint, the two commands send it to the regional API of one of the endpoint's Regions, the path `-r` takes: the first, in the endpoint's Region order, that is running with ready replicas, or the first when none is.
+  One line on stderr names the Region and the reason; stdout, `-o json` output and the shape of the MCP inference tools' replies are unchanged.
+  An endpoint deployed to every Region, an explicit `-r` and `--global-api` keep the old path.
+  In `aws`, the deployed Regions are the Regions `cdk.json` lists that have a regional stack, so a CLI run outside a checkout keeps the old path too.
+  The inference proxy's 404 now names this Region and the Regions that run the endpoint, for example `Inference endpoint 'my-llm' is not deployed in eu-west-1; it runs in us-east-1, us-west-2`; a running deployment serves it once `gco stacks deploy-all -y` has rolled out the new service images.
+- **What to do.** Nothing for endpoints deployed to every Region.
+  For the others, the CLI's credentials need `execute-api:Invoke` on the chosen Region's regional API bridge, as `-r` already required; administrator credentials and GCO's MCP server and SageMaker Studio roles have it.
+  To keep the global path for one command, pass `--global-api` (`gco --global-api inference invoke my-llm -p "Hello"`).
+  A script that matched the old 404 text must match the new detail.
+  See [Requests That Name No Region](INFERENCE.md#requests-that-name-no-region).
+
+### `gco upgrade --in-place` updates the stacks without a teardown
+
+Since the release after v9.11.1.
+
+- **What happened.** `gco upgrade` deletes every regional stack and recreates it, which takes 45 to 90 minutes per Region and deletes the data those stacks own, even when a release changes nothing that needs a rebuild.
+- **What changed.** `gco upgrade --in-place` is a new, opt-in way to run the stack half of the upgrade: no teardown, and every stack, in deploy-all order, is updated through a change set that runs only when none of its changes can delete or replace a stateful resource.
+  The first change set that can is deleted without running, and the command stops with exit status 1, naming the blocking resources, the stacks it updated and the ones it did not reach; it never falls back to the teardown.
+  `gco upgrade --check --in-place` previews the verdict for every deployed stack when the checkout already holds the release.
+  Plain `gco upgrade` is unchanged, and stays the default.
+  [In place, without a teardown](#in-place-without-a-teardown) has the rule and what it cannot know.
+- **What to do.** Nothing, unless you want the in-place path.
+  The stack cycle runs in the CLI that starts the upgrade, so the upgrade to this release itself cannot use `--in-place`: run it the usual way, or move the checkout and install yourself and run `gco upgrade --in-place --skip-checkout` from a new shell, as that section shows.
+  From this release on, `gco upgrade --in-place` moves to later releases directly.
 
 ### `gco stacks synth --no-quiet`
 

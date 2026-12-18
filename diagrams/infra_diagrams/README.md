@@ -67,7 +67,7 @@ After running the generator, diagrams are saved to `diagrams/infra_diagrams/`:
 
 | Diagram | Description |
 |---------|-------------|
-| `global-stack.png` | [Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html) and endpoint groups |
+| `global-stack.png` | [Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html) and endpoint groups, the shared DynamoDB tables and S3 buckets, and the capacity poller |
 | `api-gateway-stack.png` | Global [API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html), HMAC proxy/secret rotation, [SigV4](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv.html) aggregator, and backend TLS certificate manager |
 | `regional-stack.png` | [EKS](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html) cluster, [ALB](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html), [SQS](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html), [EFS](https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html), and services |
 | `regional-api-stack.png` | Always-deployed aggregation bridge with a [VPC](https://docs.aws.amazon.com/vpc/latest/userguide/what-is-amazon-vpc.html) [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html); direct caller access is a separate policy opt-in. The regional stack is synthesized alongside it (its VPC construct is a constructor input), but the diagram is scoped to the regional-api stack via `--include`. |
@@ -84,6 +84,8 @@ After running the generator, diagrams are saved to `diagrams/infra_diagrams/`:
 - TCP listener on port 443 only; Layer 4 pass-through does not terminate TLS
 - HTTPS/443 endpoint groups per region
 - [SSM](https://docs.aws.amazon.com/systems-manager/latest/userguide/what-is-systems-manager.html) parameters for cross-region sharing
+- Shared DynamoDB tables and their backup plan, and the model-weights and cluster-shared S3 buckets
+- Capacity poller Lambda with its history table, schedule and dead-letter queue (on in the shipped `cdk.json`, and in these views)
 
 ### API Gateway Stack
 
