@@ -304,24 +304,27 @@ class CapacitySupportabilityStore:
         )
         counts: Counter[str] = Counter()
         transitions: list[dict[str, Any]] = []
-        previous: dict[str, str] = {}
+        previous: dict[tuple[str, int], str] = {}
         for item in observations:
             states = item.get("scores", {})
+            amount = int(item.get("amount", 0))
             for az_id, state in states.items():
                 value = (
                     state.get("score") if state.get("state") == "observed" else state.get("state")
                 )
                 counts[str(value)] += 1
-                if az_id in previous and previous[az_id] != value:
+                key = (az_id, amount)
+                if key in previous and previous[key] != value:
                     transitions.append(
                         {
                             "az_id": az_id,
-                            "from": previous[az_id],
+                            "amount": amount,
+                            "from": previous[key],
                             "to": value,
                             "observed_at": item.get("observed_at"),
                         }
                     )
-                previous[az_id] = str(value)
+                previous[key] = str(value)
         return {
             "instance_type": instance_type,
             "region": region,

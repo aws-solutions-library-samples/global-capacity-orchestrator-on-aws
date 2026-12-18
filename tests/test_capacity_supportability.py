@@ -229,10 +229,12 @@ class TestStore:
         observations = [
             {
                 "observed_at": "2026-01-01T00:00:00+00:00",
+                "amount": 1,
                 "scores": {"use1-az1": {"state": "observed", "score": "low"}},
             },
             {
                 "observed_at": "2026-01-01T01:00:00+00:00",
+                "amount": 1,
                 "scores": {"use1-az1": {"state": "observed", "score": "medium"}},
             },
         ]
@@ -245,6 +247,7 @@ class TestStore:
         assert summary["transitions"] == [
             {
                 "az_id": "use1-az1",
+                "amount": 1,
                 "from": "low",
                 "to": "medium",
                 "observed_at": "2026-01-01T01:00:00+00:00",
