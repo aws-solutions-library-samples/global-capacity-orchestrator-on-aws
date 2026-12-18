@@ -110,10 +110,18 @@ _INFERENCE_STREAMING_CDK_ASSET = _CdkAssetSpec(
     build_directory="inference-streaming-proxy-build",
     source_inputs=_INFERENCE_STREAMING_PACKAGE_FILES,
 )
+_SUPPORTABILITY_CDK_ASSET = _CdkAssetSpec(
+    name="capacity-supportability",
+    source_directory="capacity-supportability",
+    build_directory="capacity-supportability-build",
+    source_inputs=("handler.py", "requirements.txt"),
+    project_inputs=(_REQUIREMENTS_LOCK,),
+)
 CDK_ASSET_SPECS = (
     _KUBECTL_CDK_ASSET,
     _HELM_CDK_ASSET,
     _INFERENCE_STREAMING_CDK_ASSET,
+    _SUPPORTABILITY_CDK_ASSET,
 )
 
 
@@ -785,7 +793,9 @@ _ASSET_SOURCE_ROOTS = ("lambda", "gco", "service_images", "pyproject.toml", "req
 _ASSET_SOURCE_EXCLUDED = frozenset({"gco/stacks", "service_images/README.md"})
 #: Lambda sources CDK never packages directly: only their generated builds
 #: are assets, and ``_normalize_asset_modes`` gives those their modes.
-_CLI_BUILT_LAMBDA_SOURCES = frozenset({"kubectl-applier-simple", "inference-streaming-proxy"})
+_CLI_BUILT_LAMBDA_SOURCES = frozenset(
+    {"kubectl-applier-simple", "inference-streaming-proxy", "capacity-supportability"}
+)
 _ASSET_SOURCE_IGNORED_DIRECTORIES = _LAMBDA_SOURCE_IGNORED_DIRECTORIES | {"node_modules"}
 _ASSET_SOURCE_REPORT_LIMIT = 10
 

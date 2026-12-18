@@ -895,6 +895,24 @@
       "removed": {},
       "removed_stacks": []
     },
+    "supportability-enabled": {
+      "added": {
+        "gco-global": {
+          "CapacitySupportabilityFunctionAE65D5B6": "AWS::Lambda::Function",
+          "CapacitySupportabilityFunctionLogRetention53C353C1": "Custom::LogRetention",
+          "CapacitySupportabilityFunctionLogRetentionDeleteLogGroupPolicy49C8C279": "AWS::IAM::Policy",
+          "CapacitySupportabilityInvokeConfig0F60F85E": "AWS::Lambda::EventInvokeConfig",
+          "CapacitySupportabilityRoleAEC6148F": "AWS::IAM::Role",
+          "CapacitySupportabilityRoleDefaultPolicy2834EF39": "AWS::IAM::Policy",
+          "CapacitySupportabilityRuleDlqB0DF4FCD": "AWS::SQS::Queue",
+          "CapacitySupportabilityRuleDlqPolicy2EB003DC": "AWS::SQS::QueuePolicy",
+          "CapacitySupportabilitySchedule8DF9071A": "AWS::Events::Rule",
+          "CapacitySupportabilityScheduleAllowEventRulegcoglobalCapacitySupportabilityFunction45560B025CB760A4": "AWS::Lambda::Permission"
+        }
+      },
+      "removed": {},
+      "removed_stacks": []
+    },
     "tracing-without-transaction-search": {
       "added": {
         "gco-us-east-1": {

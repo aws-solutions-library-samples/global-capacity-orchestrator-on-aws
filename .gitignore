@@ -99,6 +99,7 @@ GPU_NODEPOOL_IMPLEMENTATION.md
 lambda/kubectl-applier-simple-build/
 lambda/helm-installer-build/
 lambda/inference-streaming-proxy-build/
+lambda/capacity-supportability-build/
 lambda/.*-build.lock
 lambda/.*-build.staging-*
 lambda/.*-build.backup-*

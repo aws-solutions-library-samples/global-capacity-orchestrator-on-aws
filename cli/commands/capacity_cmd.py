@@ -133,6 +133,14 @@ def capacity(config: Any) -> None:
         "JSON/YAML output becomes one {estimates, historical} document"
     ),
 )
+@click.option(
+    "--enrich-supportability",
+    is_flag=True,
+    help=(
+        "Append the latest display-only Capacity Manager supportability document; "
+        "JSON/YAML output becomes one {estimates, supportability} document"
+    ),
+)
 @pass_config
 def check_capacity(
     config: Any,
@@ -140,6 +148,7 @@ def check_capacity(
     region: Any,
     capacity_type: Any,
     enrich_historical: Any,
+    enrich_supportability: Any,
 ) -> None:
     """Check capacity availability for an instance type.
 
@@ -155,15 +164,19 @@ def check_capacity(
             print(format_capacity_table(estimates))
             if enrich_historical:
                 _print_historical_enrichment(formatter, instance_type, region)
-        elif enrich_historical:
-            # One machine document; `historical` is null when the history
-            # cannot be read, and the reason goes to stderr.
-            formatter.print(
-                {
-                    "estimates": estimates,
-                    "historical": _historical_statistics(formatter, instance_type, region),
-                }
-            )
+            if enrich_supportability:
+                _print_supportability_enrichment(formatter, instance_type, region)
+        elif enrich_historical or enrich_supportability:
+            # One machine document; each enrichment is null when it cannot be
+            # read, and the reason goes to stderr.
+            document: dict[str, Any] = {"estimates": estimates}
+            if enrich_historical:
+                document["historical"] = _historical_statistics(formatter, instance_type, region)
+            if enrich_supportability:
+                document["supportability"] = _supportability_document(
+                    formatter, instance_type, region
+                )
+            formatter.print(document)
         else:
             formatter.print(estimates)
 
@@ -2866,6 +2879,173 @@ def _print_historical_enrichment(formatter: Any, instance_type: str, region: str
             f"  spot_price p25/p50/p75: "
             f"{price_stats['p25']}/{price_stats['p50']}/{price_stats['p75']}"
         )
+
+
+def _supportability_disabled_hint() -> str:
+    """Hint for the optional supportability collector, naming the global stack."""
+    from ..config import get_config
+
+    context = click.get_current_context(silent=True)
+    config = context.find_object(GCOConfig) if context is not None else None
+    stack = (config or get_config()).global_stack_name
+    return (
+        "Capacity Manager supportability is not enabled. Set "
+        "historical.supportability.enabled=true in cdk.json and redeploy "
+        f"'{stack}'. See lambda/capacity-supportability/README.md."
+    )
+
+
+def _supportability_disabled_document() -> dict[str, Any]:
+    """Stable JSON/YAML answer when the supportability table is absent."""
+    return {
+        "enabled": False,
+        "state": "disabled",
+        "message": _supportability_disabled_hint(),
+    }
+
+
+def _supportability_document(
+    formatter: Any,
+    instance_type: str,
+    region: str,
+    *,
+    amount: int = 1,
+    market: str = "on-demand",
+    history: bool = False,
+    hours: int = 168,
+) -> dict[str, Any]:
+    """Read one supportability document without ever failing the caller."""
+    from ..capacity.supportability import get_capacity_supportability_store
+
+    try:
+        store = get_capacity_supportability_store()
+        document = store.current_document(instance_type, region, amount, market=market)
+        if history:
+            document["history"] = store.history_summary(
+                instance_type, region, market=market, hours_back=hours
+            )
+        return document
+    except Exception as e:  # supplementary read: never fail `capacity check`
+        if _history_disabled(e):
+            formatter.print_warning(_supportability_disabled_hint())
+            return _supportability_disabled_document()
+        formatter.print_warning(f"Supportability read unavailable: {e}")
+        return {
+            "enabled": False,
+            "state": "unavailable",
+            "message": f"Supportability read unavailable: {e}",
+        }
+
+
+def _print_supportability_enrichment(formatter: Any, instance_type: str, region: str) -> None:
+    """Append a compact supportability summary to table output."""
+    document = _supportability_document(formatter, instance_type, region)
+    if not document.get("enabled"):
+        return
+    coverage = document.get("coverage", {})
+    best = coverage.get("best_observed_az")
+    if best:
+        formatter.print_info(
+            f"Supportability (amount {document['amount']}): best observed AZ "
+            f"{best} = {coverage.get('best_observed_score')} "
+            f"(snapshot {document.get('snapshot_id')}, stale={document.get('stale', False)})"
+        )
+    else:
+        formatter.print_info(
+            f"Supportability (amount {document['amount']}): "
+            f"{document.get('state', document.get('collector', {}).get('status'))}"
+        )
+
+
+@capacity.command("supportability")
+@click.option(
+    "--instance-type",
+    "-i",
+    required=True,
+    callback=_canonical_instance_types,
+    help="EC2 instance type or alias (e.g. p5)",
+)
+@click.option("--region", "-r", required=True, help="AWS region")
+@click.option("--amount", default=1, type=int, show_default=True, help="Exact instance count")
+@click.option(
+    "--market",
+    type=click.Choice(["on-demand"]),
+    default="on-demand",
+    show_default=True,
+    help="Capacity market",
+)
+@click.option("--history", is_flag=True, help="Include observed score distribution/transitions")
+@click.option("--hours", "-H", default=168, show_default=True, help="History window in hours")
+@pass_config
+def supportability(
+    config: Any,
+    instance_type: Any,
+    region: Any,
+    amount: Any,
+    market: Any,
+    history: Any,
+    hours: Any,
+) -> None:
+    """Show exact-amount EC2 Capacity Manager supportability for one type/AZ set.
+
+    This is a display-only read of the optional collector's snapshots. It never
+    calls Capacity Manager and never substitutes a nearest amount.
+    """
+    formatter = get_output_formatter(config)
+    document = _supportability_document(
+        formatter,
+        instance_type,
+        region,
+        amount=amount,
+        market=market,
+        history=history,
+        hours=hours,
+    )
+    if config.output_format != "table":
+        formatter.print(document)
+        return
+    if not document.get("enabled"):
+        _print_no_result(
+            config,
+            formatter,
+            document.get("message", _supportability_disabled_hint()),
+            document,
+        )
+        return
+
+    rows = []
+    for az_id, state in sorted(document.get("scores", {}).items()):
+        rows.append(
+            {
+                "az_id": az_id,
+                "state": state.get("state"),
+                "score": state.get("score", state.get("raw_service_value", "")),
+                "amount": document["amount"],
+                "observed_at": document.get("observed_at", ""),
+                "stale": document.get("stale", False),
+            }
+        )
+    if rows:
+        print(
+            formatter.format(
+                rows,
+                columns=["az_id", "state", "score", "amount", "observed_at", "stale"],
+            )
+        )
+    else:
+        formatter.print_info(f"Supportability state: {document.get('state', 'not_collected')}")
+    if history and "history" in document:
+        summary = document["history"]
+        formatter.print_info(
+            f"{summary['observation_count']} observations in the last {hours}h; "
+            f"{len(summary['transitions'])} transitions"
+        )
+        for transition in summary["transitions"][:10]:
+            print(
+                f"  {transition['observed_at']} {transition['az_id']}: "
+                f"{transition['from']} -> {transition['to']}"
+            )
+    formatter.print_info(document["note"])
 
 
 def _format_patterns_grid(patterns: dict[str, Any]) -> str:

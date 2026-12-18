@@ -851,6 +851,22 @@ CONFIGS.extend(
                 }
             },
         ),
+        # Capacity Manager supportability: the complete opt-in topology
+        # (separate collector, role, rule, DLQ and retry-0 config). The
+        # default-disabled historical-tuned entry covers the absent shape.
+        (
+            "supportability-enabled",
+            {
+                "historical": {
+                    "enabled": True,
+                    "supportability": {
+                        "enabled": True,
+                        "home_region": "us-east-2",
+                        "amounts": [1, 4],
+                    },
+                }
+            },
+        ),
         # The vector store defaults OFF, so its entire optional surface
         # (global table + vector index + S3-triggered ingest + regional
         # read wiring) synthesizes only through this entry.
@@ -1231,6 +1247,11 @@ _NAG_CONFIG_NAMES = {
     # role per capability trusted by capabilities.eks.amazonaws.com, and the
     # ACK role's opt-in AWS managed policies with their acknowledgment.
     "eks-capabilities-enabled",
+    # The supportability collector adds its own IAM role, EC2 read actions,
+    # table-scoped Query/PutItem/BatchWriteItem grant, EventBridge DLQ, and
+    # Lambda async retry configuration. The supportability-enabled entry is
+    # the only config that synthesizes that surface.
+    "supportability-enabled",
     # AWS PCS, both modes. Existing mode adds the manifest-processor role's
     # pcs:GetCluster and Secrets Manager reads (exact ARNs, the latter from a
     # custom resource's output). Managed mode adds the compute node role under

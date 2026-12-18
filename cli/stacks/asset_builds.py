@@ -31,6 +31,7 @@ from .assets import (
     _INFERENCE_STREAMING_CDK_ASSET,
     _KUBECTL_CDK_ASSET,
     _REQUIREMENTS_LOCK,
+    _SUPPORTABILITY_CDK_ASSET,
     CDK_ASSET_SPECS,
     _asset_build_is_fresh,
     _asset_build_is_fresh_unlocked,
@@ -334,6 +335,16 @@ class AssetBuildsMixin(StackManagerBase):
             source_inputs=_INFERENCE_STREAMING_CDK_ASSET.source_inputs,
         )
 
+    @staticmethod
+    def _supportability_build_is_fresh(source_dir: Path, build_dir: Path) -> bool:
+        """Return whether the supportability build has a full-tree proof."""
+        return _asset_build_is_fresh(
+            source_dir,
+            build_dir,
+            source_inputs=_SUPPORTABILITY_CDK_ASSET.source_inputs,
+            project_inputs=_SUPPORTABILITY_CDK_ASSET.project_inputs,
+        )
+
     def _ensure_lambda_build(self) -> None:
         """Atomically prepare every generated Lambda asset when source-stale.
 
@@ -347,6 +358,7 @@ class AssetBuildsMixin(StackManagerBase):
             (_KUBECTL_CDK_ASSET, self._build_kubectl_lambda),
             (_HELM_CDK_ASSET, self._build_helm_installer_lambda),
             (_INFERENCE_STREAMING_CDK_ASSET, self._build_inference_streaming_proxy_lambda),
+            (_SUPPORTABILITY_CDK_ASSET, self._build_supportability_lambda),
         ):
             source_dir, _build_dir = spec.paths(self.project_root)
             if source_dir.exists():
@@ -405,6 +417,7 @@ class AssetBuildsMixin(StackManagerBase):
         self._build_kubectl_lambda()
         self._build_helm_installer_lambda()
         self._build_inference_streaming_proxy_lambda()
+        self._build_supportability_lambda()
 
     def _build_kubectl_lambda(self) -> None:
         """Build the kubectl-applier-simple Lambda package.
@@ -475,6 +488,76 @@ class AssetBuildsMixin(StackManagerBase):
             builder=build,
             project_inputs=_KUBECTL_CDK_ASSET.project_inputs,
             copied_files=_KUBECTL_CDK_ASSET.copied_files,
+        )
+
+    def _build_supportability_lambda(self) -> None:
+        """Build the capacity-supportability Lambda with its bundled SDK.
+
+        The Lambda runtime's managed boto3/botocore is not a supported API
+        floor for Capacity Manager supportability, so the build installs the
+        locked SDK into the artifact and fails before deploy if it is too big.
+        """
+        source_dir, build_dir = _SUPPORTABILITY_CDK_ASSET.paths(self.project_root)
+        requirements = source_dir / "requirements.txt"
+        if not source_dir.is_dir() or not requirements.is_file():
+            return
+        display_name = "capacity-supportability Lambda package"
+
+        def build(staging_dir: Path) -> None:
+            shutil.copy2(source_dir / "handler.py", staging_dir / "handler.py")
+            shutil.copy2(requirements, staging_dir / "requirements.txt")
+            timeout = _asset_build_timeout_seconds()
+            try:
+                result = subprocess.run(  # nosemgrep: dangerous-subprocess-use-audit - static pip arguments and project-owned paths
+                    [
+                        sys.executable,
+                        "-m",
+                        "pip",
+                        "install",
+                        "-r",
+                        str(requirements),
+                        "-c",
+                        str(self.project_root / _REQUIREMENTS_LOCK),
+                        "-t",
+                        str(staging_dir),
+                        "--upgrade",
+                        "--platform",
+                        "manylinux2014_x86_64",
+                        "--only-binary=:all:",
+                        "--quiet",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired as exc:
+                raise _asset_build_timed_out(
+                    "pip install of the capacity-supportability Lambda dependencies",
+                    timeout,
+                    exc,
+                ) from exc
+            if result.returncode != 0:
+                raise RuntimeError(
+                    "capacity-supportability Lambda dependency installation failed: "
+                    + _stderr_tail(result.stderr)
+                )
+            _check_lambda_zip_size(
+                staging_dir,
+                display_name=display_name,
+                remedy=(
+                    "keep boto3/botocore at the locked versions or remove unused "
+                    "dependencies from the capacity-supportability handler"
+                ),
+            )
+
+        _prepare_lambda_asset(
+            source_dir,
+            build_dir,
+            source_inputs=_SUPPORTABILITY_CDK_ASSET.source_inputs,
+            display_name=display_name,
+            builder=build,
+            project_inputs=_SUPPORTABILITY_CDK_ASSET.project_inputs,
         )
 
     def _build_helm_installer_lambda(self) -> None:

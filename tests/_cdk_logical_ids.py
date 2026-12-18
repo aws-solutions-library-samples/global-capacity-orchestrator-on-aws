@@ -76,6 +76,8 @@ SNAPSHOT_CONFIGS: tuple[str, ...] = (
     "analytics-enabled",
     # The traffic-dial controller and its dead-letter queue.
     "ga-traffic-dial-monitor",
+    # The supportability collector, its dead-letter queue and retry config.
+    "supportability-enabled",
     # The vector store's global table and ingest pipeline.
     "vector-store-enabled",
     # Interface VPC endpoints and their security groups.

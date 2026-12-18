@@ -873,6 +873,167 @@ class GCOGlobalStack(Stack):
             ),
         )
         return topic
+        supportability = historical.get("supportability", {})
+        if supportability.get("enabled"):
+            self._create_capacity_supportability(historical, enabled_regions)
+
+    def _create_capacity_supportability(
+        self,
+        historical: dict[str, Any],
+        collection_regions: list[str],
+    ) -> None:
+        """Create the optional display-only Capacity Manager collector.
+
+        The collector is deliberately separate from the 15-minute poller:
+        its own role, SDK artifact, schedule, retry policy and failure domain
+        keep the existing history surface unchanged.
+        """
+        from aws_cdk import aws_events_targets as events_targets
+        from aws_cdk import aws_lambda_destinations as lambda_destinations
+        from aws_cdk import aws_sqs as sqs
+
+        from gco.stacks.nag_suppressions import acknowledge_nag_findings
+
+        supportability = historical["supportability"]
+        project_name = self.config.get_project_name()
+        home_region = supportability["home_region"] or self.config.get_global_region()
+
+        role = iam.Role(
+            self,
+            "CapacitySupportabilityRole",
+            assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
+            managed_policies=[
+                iam.ManagedPolicy.from_aws_managed_policy_name(
+                    "service-role/AWSLambdaBasicExecutionRole"
+                )
+            ],
+        )
+        role.add_to_policy(
+            iam.PolicyStatement(
+                effect=iam.Effect.ALLOW,
+                actions=[
+                    "ec2:GetCapacityManagerSupportabilityScores",
+                    "ec2:GetCapacityManagerAttributes",
+                    "ec2:DescribeAvailabilityZones",
+                    "ec2:DescribeRegions",
+                ],
+                # These EC2 APIs do not support resource-level permissions.
+                resources=["*"],
+            )
+        )
+        role.add_to_policy(
+            iam.PolicyStatement(
+                effect=iam.Effect.ALLOW,
+                actions=["dynamodb:Query", "dynamodb:PutItem", "dynamodb:BatchWriteItem"],
+                # Query-only reads keep the MCP role's existing permissions
+                # sufficient; no index grant is needed.
+                resources=[self.capacity_history_table.table_arn],
+            )
+        )
+
+        function = lambda_.Function(
+            self,
+            "CapacitySupportabilityFunction",
+            runtime=getattr(lambda_.Runtime, LAMBDA_PYTHON_RUNTIME),
+            handler="handler.lambda_handler",
+            code=lambda_.Code.from_asset("lambda/capacity-supportability-build"),
+            timeout=Duration.minutes(5),
+            memory_size=256,
+            role=role,
+            environment={
+                "CAPACITY_HISTORY_TABLE_NAME": self.capacity_history_table.table_name,
+                "WATCH_INSTANCE_TYPES": ",".join(historical["watch_instance_types"]),
+                "COLLECTION_REGIONS": ",".join(collection_regions),
+                "HOME_REGION": home_region,
+                "AMOUNTS": ",".join(str(amount) for amount in supportability["amounts"]),
+                "MAX_CALLS_PER_HOUR": str(supportability["max_calls_per_hour"]),
+                "POLL_INTERVAL_MINUTES": str(supportability["poll_interval_minutes"]),
+                "RETENTION_DAYS": str(supportability["retention_days"]),
+            },
+            tracing=lambda_.Tracing.ACTIVE,
+            description=(
+                "Optional display-only EC2 Capacity Manager supportability "
+                "collector for the historical capacity surface."
+            ),
+        )
+
+        dlq = sqs.Queue(
+            self,
+            "CapacitySupportabilityRuleDlq",
+            retention_period=Duration.days(14),
+            enforce_ssl=True,
+            encryption=sqs.QueueEncryption.SQS_MANAGED,
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+        events.Rule(
+            self,
+            "CapacitySupportabilitySchedule",
+            description=(
+                f"Capacity Manager supportability collector for {project_name} "
+                f"(every {supportability['poll_interval_minutes']} min)"
+            ),
+            schedule=events.Schedule.rate(
+                Duration.minutes(int(supportability["poll_interval_minutes"]))
+            ),
+            targets=[
+                events_targets.LambdaFunction(
+                    function,
+                    dead_letter_queue=dlq,
+                    retry_attempts=0,
+                )
+            ],
+        )
+        lambda_.EventInvokeConfig(
+            self,
+            "CapacitySupportabilityInvokeConfig",
+            function=function,
+            retry_attempts=0,
+            on_failure=lambda_destinations.SqsDestination(dlq),
+        )
+
+        acknowledge_nag_findings(
+            role,
+            [
+                {
+                    "id": "AwsSolutions-IAM4",
+                    "reason": (
+                        "AWSLambdaBasicExecutionRole provides the standard "
+                        "CloudWatch Logs permissions every Lambda needs."
+                    ),
+                },
+                {
+                    "id": "AwsSolutions-IAM5",
+                    "reason": (
+                        "The Capacity Manager score/attributes and EC2 "
+                        "DescribeAvailabilityZones/DescribeRegions APIs do not "
+                        "support resource-level permissions. The DynamoDB grant "
+                        "is scoped to the capacity-history table only."
+                    ),
+                    "appliesTo": ["Resource::*"],
+                },
+            ],
+        )
+        acknowledge_nag_findings(
+            dlq,
+            [
+                {
+                    "id": "AwsSolutions-SQS3",
+                    "reason": (
+                        "This queue is itself the dead-letter queue for the "
+                        "CapacitySupportabilitySchedule EventBridge rule; a DLQ "
+                        "for a DLQ is circular."
+                    ),
+                },
+                {
+                    "id": "Serverless-SQSRedrivePolicy",
+                    "reason": (
+                        "This queue is itself the dead-letter queue for the "
+                        "CapacitySupportabilitySchedule EventBridge rule, so it "
+                        "does not need its own redrive policy."
+                    ),
+                },
+            ],
+        )
 
     def _create_mission_memory(self) -> None:
         """Create the mission-memory table and its directive vector index.

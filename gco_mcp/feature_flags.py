@@ -43,6 +43,10 @@ FLAG_SWARM = "GCO_ENABLE_SWARM"
 # secret held in the MCP host's environment, so reaching it is an explicit
 # opt-in like the other read-only-but-sensitive readers.
 FLAG_RUNAI_CAPACITY = "GCO_ENABLE_RUNAI_CAPACITY"
+# Read-only Capacity Manager supportability scores. Default-off because AWS
+# says results cannot be shared with third parties; enabling the tool sends
+# them to the MCP host's configured model provider.
+FLAG_SUPPORTABILITY = "GCO_ENABLE_SUPPORTABILITY"
 # Quota increase requests. Nothing is charged, but an increase applies to the
 # whole account, AWS may open a Support case for it, and Service Quotas cannot
 # lower a quota again once AWS approves it, so raising one is the operator's
@@ -66,6 +70,7 @@ ALL_FLAGS = (
     FLAG_CONFIG_MANAGEMENT,
     FLAG_SWARM,
     FLAG_RUNAI_CAPACITY,
+    FLAG_SUPPORTABILITY,
     FLAG_QUOTA_REQUESTS,
 )
 

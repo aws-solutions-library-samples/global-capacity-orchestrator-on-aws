@@ -357,6 +357,11 @@ with _contextlib.suppress(ImportError):
 with _contextlib.suppress(ImportError):
     from gco_mcp.tools.capacity import runai_capacity  # noqa: F401
 
+# Capacity Manager supportability — present only when GCO_ENABLE_SUPPORTABILITY
+# (or GCO_ENABLE_ALL_TOOLS) is set.
+with _contextlib.suppress(ImportError):
+    from gco_mcp.tools.capacity import capacity_supportability  # noqa: F401
+
 # Quota increase requests — present only when GCO_ENABLE_QUOTA_REQUESTS (or
 # GCO_ENABLE_ALL_TOOLS) is set.
 with _contextlib.suppress(ImportError):
@@ -450,11 +455,18 @@ if _IS_RELOAD and (
     _feature_flags.is_enabled(_feature_flags.FLAG_CAPACITY_PURCHASE)
     or _feature_flags.is_enabled(_feature_flags.FLAG_DESTRUCTIVE_OPERATIONS)
     or _feature_flags.is_enabled(_feature_flags.FLAG_RUNAI_CAPACITY)
+    or _feature_flags.is_enabled(_feature_flags.FLAG_SUPPORTABILITY)
 ):
     from gco_mcp.tools import capacity as _cap_mod
 
     _importlib.reload(_cap_mod)
-    for _name in ("reserve_capacity", "create_reservation", "cancel_reservation", "runai_capacity"):
+    for _name in (
+        "reserve_capacity",
+        "create_reservation",
+        "cancel_reservation",
+        "runai_capacity",
+        "capacity_supportability",
+    ):
         if hasattr(_cap_mod, _name):
             globals()[_name] = getattr(_cap_mod, _name)
 
@@ -862,6 +874,7 @@ _PUBLIC_EXPORTS = [
     "reserve_capacity",
     "retry_job",
     "runai_capacity",
+    "capacity_supportability",
     "rollback_canary",
     "s3_inventory",
     "scale_inference",

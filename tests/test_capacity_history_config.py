@@ -305,3 +305,134 @@ class TestAdditionalRegions:
         warnings = [w for w in loader.warnings if "additional_regions" in w]
         assert len(warnings) == 1
         assert "lists eu-west-1" in warnings[0]
+
+
+class TestSupportability:
+    """Nested ``historical.supportability`` defaults, merge and validation."""
+
+    def test_defaults_are_off_and_complete(self, valid_cdk_context):
+        cfg = _loader(valid_cdk_context).get_capacity_history_config()["supportability"]
+        assert cfg == {
+            "enabled": False,
+            "home_region": None,
+            "poll_interval_minutes": 60,
+            "amounts": [1, 4],
+            "max_calls_per_hour": 40,
+            "retention_days": 7,
+        }
+
+    @pytest.mark.parametrize(
+        "block",
+        [
+            {"enabled": True},
+            {"home_region": "us-east-2"},
+            {"poll_interval_minutes": 30},
+            {"amounts": [1]},
+            {"max_calls_per_hour": 10},
+            {"retention_days": 1},
+        ],
+    )
+    def test_each_single_key_block_retains_the_other_defaults(self, valid_cdk_context, block):
+        historical = {"enabled": True, "supportability": block}
+        cfg = _loader(valid_cdk_context, historical).get_capacity_history_config()
+        supportability = cfg["supportability"]
+        for key, value in block.items():
+            assert supportability[key] == value
+        for key in (
+            "enabled",
+            "home_region",
+            "poll_interval_minutes",
+            "amounts",
+            "max_calls_per_hour",
+            "retention_days",
+        ):
+            if key not in block:
+                assert (
+                    supportability[key]
+                    == {
+                        "enabled": False,
+                        "home_region": None,
+                        "poll_interval_minutes": 60,
+                        "amounts": [1, 4],
+                        "max_calls_per_hour": 40,
+                        "retention_days": 7,
+                    }[key]
+                )
+
+    def test_empty_block_retains_defaults(self, valid_cdk_context):
+        cfg = _loader(
+            valid_cdk_context, {"enabled": True, "supportability": {}}
+        ).get_capacity_history_config()
+        assert cfg["supportability"]["amounts"] == [1, 4]
+        assert cfg["supportability"]["max_calls_per_hour"] == 40
+
+    def test_unknown_subkey_warns_and_is_ignored(self, valid_cdk_context):
+        loader = _loader(
+            valid_cdk_context,
+            {"enabled": True, "supportability": {"enabled": True, "typo": 1}},
+        )
+        cfg = loader.get_capacity_history_config()
+        assert "typo" not in cfg["supportability"]
+        assert any("supportability.typo" in warning for warning in loader.warnings)
+
+    @pytest.mark.parametrize(
+        "supportability",
+        [
+            "yes",
+            {"enabled": "yes"},
+            {"home_region": "not-a-region"},
+            {"home_region": "cn-north-1"},
+            {"poll_interval_minutes": 29},
+            {"poll_interval_minutes": True},
+            {"amounts": []},
+            {"amounts": [1, 1]},
+            {"amounts": [0]},
+            {"amounts": [1, 2, 3, 4, 5]},
+            {"amounts": [True]},
+            {"max_calls_per_hour": 0},
+            {"max_calls_per_hour": 101},
+            {"retention_days": 0},
+            {"retention_days": 31},
+        ],
+    )
+    def test_invalid_supportability_raises(self, valid_cdk_context, supportability):
+        with pytest.raises(ConfigValidationError):
+            _loader(
+                valid_cdk_context,
+                {"enabled": True, "supportability": supportability},
+            )
+
+    def test_enabled_requires_the_parent_block(self, valid_cdk_context):
+        with pytest.raises(ConfigValidationError, match=r"requires historical\.enabled"):
+            _loader(
+                valid_cdk_context,
+                {"enabled": False, "supportability": {"enabled": True}},
+            )
+
+    def test_enabled_is_commercial_partition_only(self, valid_cdk_context):
+        context = dict(valid_cdk_context)
+        context["deployment_regions"] = {
+            "global": "cn-north-1",
+            "api_gateway": "cn-north-1",
+            "monitoring": "cn-north-1",
+            "regional": [],
+        }
+        with pytest.raises(ConfigValidationError, match="commercial aws partition"):
+            _loader(
+                context,
+                {"enabled": True, "supportability": {"enabled": True}},
+            )
+
+    def test_default_collection_scope_is_regional_only(self, valid_cdk_context):
+        loader = _loader(valid_cdk_context)
+        cfg = loader.get_capacity_history_config()
+        regions = list(
+            dict.fromkeys(
+                [
+                    *(cfg["enabled_regions"] or loader.get_regions()),
+                    *cfg["additional_regions"],
+                ]
+            )
+        )
+        assert regions == ["us-east-1", "us-west-2"]
+        assert "us-east-2" not in regions

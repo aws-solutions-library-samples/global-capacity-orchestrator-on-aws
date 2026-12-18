@@ -581,7 +581,18 @@
         "enabled": false,
         "instance_types": []
       },
-      "launch_outcomes": true
+      "launch_outcomes": true,
+      "supportability": {
+        "enabled": false,
+        "home_region": null,
+        "poll_interval_minutes": 60,
+        "amounts": [
+          1,
+          4
+        ],
+        "max_calls_per_hour": 40,
+        "retention_days": 7
+      }
     },
     "_comment_cdk_flags": "CDK feature flags (do not modify unless upgrading CDK)",
     "@aws-cdk/aws-apigateway:authorizerChangeDeploymentLogicalId": true,
