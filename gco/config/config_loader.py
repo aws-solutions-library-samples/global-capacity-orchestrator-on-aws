@@ -2774,6 +2774,8 @@ class ConfigLoader:
         if isinstance(alerts, dict):
             self._validate_capacity_block_alerts(alerts)
 
+        self._validate_supportability_config(historical_ctx, partitions, global_region)
+
     def _validate_capacity_block_alerts(self, alerts: dict[str, Any]) -> None:
         """Validate ``historical.capacity_block_alerts``, an object with known keys.
 
@@ -2803,8 +2805,6 @@ class ConfigLoader:
                 "not hold. The poller looks up Capacity Blocks for watched types only; "
                 "leave the list empty to alert on every watched type."
             )
-
-        self._validate_supportability_config(historical_ctx, partitions, global_region)
 
     def _validate_supportability_config(
         self,

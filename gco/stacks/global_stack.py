@@ -832,6 +832,10 @@ class GCOGlobalStack(Stack):
             ],
         )
 
+        supportability = historical.get("supportability", {})
+        if supportability.get("enabled"):
+            self._create_capacity_supportability(historical, enabled_regions)
+
     def _create_capacity_block_alert_topic(self) -> sns.Topic:
         """The topic the capacity poller notifies when Capacity Block offerings appear.
 
@@ -873,9 +877,6 @@ class GCOGlobalStack(Stack):
             ),
         )
         return topic
-        supportability = historical.get("supportability", {})
-        if supportability.get("enabled"):
-            self._create_capacity_supportability(historical, enabled_regions)
 
     def _create_capacity_supportability(
         self,

@@ -1023,7 +1023,6 @@ gco capacity [OPTIONS] COMMAND [ARGS]...
 
 <details>
 <summary>All <code>gco capacity</code> commands (30) — click to expand</summary>
-<summary>All <code>gco capacity</code> commands (30) — click to expand</summary>
 
 | Command | Description |
 | --- | --- |
