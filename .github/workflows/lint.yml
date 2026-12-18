@@ -466,6 +466,7 @@ jobs:
           FAILED=0
           for d in lambda/analytics-cleanup lambda/analytics-presigned-url \
                    lambda/api-gateway-proxy lambda/capacity-poller \
+                   lambda/capacity-supportability \
                    lambda/cross-region-aggregator lambda/drift-detection \
                    lambda/ga-registration lambda/helm-installer \
                    lambda/helm-orchestrator lambda/image-lookup \

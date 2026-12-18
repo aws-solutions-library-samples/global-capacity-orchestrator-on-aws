@@ -326,6 +326,7 @@ class TestSupportability:
         [
             {"enabled": True},
             {"home_region": "us-east-2"},
+            {"home_region": None},
             {"poll_interval_minutes": 30},
             {"amounts": [1]},
             {"max_calls_per_hour": 10},

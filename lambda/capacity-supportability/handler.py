@@ -22,6 +22,14 @@ from boto3.dynamodb.conditions import Key
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
+# <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
+# Flowchart(s) generated from this file:
+#   * ``lambda_handler`` -> ``diagrams/code_diagrams/lambda/capacity-supportability/handler.lambda_handler.html``
+#     (PNG: ``diagrams/code_diagrams/lambda/capacity-supportability/handler.lambda_handler.png``)
+# After changing one of these functions, run ``python diagrams/generate.py --code-only``.
+# <pyflowchart-code-diagram> END
+
+
 STATUS_PK = "_supportability-status"
 LEDGER_PK = "_supportability-ledger"
 LOCK_PK = "_supportability-lock"
@@ -413,6 +421,8 @@ def run(
                 "max_calls_per_hour": config["max_calls_per_hour"],
                 "plan_digest": plan["plan_digest"],
                 "regions_skipped": skipped,
+                "amounts": config["amounts"],
+                "collection_regions": config["regions"],
             },
         )
         return {
@@ -558,6 +568,8 @@ def run(
         "regions_skipped": skipped,
         "response_partial_count": response_partial_count,
         "request_errors": [],
+        "amounts": config["amounts"],
+        "collection_regions": config["regions"],
     }
     status_item.pop("dormant_until", None)
     _write_status(table, status_item)
@@ -625,6 +637,7 @@ def _recover(
 
     if state == "not_enabled":
         try:
+            _record_attempt(table, _trailing_attempts(_read_ledger(table), now), now)
             attributes = home_client.get_capacity_manager_attributes()
         except ClientError as exc:
             return _client_error_status(table, now, exc, "recovery")
@@ -640,7 +653,10 @@ def _recover(
         return {"status": "not_enabled"}
 
     try:
+        recovery_attempts = _trailing_attempts(_read_ledger(table), now)
+        _record_attempt(table, recovery_attempts, now)
         home_client.get_capacity_manager_attributes()
+        _record_attempt(table, recovery_attempts, now)
         home_client.get_capacity_manager_supportability_scores(
             MarketType="on-demand",
             CapacityAmount=1,
@@ -683,7 +699,7 @@ def lambda_handler(event: Mapping[str, Any], context: Any) -> dict[str, Any]:
         _set_failure(
             table,
             _utc_now(),
-            f"{type(exc).__name__}: {exc}",
+            f"{type(exc).__name__}",
             status="failed",
             extra={"collector_version": "1"},
         )

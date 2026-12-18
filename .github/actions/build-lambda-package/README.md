@@ -24,8 +24,10 @@ kept as rollback until publication succeeds.
 
 This prepares `lambda/kubectl-applier-simple-build/` with exact Python
 requirements, `lambda/inference-streaming-proxy-build/` with production AWS SDK
-clients from the committed npm lockfile and disabled lifecycle scripts, and
-`lambda/helm-installer-build/` from its complete canonical Docker context.
+clients from the committed npm lockfile and disabled lifecycle scripts,
+`lambda/helm-installer-build/` from its complete canonical Docker context, and
+`lambda/capacity-supportability-build/` with the handler and locked
+boto3/botocore it bundles.
 
 ## Prerequisites
 

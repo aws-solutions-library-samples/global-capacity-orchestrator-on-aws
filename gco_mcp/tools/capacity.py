@@ -945,7 +945,7 @@ if is_enabled(FLAG_SUPPORTABILITY):
         instance_type: str,
         region: str,
         amount: int = 1,
-        market: str = "on-demand",
+        market: Literal["on-demand"] = "on-demand",
     ) -> str:
         """Read exact-amount EC2 Capacity Manager supportability for one type/Region.
 

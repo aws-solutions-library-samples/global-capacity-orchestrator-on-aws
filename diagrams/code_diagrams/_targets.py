@@ -429,6 +429,11 @@ TARGETS: list[Target] = [
         title="Capacity snapshot poller (Region truth, pooled scores, bounded retries, writes)",
     ),
     Target(
+        source="lambda/capacity-supportability/handler.py",
+        function="lambda_handler",
+        title="Capacity Manager supportability collector (plan, ledger, complete snapshot)",
+    ),
+    Target(
         source="lambda/helm-orchestrator/handler.py",
         function="on_event",
         title="Helm convergence orchestrator (start/adopt, replay identity, rollback fencing)",

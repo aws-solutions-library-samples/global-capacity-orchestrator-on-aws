@@ -5,10 +5,10 @@ A Lambda is packaged on its own, so each one lists its direct dependencies
 in its own ``requirements.txt``. The versions are not chosen there:
 ``requirements-lock.txt``, compiled from ``pyproject.toml``, records the one
 version of each package the repository uses. The builds that install a
-``requirements.txt`` (``kubectl-applier-simple``, ``helm-installer`` and
-``tls-certificate-manager``) install it with the lock as a constraints file,
-so a pin the lock disagrees with stops the build. The other files document
-what the handler expects from the Lambda runtime.
+``requirements.txt`` (``kubectl-applier-simple``, ``capacity-supportability``,
+``helm-installer`` and ``tls-certificate-manager``) install it with the lock as
+a constraints file, so a pin the lock disagrees with stops the build. The other
+files document what the handler expects from the Lambda runtime.
 
 This script copies each version from the lock, leaving the package list,
 the spelling of each name, comments and line order as they are::

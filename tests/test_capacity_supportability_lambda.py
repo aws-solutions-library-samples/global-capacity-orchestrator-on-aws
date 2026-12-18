@@ -375,3 +375,289 @@ class TestCollector:
         result = _run(collector, table, client, now)
         assert result["status"] == "recovered"
         assert table.items[("_supportability-status", "latest")]["status"] == "ready"
+
+    def test_plan_guards_and_helper_edges(self, collector):
+        assert collector._utc_now().tzinfo is not None
+        assert collector._parse_iso("bad") is None
+        assert collector._parse_iso("2026-01-01T00:00:00").tzinfo is not None
+        assert collector._parse_iso("") is None
+        with pytest.raises(ValueError, match="at most 10"):
+            collector.build_plan(
+                instance_types=["g5.xlarge"],
+                az_ids_by_region={"us-east-1": [f"az-{i}" for i in range(11)]},
+                amounts=[1],
+            )
+        assert (
+            collector.build_plan(
+                instance_types=[], az_ids_by_region={"us-east-1": []}, amounts=[1]
+            )["planned_calls"]
+            == 1
+        )
+        assert (
+            collector.build_plan(
+                instance_types=["g5.xlarge"],
+                az_ids_by_region={"us-east-1": []},
+                amounts=[1],
+            )["requests"]
+            == []
+        )
+
+    def test_ledger_ignores_bad_timestamps_and_query_paginates(self, collector):
+        table = FakeDynamoTable(
+            [
+                {
+                    "pk": "_supportability-ledger",
+                    "sk": "current",
+                    "attempts": ["bad", "2026-01-01T00:00:00+00:00"],
+                }
+            ]
+        )
+        assert len(collector._read_ledger(table)) == 1
+
+        class Paged(FakeDynamoTable):
+            def __init__(self):
+                super().__init__()
+                self.calls = 0
+
+            def query(self, **kwargs):
+                self.calls += 1
+                if self.calls == 1:
+                    return {"Items": [{"pk": "a"}], "LastEvaluatedKey": {"pk": "a"}}
+                return {"Items": [{"pk": "b"}]}
+
+        paged = Paged()
+        assert collector._query(paged) == [{"pk": "a"}, {"pk": "b"}]
+        assert paged.calls == 2
+
+    def test_lock_reraises_non_conditional_errors(self, collector):
+        class Failing(FakeDynamoTable):
+            def put_item(self, **kwargs):
+                raise ClientError({"Error": {"Code": "Throttling", "Message": "no"}}, "PutItem")
+
+        with pytest.raises(ClientError):
+            collector._acquire_lock(Failing(), datetime(2026, 1, 1, tzinfo=UTC), "run")
+
+    def test_region_opt_in_failure_and_skip(self, collector):
+        class Regions:
+            def __init__(self, mode):
+                self.mode = mode
+
+            def describe_regions(self, **kwargs):
+                if self.mode == "error":
+                    raise RuntimeError("no")
+                return {"Regions": [{"RegionName": "us-east-1", "OptInStatus": "not-opted-in"}]}
+
+            def describe_availability_zones(self, **kwargs):
+                return {"AvailabilityZones": []}
+
+        assert collector._region_is_opted_in(Regions("error"), "us-east-1") == (
+            True,
+            "describe_regions_failed:RuntimeError",
+        )
+        assert collector._region_is_opted_in(Regions("skip"), "us-east-1") == (
+            False,
+            "not-opted-in",
+        )
+        assert collector._discover_azs(Regions("skip"), "us-east-1") == ([], "not-opted-in")
+
+    def test_skipped_region_note_is_recorded(self, collector, monkeypatch):
+        class OptedOut(FakeEc2):
+            def describe_regions(self, **kwargs):
+                return {"Regions": [{"RegionName": "us-east-1", "OptInStatus": "not-opted-in"}]}
+
+        monkeypatch.setenv("COLLECTION_REGIONS", "us-east-1")
+        table = FakeDynamoTable()
+        result = _run(collector, table, OptedOut())
+        assert result["status"] == "complete"
+        assert table.items[("_supportability-status", "latest")]["regions_skipped"] == {
+            "us-east-1": "not-opted-in"
+        }
+
+    def test_attributes_http_429_is_throttled(self, collector):
+        table = FakeDynamoTable()
+        client = FakeEc2()
+        client.get_capacity_manager_attributes = lambda: (_ for _ in ()).throw(
+            ClientError(
+                {
+                    "Error": {"Code": "Unknown", "Message": "no"},
+                    "ResponseMetadata": {"HTTPStatusCode": 429},
+                },
+                "GetCapacityManagerAttributes",
+            )
+        )
+        result = _run(collector, table, client)
+        assert result["status"] == "throttled"
+
+    def test_unknown_attributes_error_is_denied_or_not_entitled(self, collector):
+        table = FakeDynamoTable()
+        client = FakeEc2()
+        client.get_capacity_manager_attributes = lambda: (_ for _ in ()).throw(
+            ClientError({"Error": {"Code": "NewError", "Message": "no"}}, "Get")
+        )
+        result = _run(collector, table, client)
+        assert result["status"] == "denied_or_not_entitled"
+        assert "dormant_until" in table.items[("_supportability-status", "latest")]
+
+    def test_mid_run_budget_stop_does_not_advance_pointer(self, collector, monkeypatch):
+        now = datetime(2026, 1, 1, tzinfo=UTC)
+        table = FakeDynamoTable(
+            [
+                {
+                    "pk": "_supportability-status",
+                    "sk": "latest",
+                    "status": "complete",
+                    "latest_complete_snapshot_id": "old",
+                }
+            ]
+        )
+        original = collector._trailing_attempts
+        calls = {"n": 0}
+
+        def fake_attempts(attempts, current):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return []
+            if calls["n"] == 2:
+                return []
+            return [now] * 40
+
+        monkeypatch.setattr(collector, "_trailing_attempts", fake_attempts)
+        result = _run(collector, table, FakeEc2(), now)
+        assert result["status"] == "over_budget"
+        assert (
+            table.items[("_supportability-status", "latest")]["latest_complete_snapshot_id"]
+            == "old"
+        )
+        monkeypatch.setattr(collector, "_trailing_attempts", original)
+
+    def test_scoring_denial_sets_dormant(self, collector):
+        table = FakeDynamoTable()
+        client = FakeEc2()
+
+        def deny_scores(**request):
+            raise ClientError({"Error": {"Code": "AccessDenied", "Message": "no"}}, "Scores")
+
+        client.get_capacity_manager_supportability_scores = deny_scores
+        result = _run(collector, table, client)
+        assert result["status"] == "iam_access_denied"
+        assert "dormant_until" in table.items[("_supportability-status", "latest")]
+
+    def test_scoring_throttle_after_attributes_is_not_dormant(self, collector):
+        table = FakeDynamoTable()
+        client = FakeEc2()
+
+        def throttle_scores(**request):
+            raise ClientError(
+                {"Error": {"Code": "RequestLimitExceeded", "Message": "no"}}, "Scores"
+            )
+
+        client.get_capacity_manager_supportability_scores = throttle_scores
+        result = _run(collector, table, client)
+        assert result["status"] == "throttled"
+        assert "dormant_until" not in table.items[("_supportability-status", "latest")]
+
+    def test_sdk_recovery_branches(self, collector):
+        now = datetime(2026, 1, 2, tzinfo=UTC)
+        for capability, expected in ((False, "sdk_too_old"), (True, "sdk_recovered")):
+            table = FakeDynamoTable(
+                [
+                    {
+                        "pk": "_supportability-status",
+                        "sk": "latest",
+                        "status": "sdk_too_old",
+                        "dormant_until": (now + timedelta(hours=1)).isoformat(),
+                    }
+                ]
+            )
+            client = FakeEc2() if capability else OldEc2()
+            result = _run(collector, table, client, now)
+            assert result["status"] == expected
+
+    def test_not_enabled_recovery_branches(self, collector):
+        now = datetime(2026, 1, 2, tzinfo=UTC)
+        base = {
+            "pk": "_supportability-status",
+            "sk": "latest",
+            "status": "not_enabled",
+            "dormant_until": (now + timedelta(hours=1)).isoformat(),
+        }
+        table = FakeDynamoTable([base])
+        result = _run(collector, table, FakeEc2(enabled=True), now)
+        assert result["status"] == "recovered"
+
+        table = FakeDynamoTable([dict(base)])
+        result = _run(collector, table, FakeEc2(enabled=False), now)
+        assert result["status"] == "not_enabled"
+
+        table = FakeDynamoTable([dict(base)])
+        client = FakeEc2()
+        client.get_capacity_manager_attributes = lambda: (_ for _ in ()).throw(
+            ClientError({"Error": {"Code": "AccessDenied", "Message": "no"}}, "Get")
+        )
+        result = _run(collector, table, client, now)
+        assert result["status"] == "iam_access_denied"
+
+    def test_denial_recovery_still_denied_and_plain_dry_run(self, collector):
+        now = datetime(2026, 1, 2, tzinfo=UTC)
+        base = {
+            "pk": "_supportability-status",
+            "sk": "latest",
+            "status": "denied_or_not_entitled",
+            "dormant_until": (now + timedelta(hours=1)).isoformat(),
+        }
+        table = FakeDynamoTable([dict(base)])
+        client = FakeEc2()
+
+        def denied(**request):
+            raise ClientError({"Error": {"Code": "NewError", "Message": "no"}}, "Scores")
+
+        client.get_capacity_manager_supportability_scores = denied
+        result = _run(collector, table, client, now)
+        assert result["status"] == "denied_or_not_entitled"
+
+        table = FakeDynamoTable([dict(base)])
+        result = _run(collector, table, FakeEc2(), now)
+        assert result["status"] == "recovered"
+
+    def test_lambda_handler_success_and_failure(self, collector, monkeypatch):
+        calls = {"run": 0, "status": 0}
+
+        class Resource:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def Table(self, name):
+                return FakeDynamoTable()
+
+        class Client:
+            def get_capacity_manager_supportability_scores(self, **kwargs):
+                pass
+
+            def get_capacity_manager_attributes(self):
+                return {"CapacityManagerStatus": "enabled"}
+
+            def describe_regions(self, **kwargs):
+                return {"Regions": []}
+
+            def describe_availability_zones(self, **kwargs):
+                return {"AvailabilityZones": []}
+
+        monkeypatch.setattr(collector.boto3, "resource", lambda *a, **k: Resource())
+        monkeypatch.setattr(collector.boto3, "client", lambda *a, **k: Client())
+
+        def fake_run(event, *, table, ec2_factory):
+            calls["run"] += 1
+            ec2_factory("us-east-1")
+            ec2_factory("us-east-1")
+            return {"status": "complete"}
+
+        monkeypatch.setattr(collector, "run", fake_run)
+        assert collector.lambda_handler({}, None) == {"status": "complete"}
+        assert calls["run"] == 1
+
+        def failing_run(event, *, table, ec2_factory):
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(collector, "run", failing_run)
+        with pytest.raises(RuntimeError, match="boom"):
+            collector.lambda_handler({}, None)

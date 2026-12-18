@@ -2966,7 +2966,13 @@ def _print_supportability_enrichment(formatter: Any, instance_type: str, region:
     help="EC2 instance type or alias (e.g. p5)",
 )
 @click.option("--region", "-r", required=True, help="AWS region")
-@click.option("--amount", default=1, type=int, show_default=True, help="Exact instance count")
+@click.option(
+    "--amount",
+    default=1,
+    type=click.IntRange(min=1),
+    show_default=True,
+    help="Exact instance count",
+)
 @click.option(
     "--market",
     type=click.Choice(["on-demand"]),
@@ -2975,7 +2981,14 @@ def _print_supportability_enrichment(formatter: Any, instance_type: str, region:
     help="Capacity market",
 )
 @click.option("--history", is_flag=True, help="Include observed score distribution/transitions")
-@click.option("--hours", "-H", default=168, show_default=True, help="History window in hours")
+@click.option(
+    "--hours",
+    "-H",
+    default=168,
+    type=click.IntRange(min=1),
+    show_default=True,
+    help="History window in hours",
+)
 @pass_config
 def supportability(
     config: Any,

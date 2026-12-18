@@ -1,13 +1,14 @@
 """The generated Lambda assets: what proves a build current, and how one is published.
 
-The CDK app packages three directories the CLI builds under ``lambda/``:
-``kubectl-applier-simple-build``, ``helm-installer-build`` and
-``inference-streaming-proxy-build`` (:data:`CDK_ASSET_SPECS`). A build is
-current while its completion manifest (``.gco-build-manifest.json``) matches
-the digest of its sources and of the finished tree. A build is staged beside
-its final directory, given modes every user can read, and published with an
-atomic rename under a per-asset interprocess lock, so CDK never reads a
-half-built tree. How each asset is built is in :mod:`cli.stacks.asset_builds`.
+The CDK app packages four directories the CLI builds under ``lambda/``:
+``kubectl-applier-simple-build``, ``helm-installer-build``,
+``inference-streaming-proxy-build`` and ``capacity-supportability-build``
+(:data:`CDK_ASSET_SPECS`). A build is current while its completion manifest
+(``.gco-build-manifest.json``) matches the digest of its sources and of the
+finished tree. A build is staged beside its final directory, given modes every
+user can read, and published with an atomic rename under a per-asset
+interprocess lock, so CDK never reads a half-built tree. How each asset is
+built is in :mod:`cli.stacks.asset_builds`.
 
 During ``gco upgrade`` the previous release's CLI runs this checkout's CDK app,
 and both read and write these directories. The manifest format, the digests

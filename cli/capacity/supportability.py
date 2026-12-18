@@ -384,7 +384,7 @@ class CapacitySupportabilityStore:
         )
         if snapshot is None:
             document["state"] = "amount_not_collected"
-            document["configured_amounts"] = []
+            document["configured_amounts"] = (status or {}).get("amounts", [])
             document["remediation"] = (
                 "Query a collected amount or add the exact amount to "
                 "historical.supportability.amounts; no nearest-amount answer is made."

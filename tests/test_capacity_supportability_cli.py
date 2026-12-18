@@ -160,6 +160,172 @@ def test_check_enrich_supportability_adds_a_sibling(mock_get_store):
 
 
 @patch("cli.capacity.supportability.get_capacity_supportability_store")
+def test_supportability_table_history_and_empty_state(mock_get_store):
+    store = MagicMock()
+    store.current_document.return_value = _document(scores={}, state="not_collected", coverage={})
+    store.history_summary.return_value = {
+        "observation_count": 2,
+        "transitions": [
+            {
+                "az_id": "use1-az1",
+                "from": "low",
+                "to": "high",
+                "observed_at": "2026-01-01T01:00:00+00:00",
+            }
+        ],
+    }
+    mock_get_store.return_value = store
+
+    result = CliRunner().invoke(
+        cli,
+        [
+            "capacity",
+            "supportability",
+            "-i",
+            "g5.xlarge",
+            "-r",
+            "us-east-1",
+            "--history",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Supportability state: not_collected" in result.output
+    assert "2 observations" in result.output
+    assert "low -> high" in result.output
+    assert "Point-in-time advisory" in result.output
+
+
+@patch("cli.capacity.supportability.get_capacity_supportability_store")
+def test_supportability_unavailable_is_a_valid_document(mock_get_store):
+    store = MagicMock()
+    store.current_document.side_effect = RuntimeError("boom")
+    mock_get_store.return_value = store
+
+    result = CliRunner().invoke(
+        cli,
+        ["-o", "json", "capacity", "supportability", "-i", "g5.xlarge", "-r", "us-east-1"],
+    )
+
+    assert result.exit_code == 0, result.output
+    document = json.loads(result.stdout)
+    assert document["enabled"] is False
+    assert document["state"] == "unavailable"
+    assert "boom" in document["message"]
+    assert "Supportability read unavailable" in result.stderr
+
+
+@patch("cli.capacity.supportability.get_capacity_supportability_store")
+def test_check_enrich_supportability_table_branches(mock_get_store):
+    checker = MagicMock()
+    checker.estimate_capacity.return_value = []
+    store = MagicMock()
+    mock_get_store.return_value = store
+    store.current_document.return_value = _document()
+    with patch("cli.commands.capacity_cmd.get_capacity_checker", return_value=checker):
+        result = CliRunner().invoke(
+            cli,
+            [
+                "capacity",
+                "check",
+                "-i",
+                "g5.xlarge",
+                "-r",
+                "us-east-1",
+                "--enrich-supportability",
+            ],
+        )
+    assert result.exit_code == 0, result.output
+    assert "best observed AZ use1-az1 = high" in result.output
+
+    store.current_document.return_value = _document(scores={}, state="not_collected", coverage={})
+    with patch("cli.commands.capacity_cmd.get_capacity_checker", return_value=checker):
+        result = CliRunner().invoke(
+            cli,
+            [
+                "capacity",
+                "check",
+                "-i",
+                "g5.xlarge",
+                "-r",
+                "us-east-1",
+                "--enrich-supportability",
+            ],
+        )
+    assert result.exit_code == 0, result.output
+    assert "Supportability (amount 4): not_collected" in result.output
+
+
+@patch("cli.capacity.supportability.get_capacity_supportability_store")
+def test_check_enrich_both_documents(mock_get_store):
+    store = MagicMock()
+    store.current_document.return_value = _document()
+    mock_get_store.return_value = store
+    history_store = MagicMock()
+    history_store.get_statistics.return_value = {
+        "sample_count": 1,
+        "metrics": {},
+    }
+    checker = MagicMock()
+    checker.estimate_capacity.return_value = []
+
+    with (
+        patch("cli.commands.capacity_cmd.get_capacity_checker", return_value=checker),
+        patch(
+            "cli.capacity.history.get_capacity_history_store",
+            return_value=history_store,
+        ),
+    ):
+        result = CliRunner().invoke(
+            cli,
+            [
+                "-o",
+                "json",
+                "capacity",
+                "check",
+                "-i",
+                "g5.xlarge",
+                "-r",
+                "us-east-1",
+                "--enrich-historical",
+                "--enrich-supportability",
+            ],
+        )
+
+    assert result.exit_code == 0, result.output
+    document = json.loads(result.stdout)
+    assert document["historical"]["sample_count"] == 1
+    assert document["supportability"]["snapshot_id"] == "snap1"
+
+
+@patch("cli.capacity.supportability.get_capacity_supportability_store")
+def test_check_enrich_supportability_table_disabled_returns_quietly(mock_get_store):
+    checker = MagicMock()
+    checker.estimate_capacity.return_value = []
+    store = MagicMock()
+    store.current_document.side_effect = client_error("ResourceNotFoundException")
+    mock_get_store.return_value = store
+
+    with patch("cli.commands.capacity_cmd.get_capacity_checker", return_value=checker):
+        result = CliRunner().invoke(
+            cli,
+            [
+                "capacity",
+                "check",
+                "-i",
+                "g5.xlarge",
+                "-r",
+                "us-east-1",
+                "--enrich-supportability",
+            ],
+        )
+
+    assert result.exit_code == 0, result.output
+    assert "not enabled" in result.stderr
+    assert "Supportability" not in result.stdout
+
+
+@patch("cli.capacity.supportability.get_capacity_supportability_store")
 def test_check_without_enrichment_has_no_supportability_key(mock_get_store):
     checker = MagicMock()
     checker.estimate_capacity.return_value = [

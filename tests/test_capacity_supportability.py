@@ -250,3 +250,79 @@ class TestStore:
                 "observed_at": "2026-01-01T01:00:00+00:00",
             }
         ]
+
+    def test_pagination_and_snapshot_amount_queries(self):
+        class PagedTable(FakeTable):
+            def __init__(self):
+                super().__init__([])
+                self.calls = 0
+
+            def query(self, **kwargs):
+                self.calls += 1
+                if self.calls == 1:
+                    return {"Items": [{"pk": "a"}], "LastEvaluatedKey": {"pk": "a"}}
+                return {"Items": [{"pk": "b"}]}
+
+        table = PagedTable()
+        store = CapacitySupportabilityStore(table_name="t", region="us-east-1")
+        store._table = table
+        assert store._query() == [{"pk": "a"}, {"pk": "b"}]
+        assert table.calls == 2
+
+        no_pointer = FakeTable([[]])
+        store._table = no_pointer
+        assert store.get_snapshot("g5.xlarge", "us-east-1", 1) is None
+        assert store.get_snapshot_amounts("g5.xlarge", "us-east-1") == []
+
+        with_pointer = FakeTable([[_snapshot()], [_snapshot()]])
+        store._table = with_pointer
+        assert (
+            store.get_snapshot("g5.xlarge", "us-east-1", 1, snapshot_id="snap1")["snapshot_id"]
+            == "snap1"
+        )
+        amounts = store.get_snapshot_amounts("g5.xlarge", "us-east-1", snapshot_id="snap1")
+        assert len(amounts) == 1
+
+    def test_invalid_and_naive_timestamps(self):
+        from cli.capacity.supportability import _parse_iso
+
+        assert _parse_iso("not-a-date") is None
+        naive = _parse_iso("2026-01-01T00:00:00")
+        assert naive is not None
+        assert naive.tzinfo is not None
+
+    def test_store_resolution_fallbacks(self, monkeypatch):
+        from cli.capacity import supportability
+
+        monkeypatch.setenv("CAPACITY_HISTORY_TABLE_NAME", "env-table")
+        monkeypatch.setenv("DYNAMODB_REGION", "us-west-2")
+        monkeypatch.setattr(
+            "cli.config.get_config", lambda: (_ for _ in ()).throw(RuntimeError("no config"))
+        )
+        store = supportability.get_capacity_supportability_store()
+        assert store.table_name == "env-table"
+        assert store._region == "us-west-2"
+
+        monkeypatch.delenv("CAPACITY_HISTORY_TABLE_NAME")
+        monkeypatch.delenv("DYNAMODB_REGION")
+        monkeypatch.delenv("REGION", raising=False)
+        assert supportability._resolve_table_name() == "gco-capacity-history"
+        assert supportability._resolve_region() == "us-east-1"
+
+        monkeypatch.setattr(
+            "cli.config.get_config",
+            lambda: type(
+                "Config",
+                (),
+                {"project_name": "proj", "global_region": "eu-west-1"},
+            )(),
+        )
+        assert supportability._resolve_table_name() == "proj-capacity-history"
+        assert supportability._resolve_region() == "eu-west-1"
+
+        monkeypatch.setattr(
+            "cli.config.get_config",
+            lambda: type("Config", (), {"project_name": "", "global_region": ""})(),
+        )
+        assert supportability._resolve_table_name() == "gco-capacity-history"
+        assert supportability._resolve_region() == "us-east-1"
