@@ -79,6 +79,7 @@ EXCLUDED_DIR_NAMES = {
     # pyproject.toml.
     "kubectl-applier-simple-build",
     "helm-installer-build",
+    "capacity-supportability-build",
 }
 
 # This file itself contains the patterns as regex literals; it must not flag itself.

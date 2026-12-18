@@ -83,6 +83,7 @@ Tools marked `(gated)` in the [Files](#files) table register only when their fea
 | `capacity_history_stats` | Show p25/p50/p75/min/max/stddev per capacity metric over a time window. |
 | `capacity_predict` | Predict the best time to acquire capacity from historical patterns ([Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/what-is-bedrock.html)). |
 | `capacity_status` | View capacity status across all deployed regions. |
+| `capacity_supportability` | Read exact-amount EC2 Capacity Manager supportability from the optional collector's local snapshot (read-only, never calls Capacity Manager; gated by `GCO_ENABLE_SUPPORTABILITY` because AWS restricts third-party sharing of scores). |
 | `check_capacity` | Check spot and on-demand capacity for a specific instance type. |
 | `create_reservation` | Create a new On-Demand Capacity Reservation (ODCR) (gated by `GCO_ENABLE_CAPACITY_PURCHASE`). |
 | `find_capacity_blocks` | Find [EC2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/concepts.html) [Capacity Blocks](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-capacity-blocks.html) across regions x durations x a start-date window in one consolidated, ranked, de-duplicated report. |
