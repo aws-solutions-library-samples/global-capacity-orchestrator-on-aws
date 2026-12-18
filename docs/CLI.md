@@ -10792,6 +10792,7 @@ overrides apply to the teardown and the redeploy.
   `{"status": "ok", "up_to_date": …, "plan": …}`; an already-current checkout
   emits `{"status": "up-to-date", …}`. There is deliberately no MCP tool for
   this command — it replaces the checkout the MCP server itself runs from.
+  In JSON and YAML modes, what the stack work prints (the stack manager's progress lines, and the stack ARNs CDK prints) goes to stderr, so stdout holds only the document.
 - With `--in-place`, `steps.stacks` is `{"mode": "in-place", "updated", "unchanged", "stopped_at", "not_reached", "stacks"}`, each stack with its `outcome` (`updated`, `created`, `unchanged`, `unsafe`, `not-updatable`, `failed`) and its `verdict`, the blocking changes included; a run that stops still prints the document, with `"status": "stopped"`, and exits 1.
   `--check --in-place` adds `in_place` (`order`, `preview`, and `preview_skipped`, which says why there is no preview).
 - `--in-place` never deletes a stack and never falls back to the teardown, and it does not combine with `--parallel`.

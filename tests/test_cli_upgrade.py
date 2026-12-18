@@ -886,6 +886,76 @@ def test_a_stopped_in_place_run_still_emits_its_machine_document() -> None:
     assert "The in-place upgrade stopped at gco-us-east-1" in result.stderr
 
 
+#: What CDK prints on stdout for each stack it deploys or prepares a change set for.
+_STACK_ARN_LINE = "arn:aws:cloudformation:us-east-1:123456789012:stack/gco-global/0a1b2c3d"
+
+
+def _printing_to_stdout(result: Any) -> Any:
+    """A stack-cycle fake that prints to stdout before it returns, as CDK and the stack manager do."""
+
+    def run(*_args: Any, **_kwargs: Any) -> Any:
+        print(_STACK_ARN_LINE)
+        print("Mirroring third-party images into ECR for us-east-1 ...")
+        return result
+
+    return run
+
+
+@pytest.mark.parametrize("output_format", ["json", "yaml"])
+@pytest.mark.parametrize(
+    "args",
+    [
+        pytest.param(["upgrade", "--check", "--in-place"], id="in-place-preview"),
+        pytest.param(["upgrade", "-y", "--in-place"], id="in-place-run"),
+        pytest.param(["upgrade", "-y"], id="teardown-run"),
+    ],
+)
+def test_the_stack_work_prints_to_stderr_in_machine_modes(
+    output_format: str, args: list[str]
+) -> None:
+    """stdout holds the document alone, so it keeps its schema instead of an ``output`` string."""
+    from cli.main import cli
+
+    preview = "--check" in args
+    cycle = _in_place_cycle(("gco-global", "safe" if preview else "updated"), preview=preview)
+    with _InPlaceEngine(_plan(already_at_target=preview), in_place=cycle) as engine:
+        engine.patches["run_in_place_cycle"].side_effect = _printing_to_stdout(cycle)
+        engine.patches["run_stack_cycle"].side_effect = _printing_to_stdout(engine.cycle)
+        result = CliRunner().invoke(cli, ["--output", output_format, *args])
+    assert result.exit_code == 0, result.output
+    document = (
+        json.loads(result.stdout) if output_format == "json" else yaml.safe_load(result.stdout)
+    )
+    assert "output" not in document
+    if preview:
+        assert document["in_place"]["preview"]["stacks"][0]["outcome"] == "safe"
+    else:
+        assert document["steps"]["stacks"]["ok"] is True
+    assert _STACK_ARN_LINE in result.stderr
+    assert "Mirroring third-party images into ECR for us-east-1 ..." in result.stderr
+
+
+def test_a_stopped_in_place_run_prints_only_its_document_on_stdout() -> None:
+    from cli.main import cli
+
+    cycle = _in_place_cycle(("gco-us-east-1", "unsafe"), blocking=True)
+    with _InPlaceEngine(_plan(), in_place=cycle) as engine:
+        engine.patches["run_in_place_cycle"].side_effect = _printing_to_stdout(cycle)
+        result = CliRunner().invoke(cli, ["--output", "json", "upgrade", "-y", "--in-place"])
+    assert result.exit_code == 1
+    assert json.loads(result.stdout)["status"] == "stopped"
+    assert _STACK_ARN_LINE in result.stderr
+
+
+def test_the_stack_work_prints_to_stdout_in_table_mode() -> None:
+    with _InPlaceEngine(_plan()) as engine:
+        engine.patches["run_in_place_cycle"].side_effect = _printing_to_stdout(engine.in_place)
+        result = _invoke(["-y", "--in-place"])
+    assert result.exit_code == 0, result.output
+    assert _STACK_ARN_LINE in result.stdout
+    assert "In-place upgrade to v8.1.0 complete." in result.stdout
+
+
 def test_an_error_during_the_in_place_cycle_names_the_in_place_rerun() -> None:
     with _InPlaceEngine(_plan()) as engine:
         engine.patches["run_in_place_cycle"].side_effect = RuntimeError("cdk list exploded.")

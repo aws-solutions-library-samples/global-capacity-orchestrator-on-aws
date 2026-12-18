@@ -13,6 +13,17 @@ while the change set runs, so it cannot be ruled out beforehand. A change the
 check cannot read, and a nested stack whose own change set it was not given,
 block as well: what cannot be shown to be safe counts as unsafe.
 
+One kind of possible recreation is shown not to happen. CloudFormation
+reports a property that takes its value from another resource (a ``Ref`` or
+``Fn::GetAtt``) as possibly recreating whenever that resource changes, even in
+place: a Lambda function whose code, environment or tags change makes every
+custom resource whose ``ServiceToken`` is its ARN read ``Conditional``. Such a
+property keeps its value when the resource it refers to keeps its ``Ref`` and
+ARN, as an in-place update does, or keeps every attribute, as a resource the
+change set does not list does, and one whose update changes only its tags and
+properties of this same kind. A change whose every possible recreation is
+such a property is in place (:func:`_keeps_identity`).
+
 The functions here take the plain dictionaries ``DescribeChangeSet`` returns
 and make no AWS call.
 """
@@ -72,6 +83,16 @@ STATEFUL_RESOURCE_TYPES: frozenset[str] = frozenset(
     }
 )
 
+#: Custom resources whose provider keeps the resource on every update: it
+#: answers ``Update`` with the physical ID CloudFormation sent, so a change to
+#: their properties never replaces them, whatever ``Replacement`` the change set
+#: reports. ``HelmInstallCharts`` is the regional stack's add-on convergence
+#: trigger (``gco/stacks/regional/manifests.py``): its ``DeploymentTimestamp``
+#: changes on every deploy, and its provider, ``lambda/helm-orchestrator``, only
+#: starts a state machine execution and keeps the ID
+#: (``tests/test_helm_orchestrator_handler.py``, ``test_preserves_existing_physical_id``).
+IN_PLACE_CUSTOM_RESOURCES: frozenset[str] = frozenset({"HelmInstallCharts"})
+
 #: The prefix of a custom resource type a template names itself, such as
 #: ``Custom::S3AutoDeleteObjects``.
 CUSTOM_RESOURCE_TYPE_PREFIX = "Custom::"
@@ -84,6 +105,19 @@ _ADDING_ACTIONS = frozenset({"Add", "Import"})
 
 #: ``RequiresRecreation`` values that mean a changed property can replace the resource.
 _RECREATING = frozenset({"Always", "Conditionally"})
+
+#: The ``ChangeSource`` of a property whose value is another resource's ``Ref``
+#: (``ResourceReference``) or ``Fn::GetAtt`` (``ResourceAttribute``).
+_REFERENCE_SOURCES = frozenset({"ResourceReference", "ResourceAttribute"})
+
+#: What a ``CausingEntity`` names after its logical ID: nothing for a ``Ref``,
+#: ``Arn`` for an ARN. An in-place update changes neither; other attributes,
+#: such as a launch template's ``LatestVersionNumber``, can change in place.
+_IDENTITY_ATTRIBUTES = frozenset({"", "Arn"})
+
+#: The ``Attribute`` of a change to a resource's tags, which leaves every other
+#: attribute of the resource as it is.
+_TAGS_ATTRIBUTE = "Tags"
 
 #: How many blocking resources the summary names before it counts the rest.
 _SUMMARY_NAMES = 5
@@ -244,6 +278,7 @@ def _classify(
     """Count and judge ``changes``; ``prefix`` is the nested stack path of their logical IDs."""
     if not isinstance(changes, list | tuple):
         return 1, [_unreadable(prefix, "the change set's list of changes could not be read")]
+    keeping = _keeps_identity(changes)
     count = 0
     blocking: list[BlockingChange] = []
     for change in changes:
@@ -254,14 +289,20 @@ def _classify(
             continue
         logical_id = prefix + str(resource.get("LogicalResourceId") or "unnamed")
         resource_type = str(resource.get("ResourceType") or "")
+        raw_id = str(resource.get("LogicalResourceId") or "")
+        in_place = (
+            _in_place(resource, _replacement_causes(resource))
+            or raw_id in keeping
+            or _updated_by_a_provider_that_keeps_it(resource, raw_id)
+        )
         if resource_type == NESTED_STACK_TYPE:
             nested_count, nested_blocking = _classify_nested_stack(
-                resource, logical_id, nested, seen
+                resource, logical_id, nested, seen, in_place=in_place
             )
             count += nested_count
             blocking.extend(nested_blocking)
             continue
-        found = _judge(resource, logical_id, resource_type)
+        found = _judge(resource, logical_id, resource_type, in_place=in_place)
         if found is not None:
             blocking.append(found)
     return count, blocking
@@ -306,13 +347,132 @@ def _in_place(resource: Mapping[str, Any], causes: tuple[ReplacementCause, ...])
 
 
 def _judge(
-    resource: Mapping[str, Any], logical_id: str, resource_type: str
+    resource: Mapping[str, Any], logical_id: str, resource_type: str, *, in_place: bool
 ) -> BlockingChange | None:
-    """The blocking change ``resource`` is, or ``None`` when it is safe."""
-    causes = _replacement_causes(resource)
-    if _in_place(resource, causes) or not is_stateful_type(resource_type):
+    """The blocking change ``resource`` is, or ``None`` when it is safe.
+
+    ``in_place`` says the change adds the resource or provably keeps it.
+    """
+    if in_place or not is_stateful_type(resource_type):
         return None
+    causes = _replacement_causes(resource)
     return _blocking(resource, logical_id, resource_type, _reason(resource, causes), causes)
+
+
+def _updated_by_a_provider_that_keeps_it(resource: Mapping[str, Any], logical_id: str) -> bool:
+    """Whether ``resource`` is a :data:`IN_PLACE_CUSTOM_RESOURCES` entry that only gets updated."""
+    return (
+        logical_id in IN_PLACE_CUSTOM_RESOURCES
+        and resource.get("ResourceType") == "AWS::CloudFormation::CustomResource"
+        and resource.get("Action") == "Modify"
+        and resource.get("Replacement") in ("False", "Conditional")
+    )
+
+
+def _reference(detail: Any) -> tuple[str, str] | None:
+    """The resource a property's new value comes from while the change set runs, or ``None``.
+
+    ``(logical ID, attribute)``, the attribute empty for a ``Ref``: the
+    property is evaluated only while the change set runs (``Dynamic``), from
+    another resource's ``Ref`` or ``Fn::GetAtt``.
+    """
+    if not isinstance(detail, Mapping) or detail.get("Evaluation") != "Dynamic":
+        return None
+    if detail.get("ChangeSource") not in _REFERENCE_SOURCES:
+        return None
+    logical_id, _, attribute = str(detail.get("CausingEntity") or "").partition(".")
+    return (logical_id, attribute) if logical_id else None
+
+
+def _target(detail: Any) -> Mapping[str, Any]:
+    target = detail.get("Target") if isinstance(detail, Mapping) else None
+    return target if isinstance(target, Mapping) else {}
+
+
+def _references(resource: Mapping[str, Any]) -> tuple[frozenset[tuple[str, str]] | None, ...]:
+    """What a ``Modify`` depends on to keep the resource, and to leave it unchanged.
+
+    The first set is the references of every property that can recreate the
+    resource, ``None`` when one of them is not a reference (or CloudFormation
+    reports a ``Conditional`` replacement without naming a cause). The second
+    is the references of every changed property when the only other changes
+    are to its tags, ``None`` when anything else changes. Both are ``None``
+    unless the action is ``Modify`` and the replacement ``False`` or ``Conditional``.
+    """
+    if resource.get("Action") != "Modify" or resource.get("Replacement") not in (
+        "False",
+        "Conditional",
+    ):
+        return None, None
+    details = resource.get("Details")
+    details = details if isinstance(details, list | tuple) else ()
+    recreating: set[tuple[str, str]] | None = set()
+    changing: set[tuple[str, str]] | None = set() if details else None
+    for detail in details:
+        reference = _reference(detail)
+        recreates = _target(detail).get("RequiresRecreation") in _RECREATING
+        if recreates and recreating is not None:
+            recreating = None if reference is None else recreating | {reference}
+        if changing is not None and reference is not None:
+            changing.add(reference)
+        elif changing is not None and not (
+            _target(detail).get("Attribute") == _TAGS_ATTRIBUTE and not recreates
+        ):
+            changing = None
+    if resource.get("Replacement") == "Conditional" and not recreating:
+        recreating = None
+    return (
+        None if recreating is None else frozenset(recreating),
+        None if changing is None else frozenset(changing),
+    )
+
+
+def _keeps_identity(changes: Any) -> frozenset[str]:
+    """The logical IDs among ``changes`` whose update keeps the resource, its ID and ARN.
+
+    A ``Modify`` keeps them when every property that can recreate it refers to
+    a value that stays: a resource's ``Ref`` or ARN when that resource keeps
+    its identity, or any attribute of a resource left unchanged, which is a
+    resource the change set does not list, or one whose update only changes
+    its tags and properties that refer to values that stay. Resources that
+    refer to each other in a loop keep nothing, since none of them can be
+    shown to first.
+    """
+    listed: set[str] = set()
+    depends: dict[str, tuple[frozenset[tuple[str, str]] | None, ...]] = {}
+    for change in changes:
+        resource = change.get("ResourceChange") if isinstance(change, Mapping) else None
+        if not isinstance(resource, Mapping):
+            continue
+        logical_id = str(resource.get("LogicalResourceId") or "")
+        listed.add(logical_id)
+        if logical_id:
+            depends[logical_id] = _references(resource)
+    keeping: set[str] = set()
+    unchanged: set[str] = set()
+
+    def stays(reference: tuple[str, str]) -> bool:
+        logical_id, attribute = reference
+        if logical_id not in listed or logical_id in unchanged:
+            return True
+        return attribute in _IDENTITY_ATTRIBUTES and logical_id in keeping
+
+    grew = True
+    while grew:
+        grew = False
+        for logical_id, (recreating, changing) in depends.items():
+            if logical_id not in keeping and recreating is not None and all(map(stays, recreating)):
+                keeping.add(logical_id)
+                grew = True
+            if (
+                logical_id in keeping
+                and logical_id not in unchanged
+                and changing is not None
+                and all(map(stays, changing))
+            ):
+                unchanged.add(logical_id)
+                grew = True
+    return frozenset(keeping)
 
 
 def _classify_nested_stack(
@@ -320,9 +480,11 @@ def _classify_nested_stack(
     logical_id: str,
     nested: Mapping[str, Any],
     seen: frozenset[str],
+    *,
+    in_place: bool,
 ) -> tuple[int, list[BlockingChange]]:
     """Judge a nested stack's change through its own change set, when it was given."""
-    if not _in_place(resource, _replacement_causes(resource)):
+    if not in_place:
         reason = (
             "CloudFormation deletes this nested stack, and every resource in it"
             if resource.get("Action") == "Remove"

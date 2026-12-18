@@ -293,6 +293,7 @@ def test_verified_root_fd_rejects_replaced_root_and_closes_descriptor(
 
     real_open = local_data.os.open
     opened: list[int] = []
+    identities: list[tuple[int, int]] = []
 
     def recording_open(
         path: str | os.PathLike[str],
@@ -303,6 +304,7 @@ def test_verified_root_fd_rejects_replaced_root_and_closes_descriptor(
     ) -> int:
         descriptor = real_open(path, flags, mode, dir_fd=dir_fd)
         opened.append(descriptor)
+        identities.append(_identity(os.fstat(descriptor)))
         return descriptor
 
     with monkeypatch.context() as scoped:
@@ -311,9 +313,7 @@ def test_verified_root_fd_rejects_replaced_root_and_closes_descriptor(
             local_data._verified_root_fd(contract)
 
     assert len(opened) == 1
-    with pytest.raises(OSError, match=re.escape("Bad file descriptor")) as closed:
-        os.fstat(opened[0])
-    assert closed.value.errno == errno.EBADF
+    _assert_closed(opened[0], identities[0])
     assert (retained_root / "payload.bin").read_bytes() == b"payload"
 
 
@@ -500,6 +500,7 @@ def test_stage_upload_path_regular_file_keeps_descriptor_valid_and_cleans_up(
 
     with local_data.stage_upload_path(contract) as staged:
         stage_fd = staged.directory_fd
+        stage_identity = _identity(os.fstat(stage_fd))
         stage_argument = staged.argument
         staged_path = Path(stage_argument)
         staged_stat = os.stat(stage_argument, follow_symlinks=False)
@@ -519,9 +520,7 @@ def test_stage_upload_path_regular_file_keeps_descriptor_valid_and_cleans_up(
         assert os.get_inheritable(stage_fd) is False
         assert stat.S_IMODE(stage_root.stat().st_mode) == 0o700
 
-    with pytest.raises(OSError, match=re.escape("Bad file descriptor")) as closed:
-        os.fstat(stage_fd)
-    assert closed.value.errno == errno.EBADF
+    _assert_closed(stage_fd, stage_identity)
     with pytest.raises(OSError, match=re.escape("No such file or directory")):
         os.stat(stage_argument, follow_symlinks=False)
     assert stage_root is not None
@@ -529,6 +528,29 @@ def test_stage_upload_path_regular_file_keeps_descriptor_valid_and_cleans_up(
     _assert_no_stage_directories(local_root)
     assert source.read_bytes() == b"immutable payload"
     assert os.stat(source, follow_symlinks=False).st_nlink == 1
+
+
+def _identity(stat_result: os.stat_result) -> tuple[int, int]:
+    return stat_result.st_dev, stat_result.st_ino
+
+
+def _assert_closed(fd: int, identity: tuple[int, int]) -> None:
+    """``fd`` no longer refers to the file it did: closed, or reused for another file.
+
+    Another thread of the test process can open a file between the close and
+    this check and get the same number back, so a successful ``fstat`` is only
+    a failure when it still names the same file.
+    """
+    try:
+        reopened: os.stat_result | None = os.fstat(fd)
+    except OSError as closed:
+        reopened, error = None, closed.errno
+    else:
+        error = None
+    if reopened is None:
+        assert error == errno.EBADF
+    else:
+        assert _identity(reopened) != identity
 
 
 def test_stage_upload_path_recursively_snapshots_directory(local_root: Path) -> None:
@@ -545,6 +567,7 @@ def test_stage_upload_path_recursively_snapshots_directory(local_root: Path) -> 
 
     with local_data.stage_upload_path(contract) as staged:
         stage_fd = staged.directory_fd
+        stage_identity = _identity(os.fstat(stage_fd))
         snapshot = Path(staged.argument)
         assert snapshot.is_dir()
         assert (snapshot / "top.txt").read_text(encoding="utf-8") == "top"
@@ -570,9 +593,7 @@ def test_stage_upload_path_recursively_snapshots_directory(local_root: Path) -> 
             )
             assert original_stat.st_nlink == copied_stat.st_nlink == 2
 
-    with pytest.raises(OSError, match=re.escape("Bad file descriptor")) as closed:
-        os.fstat(stage_fd)
-    assert closed.value.errno == errno.EBADF
+    _assert_closed(stage_fd, stage_identity)
     _assert_no_stage_directories(local_root)
     assert os.stat(top_file, follow_symlinks=False).st_nlink == 1
     assert os.stat(nested_file, follow_symlinks=False).st_nlink == 1
@@ -658,12 +679,14 @@ def test_stage_upload_path_cleans_up_when_context_body_raises(local_root: Path) 
     source.write_bytes(b"payload")
     contract = local_data.resolve_local_path("payload.bin", require_exists=True)
     stage_fd = -1
+    stage_identity = (0, 0)
     stage_argument = ""
 
     def failing_consumer() -> None:
-        nonlocal stage_fd, stage_argument
+        nonlocal stage_fd, stage_identity, stage_argument
         with local_data.stage_upload_path(contract) as staged:
             stage_fd = staged.directory_fd
+            stage_identity = _identity(os.fstat(stage_fd))
             stage_argument = staged.argument
             assert Path(stage_argument).read_bytes() == b"payload"
             raise RuntimeError("consumer failed")
@@ -671,9 +694,7 @@ def test_stage_upload_path_cleans_up_when_context_body_raises(local_root: Path) 
     with pytest.raises(RuntimeError, match="consumer failed"):
         failing_consumer()
 
-    with pytest.raises(OSError, match=re.escape("Bad file descriptor")) as closed:
-        os.fstat(stage_fd)
-    assert closed.value.errno == errno.EBADF
+    _assert_closed(stage_fd, stage_identity)
     with pytest.raises(OSError, match=re.escape("No such file or directory")):
         os.stat(stage_argument, follow_symlinks=False)
     _assert_no_stage_directories(local_root)
@@ -823,6 +844,7 @@ def test_stage_directory_rejects_entry_replaced_while_opening_and_closes_fd(
         entry.mkdir()
 
     opened_entries: list[int] = []
+    entry_identities: list[tuple[int, int]] = []
     with _directory_fd(source) as source_fd, _directory_fd(destination) as destination_fd:
         root_device = os.fstat(source_fd).st_dev
         real_open = local_data.os.open
@@ -838,6 +860,7 @@ def test_stage_directory_rejects_entry_replaced_while_opening_and_closes_fd(
             descriptor = real_open(path, flags, mode, dir_fd=dir_fd)
             if path == "entry" and dir_fd == source_fd:
                 opened_entries.append(descriptor)
+                entry_identities.append(_identity(real_fstat(descriptor)))
             return descriptor
 
         def changed_fstat(descriptor: int) -> object:
@@ -859,9 +882,7 @@ def test_stage_directory_rejects_entry_replaced_while_opening_and_closes_fd(
                 )
 
         assert len(opened_entries) == 1
-        with pytest.raises(OSError, match=re.escape("Bad file descriptor")) as closed:
-            os.fstat(opened_entries[0])
-        assert closed.value.errno == errno.EBADF
+        _assert_closed(opened_entries[0], entry_identities[0])
 
     assert list(destination.iterdir()) == []
 

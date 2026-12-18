@@ -3,8 +3,9 @@ Repository-wide JSON/YAML output transaction contract — native schema
 preservation, empty/scalar/raw envelopes, strict JSON constants, machine-safe
 prompts and eager options, table/nonzero compatibility, inherited-FD capture,
 concurrency and nested restoration, CRLF/non-UTF-8 handling, mission/swarm
-native documents, and static ownership/interaction guards across all registered
-CLI subsystems.
+native documents, work output sent to stderr (``progress_to_stderr``: Python
+and child-process writes, so stdout holds only the document), and static
+ownership/interaction guards across all registered CLI subsystems.
 """
 
 from __future__ import annotations
@@ -912,3 +913,123 @@ def test_nonzero_exit_replays_when_click_returns_code_in_nonstandalone_mode(
     assert result == 7
     assert captured.out == "partial stdout\n"
     assert captured.err == "failure detail\n"
+
+
+_PROGRESS_SCRIPT = r"""
+import subprocess
+import sys
+
+import click
+
+from cli.config import GCOConfig
+from cli.output import OutputFormatter, StructuredOutputGroup, progress_to_stderr
+
+
+@click.group(cls=StructuredOutputGroup)
+@click.option("--output", "output_format", default="table")
+@click.pass_context
+def root(ctx, output_format):
+    ctx.obj = GCOConfig(output_format=output_format)
+
+
+@root.command()
+@click.option("--exit-code", default=0)
+@click.pass_obj
+def work(config, exit_code):
+    with progress_to_stderr():
+        print("python progress")
+        subprocess.run([sys.executable, "-c", "print('child progress')"], check=True)
+    OutputFormatter(config).print({"value": 1})
+    sys.exit(exit_code)
+
+
+root()
+"""
+
+
+def _run_progress_script(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-c", _PROGRESS_SCRIPT, *args],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize("exit_code", [0, 3])
+def test_progress_to_stderr_keeps_python_and_child_writes_off_machine_stdout(
+    exit_code: int,
+) -> None:
+    """stdout holds the document alone: its own schema on success, and alone in the replay."""
+    completed = _run_progress_script("--output", "json", "work", "--exit-code", str(exit_code))
+
+    assert completed.returncode == exit_code, completed.stderr
+    assert json.loads(completed.stdout) == {"value": 1}
+    assert "python progress\n" in completed.stderr
+    assert "child progress\n" in completed.stderr
+
+
+def test_progress_to_stderr_leaves_table_mode_on_stdout() -> None:
+    completed = _run_progress_script("work")
+
+    assert completed.returncode == 0, completed.stderr
+    assert "python progress\n" in completed.stdout
+    assert "child progress\n" in completed.stdout
+    assert "progress" not in completed.stderr
+
+
+def test_progress_to_stderr_points_the_stdout_descriptor_at_stderr_in_process(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import cli.output as output_module
+
+    original_stdout, original_stderr = sys.stdout, sys.stderr
+    out_path, err_path = tmp_path / "stdout", tmp_path / "stderr"
+    with (
+        out_path.open("w", encoding="utf-8") as out,
+        err_path.open("w", encoding="utf-8") as err,
+    ):
+        monkeypatch.setattr(sys, "stdout", out)
+        monkeypatch.setattr(sys, "stderr", err)
+        token = output_module._structured_emissions_var.set([])
+        try:
+            print("before")
+            with output_module.progress_to_stderr():
+                print("python progress")
+                os.write(out.fileno(), b"descriptor progress\n")
+            print("after")
+        finally:
+            output_module._structured_emissions_var.reset(token)
+            monkeypatch.setattr(sys, "stdout", original_stdout)
+            monkeypatch.setattr(sys, "stderr", original_stderr)
+
+    assert out_path.read_text(encoding="utf-8") == "before\nafter\n"
+    assert sorted(err_path.read_text(encoding="utf-8").splitlines()) == [
+        "descriptor progress",
+        "python progress",
+    ]
+
+
+def test_progress_to_stderr_redirects_python_writes_when_streams_have_no_descriptors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import io
+
+    import cli.output as output_module
+
+    out, err = io.StringIO(), io.StringIO()
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stderr", err)
+    token = output_module._structured_emissions_var.set([])
+    try:
+        with output_module.progress_to_stderr():
+            print("python progress")
+        print("after")
+    finally:
+        output_module._structured_emissions_var.reset(token)
+
+    assert out.getvalue() == "after\n"
+    assert err.getvalue() == "python progress\n"
