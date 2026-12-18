@@ -8,7 +8,11 @@ from typing import Any
 import pytest
 from botocore.exceptions import ClientError
 
+from gco.config.config_loader import SUPPORTABILITY_DEFAULTS
 from tests._lambda_imports import load_lambda_module
+
+SUPPORTABILITY_67 = SUPPORTABILITY_DEFAULTS["instance_types"]
+WATCH_81 = [f"type{i}" for i in range(81)]
 
 
 class FakeDynamoTable:
@@ -1161,3 +1165,106 @@ class TestRound2Residuals:
         assert outcomes == ["complete", "complete"]
         assert status["calls_last_hour"] == 26
         assert status["max_calls_per_hour"] == 40
+
+    @pytest.mark.parametrize(
+        ("instance_types", "amounts", "expected_calls"),
+        [
+            (SUPPORTABILITY_67, [1, 4], 11),
+            (WATCH_81, [1, 4], 13),
+            (SUPPORTABILITY_67, [1], 6),
+            (SUPPORTABILITY_67, [1, 2, 4, 8], 21),
+        ],
+        ids=["67-two-amounts", "81-two-amounts", "67-one-amount", "67-four-amounts"],
+    )
+    def test_config_shaped_plan_call_counts(
+        self, collector, monkeypatch, instance_types, amounts, expected_calls
+    ):
+        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(instance_types))
+        monkeypatch.setenv("AMOUNTS", ",".join(str(amount) for amount in amounts))
+        table = FakeDynamoTable()
+        client = FakeEc2(az_ids=[f"use1-az{i}" for i in range(6)])
+        result = _run(collector, table, client)
+        assert result["status"] == "complete"
+        assert result["planned_calls"] == expected_calls
+
+    def test_67_one_four_completes_every_thirty_minutes(self, collector, monkeypatch):
+        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(SUPPORTABILITY_67))
+        monkeypatch.setenv("AMOUNTS", "1,4")
+        monkeypatch.setenv("MAX_CALLS_PER_HOUR", "40")
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+        table = FakeDynamoTable()
+        client = FakeEc2(az_ids=[f"use1-az{i}" for i in range(6)])
+        outcomes = []
+        for minutes in (0, 30, 60, 90):
+            at = start + timedelta(minutes=minutes)
+            result = collector.run(
+                {},
+                table=table,
+                ec2_factory=lambda region: client,
+                now=at,
+                clock=_Stepper(at),
+            )
+            outcomes.append(result["status"])
+        assert outcomes == ["complete"] * 4
+        status = table.items[("_supportability-status", "latest")]
+        assert status["calls_made"] == 11
+        assert status["calls_last_hour"] == 22
+
+    def test_67_single_amount_completes_every_thirty_minutes(self, collector, monkeypatch):
+        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(SUPPORTABILITY_67))
+        monkeypatch.setenv("AMOUNTS", "1")
+        monkeypatch.setenv("MAX_CALLS_PER_HOUR", "40")
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+        table = FakeDynamoTable()
+        client = FakeEc2(az_ids=[f"use1-az{i}" for i in range(6)])
+        outcomes = []
+        for minutes in (0, 30):
+            at = start + timedelta(minutes=minutes)
+            result = collector.run(
+                {},
+                table=table,
+                ec2_factory=lambda region: client,
+                now=at,
+                clock=_Stepper(at),
+            )
+            outcomes.append(result["status"])
+        assert outcomes == ["complete", "complete"]
+        status = table.items[("_supportability-status", "latest")]
+        assert status["calls_made"] == 6
+        assert status["calls_last_hour"] == 12
+        assert status["max_calls_per_hour"] == 40
+
+    @pytest.mark.parametrize(
+        ("cap", "expected_statuses"),
+        [
+            (40, ["complete", "scope_exceeds_budget", "complete"]),
+            (50, ["complete", "complete", "complete"]),
+        ],
+    )
+    def test_67_four_amounts_hourly_cap_behavior(
+        self, collector, monkeypatch, cap, expected_statuses
+    ):
+        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(SUPPORTABILITY_67))
+        monkeypatch.setenv("AMOUNTS", "1,2,4,8")
+        monkeypatch.setenv("MAX_CALLS_PER_HOUR", str(cap))
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+        table = FakeDynamoTable()
+        client = FakeEc2(az_ids=[f"use1-az{i}" for i in range(6)])
+        outcomes = []
+        for minutes in (0, 60, 120):
+            at = start + timedelta(minutes=minutes)
+            result = collector.run(
+                {},
+                table=table,
+                ec2_factory=lambda region: client,
+                now=at,
+                clock=_Stepper(at),
+            )
+            assert result["planned_calls"] == 21
+            outcomes.append(result["status"])
+        assert outcomes == expected_statuses
+        status = table.items[("_supportability-status", "latest")]
+        assert status["calls_made"] == 21
+        assert status["max_calls_per_hour"] == cap
+        if cap == 50:
+            assert status["calls_last_hour"] == 21

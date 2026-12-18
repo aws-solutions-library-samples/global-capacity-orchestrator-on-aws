@@ -2014,7 +2014,7 @@ controls it:
 | `historical.capacity_block_duration_hours` | `24` | Positive integer. Length, in hours, of the soonest-available Capacity Block offerings the poller looks up |
 | `historical.capacity_block_long_duration_hours` | `168` | Integer of at least 0. Length of a second, long Capacity Block lookup (168 hours is 7 days; EC2 refused every duration of two weeks or more tried in December 2026); `0` skips it |
 | `historical.spot_score_target_capacities` | `[1, 10, 50]` | Non-empty subset of `1`, `10` and `50`: the target capacities each Spot placement score is requested for |
-| `historical.watch_instance_types` | 81 NVIDIA GPU and AWS Neuron types | The instance types to snapshot |
+| `historical.watch_instance_types` | 81 NVIDIA GPU and AWS Neuron types | The instance types the history poller snapshots; supportability has its own separate `instance_types` list |
 | `historical.enabled_regions` | `[]` | AWS Regions to poll; empty means every Region in `deployment_regions.regional` |
 | `historical.additional_regions` | `[]` | AWS Regions to poll as well, such as Regions with no cluster. Each must be in the global Region's partition |
 | `historical.launch_outcomes` | `true` | JSON boolean. Reads each polled Region's CloudTrail `CreateFleet` events every run and records, per watched instance type, the On-Demand and Spot pools EC2 refused for lack of capacity and the instances it launched; `false` skips the read and its `cloudtrail:LookupEvents` permission |
@@ -2024,8 +2024,20 @@ controls it:
 | `historical.supportability.home_region` | `null` | Capacity Manager API Region. `null` means `deployment_regions.global`; it must be where Capacity Manager is enabled |
 | `historical.supportability.poll_interval_minutes` | `60` | Integer of at least 30. Minutes between supportability collections |
 | `historical.supportability.amounts` | `[1, 4]` | One to four unique positive integer instance counts. Lookup is exact; misses are explicit |
+| `historical.supportability.instance_types` | 67 types | Literal supportability-only list. The shipped default is the 81-type watch list minus 14 `trn1`/`trn1n`, `inf1`, `inf2`, `p3dn`, `p4d`, and `p4de` entries. An explicit non-empty list replaces the whole default and need not be a subset of `watch_instance_types`; empty, `null`, non-list, non-string, empty-string and duplicate entries are rejected. The complete 81-type opt-in is in the [supportability README](../lambda/capacity-supportability/README.md#full-81-type-opt-in) |
 | `historical.supportability.max_calls_per_hour` | `40` | Trailing-hour ceiling, 1-100. A plan over the remaining budget is refused with zero Capacity Manager calls |
-| `historical.supportability.retention_days` | `7` | Days until DynamoDB expires candidate and observation items, 1-30 |
+| `historical.supportability.retention_days` | `7` | Days until DynamoDB expires candidate and observation items, 1-90 |
+
+Supportability's 67-type default is its own literal list: the 81-type history
+watch list minus `trn1.2xlarge`, `trn1.32xlarge`, `trn1n.32xlarge`,
+`inf1.24xlarge`, `inf1.2xlarge`, `inf1.6xlarge`, `inf1.xlarge`,
+`inf2.24xlarge`, `inf2.48xlarge`, `inf2.8xlarge`, `inf2.xlarge`,
+`p3dn.24xlarge`, `p4d.24xlarge`, and `p4de.24xlarge`. It does not follow a
+custom `watch_instance_types`. An existing supportability block without
+`instance_types` moves to those 67 types on upgrade: the excluded 14 leave new
+complete snapshots and read as `not_collected`, while their old candidate
+items age out under TTL. To keep the old 81-type scope, copy the complete
+opt-in from the supportability README into `historical.supportability`.
 
 The poller runs in the global stack, so a Region needs no cluster to get a
 history. List the Regions you have not deployed to, for example to compare

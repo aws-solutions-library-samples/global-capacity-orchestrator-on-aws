@@ -943,7 +943,7 @@ class GCOGlobalStack(Stack):
             role=role,
             environment={
                 "CAPACITY_HISTORY_TABLE_NAME": self.capacity_history_table.table_name,
-                "WATCH_INSTANCE_TYPES": ",".join(historical["watch_instance_types"]),
+                "WATCH_INSTANCE_TYPES": ",".join(supportability["instance_types"]),
                 "COLLECTION_REGIONS": ",".join(collection_regions),
                 "HOME_REGION": home_region,
                 "AMOUNTS": ",".join(str(amount) for amount in supportability["amounts"]),

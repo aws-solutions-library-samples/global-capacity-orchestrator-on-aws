@@ -228,6 +228,75 @@ SUPPORTABILITY_DEFAULTS: dict[str, Any] = {
     "home_region": None,
     "poll_interval_minutes": 60,
     "amounts": [1, 4],
+    "instance_types": [
+        "g4dn.12xlarge",
+        "g4dn.16xlarge",
+        "g4dn.2xlarge",
+        "g4dn.4xlarge",
+        "g4dn.8xlarge",
+        "g4dn.metal",
+        "g4dn.xlarge",
+        "g5.12xlarge",
+        "g5.16xlarge",
+        "g5.24xlarge",
+        "g5.2xlarge",
+        "g5.48xlarge",
+        "g5.4xlarge",
+        "g5.8xlarge",
+        "g5.xlarge",
+        "g5g.16xlarge",
+        "g5g.2xlarge",
+        "g5g.4xlarge",
+        "g5g.8xlarge",
+        "g5g.metal",
+        "g5g.xlarge",
+        "g6.12xlarge",
+        "g6.16xlarge",
+        "g6.24xlarge",
+        "g6.2xlarge",
+        "g6.48xlarge",
+        "g6.4xlarge",
+        "g6.8xlarge",
+        "g6.xlarge",
+        "g6e.12xlarge",
+        "g6e.16xlarge",
+        "g6e.24xlarge",
+        "g6e.2xlarge",
+        "g6e.48xlarge",
+        "g6e.4xlarge",
+        "g6e.8xlarge",
+        "g6e.xlarge",
+        "g6f.2xlarge",
+        "g6f.4xlarge",
+        "g6f.large",
+        "g6f.xlarge",
+        "g7.12xlarge",
+        "g7.24xlarge",
+        "g7.2xlarge",
+        "g7.48xlarge",
+        "g7.4xlarge",
+        "g7.8xlarge",
+        "g7.metal",
+        "g7e.12xlarge",
+        "g7e.24xlarge",
+        "g7e.2xlarge",
+        "g7e.48xlarge",
+        "g7e.4xlarge",
+        "g7e.8xlarge",
+        "gr6.4xlarge",
+        "gr6.8xlarge",
+        "gr6f.4xlarge",
+        "p5.48xlarge",
+        "p5.4xlarge",
+        "p5e.48xlarge",
+        "p5en.48xlarge",
+        "p6-b200.48xlarge",
+        "p6-b300.48xlarge",
+        "p7-rubin.48xlarge",
+        "trn2.3xlarge",
+        "trn2.48xlarge",
+        "trn3.48xlarge",
+    ],
     "max_calls_per_hour": 40,
     "retention_days": 7,
 }
@@ -235,8 +304,12 @@ SUPPORTABILITY_KEYS = frozenset(SUPPORTABILITY_DEFAULTS)
 
 
 def _supportability_defaults() -> dict[str, Any]:
-    """A fresh nested-defaults copy (the amounts list is never shared)."""
-    return {**SUPPORTABILITY_DEFAULTS, "amounts": list(SUPPORTABILITY_DEFAULTS["amounts"])}
+    """A fresh nested-defaults copy (list values are never shared)."""
+    return {
+        **SUPPORTABILITY_DEFAULTS,
+        "amounts": list(SUPPORTABILITY_DEFAULTS["amounts"]),
+        "instance_types": list(SUPPORTABILITY_DEFAULTS["instance_types"]),
+    }
 
 
 #: Every key each cdk.json block may hold, for the blocks whose own validator
@@ -2888,6 +2961,23 @@ class ConfigLoader:
                     f"{amounts!r}"
                 )
 
+        if "instance_types" in supportability:
+            instance_types = supportability["instance_types"]
+            if (
+                not isinstance(instance_types, list)
+                or not instance_types
+                or any(
+                    not isinstance(value, str) or not value.strip() or value != value.strip()
+                    for value in instance_types
+                )
+                or len(set(instance_types)) != len(instance_types)
+            ):
+                raise ConfigValidationError(
+                    "historical.supportability.instance_types must be a non-empty "
+                    "list of unique, non-empty instance type strings, got "
+                    f"{instance_types!r}"
+                )
+
         if "max_calls_per_hour" in supportability:
             maximum = supportability["max_calls_per_hour"]
             if not isinstance(maximum, int) or isinstance(maximum, bool) or not 1 <= maximum <= 100:
@@ -2901,11 +2991,11 @@ class ConfigLoader:
             if (
                 not isinstance(retention, int)
                 or isinstance(retention, bool)
-                or not 1 <= retention <= 30
+                or not 1 <= retention <= 90
             ):
                 raise ConfigValidationError(
                     "historical.supportability.retention_days must be an integer "
-                    f"from 1 to 30, got {retention!r}"
+                    f"from 1 to 90, got {retention!r}"
                 )
 
     #: Distance functions the DynamoDB vector-index API accepts. The choice is

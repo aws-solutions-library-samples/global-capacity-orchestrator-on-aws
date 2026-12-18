@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import aws_cdk as cdk
+import pytest
 
+from gco.config.config_loader import SUPPORTABILITY_DEFAULTS
 from tests._cdk_app_builder import load_context, synthesize_app
+
+SUPPORTABILITY_67 = SUPPORTABILITY_DEFAULTS["instance_types"]
+WATCH_81 = load_context()["historical"]["watch_instance_types"]
 
 
 def _global_template(overrides=None):
@@ -29,6 +34,19 @@ def _supportability_function(template):
         if "CAPACITY_HISTORY_TABLE_NAME"
         in resource["Properties"].get("Environment", {}).get("Variables", {})
         and "AMOUNTS" in resource["Properties"]["Environment"]["Variables"]
+    ]
+    assert len(matches) == 1
+    return matches[0]
+
+
+def _poller_function(template):
+    functions = _resources(template, "AWS::Lambda::Function")
+    matches = [
+        resource
+        for resource in functions.values()
+        if "WATCH_INSTANCE_TYPES"
+        in resource["Properties"].get("Environment", {}).get("Variables", {})
+        and "AMOUNTS" not in resource["Properties"].get("Environment", {}).get("Variables", {})
     ]
     assert len(matches) == 1
     return matches[0]
@@ -125,3 +143,66 @@ def test_supportability_reuses_the_history_table_without_changing_poller():
         and "AMOUNTS" not in str(resource["Properties"].get("Environment", {}))
         for resource in functions.values()
     )
+
+
+def test_supportability_and_poller_receive_separate_instance_type_lists():
+    template = _global_template(
+        {"historical": {"enabled": True, "supportability": {"enabled": True}}}
+    )
+    supportability_types = (
+        _supportability_function(template)["Properties"]["Environment"]["Variables"][
+            "WATCH_INSTANCE_TYPES"
+        ]
+    ).split(",")
+    poller_types = (
+        _poller_function(template)["Properties"]["Environment"]["Variables"]["WATCH_INSTANCE_TYPES"]
+    ).split(",")
+
+    assert len(supportability_types) == 67
+    assert supportability_types == SUPPORTABILITY_DEFAULTS["instance_types"]
+    assert len(poller_types) == 81
+    assert poller_types == WATCH_81
+
+
+def test_supportability_explicit_81_type_override():
+    template = _global_template(
+        {
+            "historical": {
+                "enabled": True,
+                "supportability": {"enabled": True, "instance_types": WATCH_81},
+            }
+        }
+    )
+    supportability_types = (
+        _supportability_function(template)["Properties"]["Environment"]["Variables"][
+            "WATCH_INSTANCE_TYPES"
+        ]
+    ).split(",")
+    poller_types = (
+        _poller_function(template)["Properties"]["Environment"]["Variables"]["WATCH_INSTANCE_TYPES"]
+    ).split(",")
+
+    assert supportability_types == WATCH_81
+    assert poller_types == WATCH_81
+
+
+@pytest.mark.parametrize(
+    "instance_types",
+    [SUPPORTABILITY_67, WATCH_81],
+    ids=["67-default", "81-opt-in"],
+)
+def test_supportability_environment_fits_lambda_size_limit(instance_types):
+    template = _global_template(
+        {
+            "historical": {
+                "enabled": True,
+                "supportability": {
+                    "enabled": True,
+                    "instance_types": list(instance_types),
+                },
+            }
+        }
+    )
+    env = _supportability_function(template)["Properties"]["Environment"]["Variables"]
+    total = sum(len(key) + len(str(value)) for key, value in env.items())
+    assert total < 4096, f"supportability environment is {total} bytes; limit is 4096"
