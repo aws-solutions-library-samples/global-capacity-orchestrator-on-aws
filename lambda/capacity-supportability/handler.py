@@ -281,15 +281,29 @@ def _record_attempt(table: Any, attempts: list[datetime], at: datetime) -> None:
     _write_ledger(table, attempts, at)
 
 
+def _status_counters(
+    table: Any, config: Mapping[str, Any], now: datetime, calls_made: int
+) -> dict[str, Any]:
+    """Current-run counters plus the trailing-hour ledger read at write time."""
+    return {
+        "calls_made": calls_made,
+        "calls_last_hour": len(_trailing_attempts(_read_ledger(table), now)),
+        "max_calls_per_hour": int(config["max_calls_per_hour"]),
+    }
+
+
 def _set_failure(
     table: Any,
     now: datetime,
     reason: str,
     *,
+    config: Mapping[str, Any],
+    calls_made: int,
     status: str | None = None,
     dormant_until: datetime | None = None,
     extra: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
+    """Merge a status update and always refresh this run's counters and cap."""
     existing = _read_status(table)
     item = {
         **existing,
@@ -304,6 +318,7 @@ def _set_failure(
         item.pop("dormant_until", None)
     if extra:
         item.update(extra)
+    item.update(_status_counters(table, config, now, calls_made))
     _write_status(table, item)
     return item
 
@@ -368,7 +383,9 @@ def _normal_client(ec2_factory: Callable[[str], Any], region: str) -> Any:
     return ec2_factory(region)
 
 
-def _record_duplicate_delivery(table: Any, now: datetime, run_id: str) -> None:
+def _record_duplicate_delivery(
+    table: Any, now: datetime, run_id: str, config: Mapping[str, Any]
+) -> None:
     """Note a lock loser without touching the winner's status or pointer."""
     table.put_item(
         Item={
@@ -376,6 +393,9 @@ def _record_duplicate_delivery(table: Any, now: datetime, run_id: str) -> None:
             "sk": "duplicate_delivery",
             "last_duplicate_delivery_at": _iso(now),
             "run_id": run_id,
+            "calls_made": 0,
+            "calls_last_hour": len(_trailing_attempts(_read_ledger(table), now)),
+            "max_calls_per_hour": int(config["max_calls_per_hour"]),
             "ttl": int((now + timedelta(days=1)).timestamp()),
         }
     )
@@ -388,20 +408,26 @@ def run(
     ec2_factory: Callable[[str], Any],
     now: datetime | None = None,
     clock: Callable[[], datetime] | None = None,
+    _run_state: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Execute one collector run; injectable boundaries keep it unit-testable.
 
     ``now`` is the run start (observation time).  ``clock`` supplies the time
     of each individual Capacity Manager attempt for the hourly ledger; it
     defaults to the wall clock, or to ``now`` when only ``now`` is injected.
+    ``_run_state`` lets the Lambda entrypoint report calls made before an
+    unexpected failure; it is updated as each attempt is recorded.
     """
     if clock is None:
         clock = _utc_now if now is None else (lambda fixed=now: fixed)
     now = now or clock()
     config = _config_from_env()
     run_id = str(uuid.uuid4())
+    if _run_state is None:
+        _run_state = {}
+    _run_state["calls_made"] = 0
     if not _acquire_lock(table, now, run_id):
-        _record_duplicate_delivery(table, now, run_id)
+        _record_duplicate_delivery(table, now, run_id, config)
         return {"status": "duplicate_delivery", "run_id": run_id}
 
     status = _read_status(table)
@@ -411,13 +437,25 @@ def run(
     )
     dormant_until = _parse_iso(status.get("dormant_until", ""))
     if dormant_until and dormant_until > now and not event.get("force"):
-        return _recover(table, home_client, status, now, capability, config, clock)
+        return _recover(
+            table,
+            home_client,
+            status,
+            now,
+            capability,
+            config,
+            clock,
+            _run_state,
+            ec2_factory,
+        )
 
     if not capability:
         _set_failure(
             table,
             now,
             "sdk_too_old",
+            config=config,
+            calls_made=0,
             dormant_until=now + timedelta(hours=24),
             extra={"collector_version": "1"},
         )
@@ -444,10 +482,10 @@ def run(
             table,
             now,
             "scope_exceeds_budget",
+            config=config,
+            calls_made=0,
             extra={
                 "planned_calls": plan["planned_calls"],
-                "calls_last_hour": len(attempts),
-                "max_calls_per_hour": config["max_calls_per_hour"],
                 "plan_digest": plan["plan_digest"],
                 "regions_skipped": skipped,
                 "amounts": config["amounts"],
@@ -461,20 +499,26 @@ def run(
             "run_id": run_id,
         }
 
-    run_calls = 1
     _record_attempt(table, attempts, clock())
+    run_calls = 1
+    _run_state["calls_made"] = 1
     try:
         attributes = home_client.get_capacity_manager_attributes()
     except ClientError as exc:
-        return _client_error_status(table, now, exc, run_id)
+        return _client_error_status(table, now, exc, run_id, config=config, calls_made=run_calls)
     organizations_access = attributes.get("OrganizationsAccess")
     if attributes.get("CapacityManagerStatus") != "enabled":
         _set_failure(
             table,
             now,
             "not_enabled",
+            config=config,
+            calls_made=run_calls,
             dormant_until=now + timedelta(hours=24),
-            extra={"organizations_access": organizations_access},
+            extra={
+                "planned_calls": plan["planned_calls"],
+                "organizations_access": organizations_access,
+            },
         )
         return {"status": "not_enabled", "run_id": run_id}
 
@@ -492,6 +536,7 @@ def run(
             break
         _record_attempt(table, attempts, clock())
         run_calls += 1
+        _run_state["calls_made"] = run_calls
         try:
             # Scores are an account-level Capacity Manager API served from the
             # home Region; regional clients are only for AZ/Region discovery.
@@ -551,6 +596,8 @@ def run(
             table,
             now,
             str(failure["reason"]),
+            config=config,
+            calls_made=run_calls,
             status=str(failure["status"]),
             dormant_until=failure.get("dormant_until"),
             extra=extra,
@@ -581,6 +628,7 @@ def run(
         "planned_calls": plan["planned_calls"],
         "calls_made": run_calls,
         "calls_last_hour": len(_trailing_attempts(attempts, clock())),
+        "max_calls_per_hour": int(config["max_calls_per_hour"]),
         "plan_digest": plan["plan_digest"],
         "config_digest": hashlib.sha256(
             _canonical(
@@ -623,7 +671,13 @@ def _client_error_failure(exc: ClientError) -> dict[str, Any]:
 
 
 def _client_error_status(
-    table: Any, now: datetime, exc: ClientError, run_id: str
+    table: Any,
+    now: datetime,
+    exc: ClientError,
+    run_id: str,
+    *,
+    config: Mapping[str, Any],
+    calls_made: int,
 ) -> dict[str, Any]:
     failure = _client_error_failure(exc)
     dormant = (
@@ -635,6 +689,8 @@ def _client_error_status(
         table,
         now,
         str(failure["reason"]),
+        config=config,
+        calls_made=calls_made,
         status=str(failure["status"]),
         dormant_until=dormant,
     )
@@ -649,35 +705,54 @@ def _recover(
     capability: bool,
     config: Mapping[str, Any],
     clock: Callable[[], datetime],
+    run_state: dict[str, int],
+    ec2_factory: Callable[[str], Any],
 ) -> dict[str, Any]:
     """Daily low-cost recovery probe for durable states."""
     state = status.get("status")
+    attempts = _trailing_attempts(_read_ledger(table), clock())
+
+    def counters(calls_made: int) -> None:
+        run_state["calls_made"] = calls_made
+
     if state == "sdk_too_old":
+        counters(0)
         if capability:
-            _set_failure(table, now, "sdk_recovered", status="ready")
+            _set_failure(table, now, "sdk_recovered", status="ready", config=config, calls_made=0)
         else:
             _set_failure(
                 table,
                 now,
                 "sdk_too_old",
+                config=config,
+                calls_made=0,
                 dormant_until=now + timedelta(hours=24),
             )
         return {"status": "sdk_too_old" if not capability else "sdk_recovered"}
 
-    attempts = _trailing_attempts(_read_ledger(table), clock())
     if state == "not_enabled":
         try:
             _record_attempt(table, attempts, clock())
+            counters(1)
             attributes = home_client.get_capacity_manager_attributes()
         except ClientError as exc:
-            return _client_error_status(table, now, exc, "recovery")
+            return _client_error_status(
+                table,
+                now,
+                exc,
+                "recovery",
+                config=config,
+                calls_made=run_state["calls_made"],
+            )
         if attributes.get("CapacityManagerStatus") == "enabled":
-            _set_failure(table, now, "recovered", status="ready")
+            _set_failure(table, now, "recovered", status="ready", config=config, calls_made=1)
             return {"status": "recovered"}
         _set_failure(
             table,
             now,
             "not_enabled",
+            config=config,
+            calls_made=1,
             dormant_until=now + timedelta(hours=24),
         )
         return {"status": "not_enabled"}
@@ -689,13 +764,18 @@ def _recover(
         probe_azs, _ = _discover_azs(home_client, str(config["home_region"]))
         probe_az = probe_azs[0] if probe_azs else None
     except ClientError as exc:
-        return _client_error_status(table, now, exc, "recovery")
+        return _client_error_status(table, now, exc, "recovery", config=config, calls_made=0)
     probe_types = sorted(set(config["instance_types"]))
+    calls_made = 0
     try:
         _record_attempt(table, attempts, clock())
+        calls_made = 1
+        counters(1)
         home_client.get_capacity_manager_attributes()
         if probe_az and probe_types:
             _record_attempt(table, attempts, clock())
+            calls_made = 2
+            counters(2)
             home_client.get_capacity_manager_supportability_scores(
                 MarketType="on-demand",
                 CapacityAmount=int(sorted(config["amounts"])[0]),
@@ -704,10 +784,47 @@ def _recover(
                 InstanceTypes=[probe_types[0]],
                 DryRun=True,
             )
+        elif state in {"iam_access_denied", "denied_or_not_entitled"}:
+            # Attributes says nothing about scoring permission.  If the normal
+            # plan still has scoring calls but no home-Region probe pair can be
+            # built, keep the denial and its dormancy instead of clearing them.
+            az_ids_by_region: dict[str, list[str]] = {}
+            if config["regions"] and config["instance_types"] and config["amounts"]:
+                for region in config["regions"]:
+                    if region == config["home_region"]:
+                        az_ids = probe_azs
+                    else:
+                        az_ids, _ = _discover_azs(_normal_client(ec2_factory, region), region)
+                    if az_ids:
+                        az_ids_by_region[region] = az_ids
+            plan = build_plan(
+                instance_types=config["instance_types"],
+                az_ids_by_region=az_ids_by_region,
+                amounts=config["amounts"],
+            )
+            if plan["requests"]:
+                _set_failure(
+                    table,
+                    now,
+                    str(status.get("reason") or state),
+                    status=str(state),
+                    config=config,
+                    calls_made=calls_made,
+                    dormant_until=_parse_iso(status.get("dormant_until", ""))
+                    or now + timedelta(hours=24),
+                )
+                return {"status": str(state)}
     except ClientError as exc:
         if exc.response.get("Error", {}).get("Code") != "DryRunOperation":
-            return _client_error_status(table, now, exc, "recovery")
-    _set_failure(table, now, "recovered", status="ready")
+            return _client_error_status(
+                table,
+                now,
+                exc,
+                "recovery",
+                config=config,
+                calls_made=calls_made,
+            )
+    _set_failure(table, now, "recovered", status="ready", config=config, calls_made=calls_made)
     return {"status": "recovered"}
 
 
@@ -723,13 +840,16 @@ def lambda_handler(event: Mapping[str, Any], context: Any) -> dict[str, Any]:
             clients[region] = boto3.client("ec2", region_name=region, config=retry_config)
         return clients[region]
 
+    run_state: dict[str, int] = {}
     try:
-        return run(event or {}, table=table, ec2_factory=ec2_factory)
+        return run(event or {}, table=table, ec2_factory=ec2_factory, _run_state=run_state)
     except Exception as exc:
         _set_failure(
             table,
             _utc_now(),
             f"{type(exc).__name__}",
+            config=config,
+            calls_made=run_state.get("calls_made", 0),
             status="failed",
             extra={"collector_version": "1"},
         )

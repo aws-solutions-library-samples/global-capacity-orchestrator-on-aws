@@ -16,6 +16,7 @@ import asyncio
 import importlib.util
 import itertools
 import json
+import logging
 import sys
 import types
 from collections.abc import Iterator
@@ -87,6 +88,7 @@ class _LoadedTool:
 def _isolated_tool_module(
     tool_name: str,
     *enabled_flags: str,
+    audit_decorator: Any = None,
 ) -> Iterator[_LoadedTool]:
     """Execute one tool source file against side-effect-free dependency stubs."""
     enabled = frozenset(enabled_flags)
@@ -115,7 +117,10 @@ def _isolated_tool_module(
         reject_paths_outside_project_root=Mock(return_value=None),
         reject_traversal_segments=Mock(return_value=None),
     )
-    audit = _stub_module(f"{package}.audit", audit_logged=lambda function: function)
+    audit = _stub_module(
+        f"{package}.audit",
+        audit_logged=audit_decorator or (lambda function: function),
+    )
     server = _stub_module(f"{package}.server", mcp=_McpStub())
     feature_flags = _stub_module(
         f"{package}.feature_flags",
@@ -736,6 +741,73 @@ def test_capacity_supportability_wrapper_argv() -> None:
             "--market",
             "on-demand",
         )
+
+
+def test_registered_supportability_tool_audits_arguments_without_scores(caplog) -> None:
+    """The real flag-gated tool with the real audit decorator leaks no scores."""
+    from gco_mcp.audit import audit_logged
+
+    marker = "SYNTHETIC-SCORE-7f3a"
+    document = json.dumps({"scores": {"use1-az1": {"state": "observed", "score": marker}}})
+    with _isolated_tool_module(
+        "capacity", FLAG_SUPPORTABILITY, audit_decorator=audit_logged
+    ) as loaded:
+        loaded.run_cli.return_value = document
+        with caplog.at_level(logging.INFO, logger="gco.mcp.audit"):
+            result = loaded.module.capacity_supportability(
+                instance_type="g5.xlarge", region="us-east-1", amount=4
+            )
+        assert marker in result
+        loaded.run_cli.assert_called_once_with(
+            "capacity",
+            "supportability",
+            "-i",
+            "g5.xlarge",
+            "-r",
+            "us-east-1",
+            "--amount",
+            "4",
+            "--market",
+            "on-demand",
+        )
+
+    entries = [
+        json.loads(record.getMessage())
+        for record in caplog.records
+        if record.name == "gco.mcp.audit"
+    ]
+    assert entries
+    assert all(marker not in json.dumps(entry) for entry in entries)
+    assert entries[-1]["tool"] == "capacity_supportability"
+    assert entries[-1]["status"] == "success"
+    assert entries[-1]["arguments"] == {
+        "instance_type": "g5.xlarge",
+        "region": "us-east-1",
+        "amount": 4,
+    }
+
+
+def test_registered_supportability_tool_error_uses_the_audit_path(caplog) -> None:
+    from gco_mcp.audit import audit_logged
+
+    with _isolated_tool_module(
+        "capacity", FLAG_SUPPORTABILITY, audit_decorator=audit_logged
+    ) as loaded:
+        loaded.run_cli.side_effect = RuntimeError("CLI exited 1")
+        with (
+            caplog.at_level(logging.INFO, logger="gco.mcp.audit"),
+            pytest.raises(RuntimeError, match="CLI exited 1"),
+        ):
+            loaded.module.capacity_supportability("g5.xlarge", "us-east-1")
+
+    entries = [
+        json.loads(record.getMessage())
+        for record in caplog.records
+        if record.name == "gco.mcp.audit"
+    ]
+    assert entries[-1]["tool"] == "capacity_supportability"
+    assert entries[-1]["status"] == "error"
+    assert entries[-1]["error"] == "CLI exited 1"
 
 
 @pytest.mark.parametrize(

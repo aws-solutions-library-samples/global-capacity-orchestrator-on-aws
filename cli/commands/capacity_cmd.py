@@ -2969,18 +2969,28 @@ def _supportability_notice(document: Mapping[str, Any]) -> str | None:
 
 
 def _supportability_state_lines(document: Mapping[str, Any]) -> list[str]:
-    """Plain-text reason lines for any state other than a fresh observation."""
+    """Plain-text reason lines for every state without a best-AZ line.
+
+    An observed document with no best observed AZ (all scores unsupported,
+    unknown, or missing) still reports its state.  The Calls line needs both
+    the plan and the cap, so an older status item cannot render ``cap None``.
+    """
     state = document.get("state", "not_collected")
-    if state == "observed":
+    coverage = document.get("coverage") or {}
+    if state == "observed" and coverage.get("best_observed_az"):
         return []
     collector = document.get("collector") or {}
     lines = [f"Supportability state: {state}"]
     if collector.get("reason"):
         lines.append(f"Collector reason: {collector['reason']}")
-    if collector.get("planned_calls") is not None:
+    if (
+        collector.get("planned_calls") is not None
+        and collector.get("max_calls_per_hour") is not None
+        and collector.get("calls_last_hour") is not None
+    ):
         lines.append(
             "Calls: planned "
-            f"{collector['planned_calls']}, cap {collector.get('max_calls_per_hour')} per hour, "
+            f"{collector['planned_calls']}, cap {collector['max_calls_per_hour']} per hour, "
             f"trailing-hour ledger {collector.get('calls_last_hour')}"
         )
     if document.get("configured_amounts"):
@@ -2999,7 +3009,7 @@ def _print_supportability_enrichment(formatter: Any, instance_type: str, region:
         return
     coverage = document.get("coverage", {})
     best = coverage.get("best_observed_az")
-    if document.get("state") == "observed" and best:
+    if document.get("state") in {"observed", "stale"} and best:
         formatter.print_info(
             f"Supportability (amount {document['amount']}): best observed AZ "
             f"{best} = {coverage.get('best_observed_score')} "

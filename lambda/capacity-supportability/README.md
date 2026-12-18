@@ -89,8 +89,12 @@ job. Amount 1 is not represented as a normal multi-instance launch answer.
 ### Cadence and budget behavior
 
 The collector writes an attempted-call timestamp before every Capacity Manager
-call, including attributes. It refuses a plan whose calls would exceed the
-trailing-hour cap before making any call, including attributes. There is no SDK,
+call, including attributes. Every status write refreshes
+`max_calls_per_hour`, `calls_made` (this run) and `calls_last_hour` (read from the
+current ledger at the write): zero-call exits record zero, attributes-only exits
+record one, and recovery probes include their own attempts. It refuses a plan
+whose calls would exceed the trailing-hour cap before making any call,
+including attributes. There is no SDK,
 EventBridge target, or Lambda async retry. Each ledger entry carries the time of
 its own call, so attempts expire individually after one hour. A duplicate
 invocation sees the conditional active-run lock, exits without calls, and
@@ -157,11 +161,17 @@ has no stored status of its own: response omissions are the per-pair
 `missing_from_response` markers plus `response_partial_count`, and a failed
 call or write leaves the prior complete snapshot in place under the failing
 status. `read_unavailable` is the reader's own state for a failed read; it
-does not claim the feature is disabled and carries no exception text.
+does not claim the feature is disabled and carries no exception text. Its
+`enabled` value stays `true` when `cdk.json` is absent or unreadable because the
+deployment state is then unknown, and an unknown state must not be presented
+as disabled.
 
 - `not_enabled`, durable denial, and `sdk_too_old` set a 24-hour dormant period.
   The daily recovery probe is attributes-only for `not_enabled`, local-only for
-  `sdk_too_old`, and attributes plus one scores DryRun for durable denial.
+  `sdk_too_old`, and attributes plus one scores DryRun for durable denial. A
+  durable denial is cleared only by that DryRun when the plan still has scoring
+  calls and a home-Region probe pair exists; if no pair can be built while the
+  plan has calls, the denial and its dormancy are kept.
 - Throttling stops the run immediately and is not capacity evidence.
 - Unexpected exceptions raise for DLQ visibility and do not advance the
   pointer.

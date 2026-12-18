@@ -91,7 +91,6 @@ class FakeEc2:
         omit: set[tuple[str, str]] | None = None,
         fail_code: str | None = None,
         malformed: bool = False,
-        sdk_too_old: bool = False,
     ):
         self.scores = scores or {}
         self.enabled = enabled
@@ -100,9 +99,6 @@ class FakeEc2:
         self.fail_code = fail_code
         self.malformed = malformed
         self.calls: list[tuple[str, dict[str, Any]]] = []
-        if sdk_too_old:
-            self.get_capacity_manager_supportability_scores = None
-            self.get_capacity_manager_attributes = None
 
     def describe_regions(self, **kwargs: Any) -> dict[str, Any]:
         region = kwargs["RegionNames"][0]
@@ -645,7 +641,7 @@ class TestCollector:
         monkeypatch.setattr(collector.boto3, "resource", lambda *a, **k: Resource())
         monkeypatch.setattr(collector.boto3, "client", lambda *a, **k: Client())
 
-        def fake_run(event, *, table, ec2_factory):
+        def fake_run(event, *, table, ec2_factory, _run_state):
             calls["run"] += 1
             ec2_factory("us-east-1")
             ec2_factory("us-east-1")
@@ -655,7 +651,7 @@ class TestCollector:
         assert collector.lambda_handler({}, None) == {"status": "complete"}
         assert calls["run"] == 1
 
-        def failing_run(event, *, table, ec2_factory):
+        def failing_run(event, *, table, ec2_factory, _run_state):
             raise RuntimeError("boom")
 
         monkeypatch.setattr(collector, "run", failing_run)
@@ -915,3 +911,253 @@ class TestReviewFixes:
 
         client.describe_availability_zones = boom
         assert _run(collector, table, client, now)["status"] == "throttled"
+
+
+class TestRound2Residuals:
+    """Status counters, recovery proof, and accepted R1 cadence controls."""
+
+    def _succeed_once(self, collector, table, start, client=None):
+        return collector.run(
+            {},
+            table=table,
+            ec2_factory=lambda region: client or FakeEc2(),
+            now=start,
+            clock=_Stepper(start),
+        )
+
+    def test_scope_refusal_after_success_writes_zero_current_calls(self, collector, monkeypatch):
+        monkeypatch.setenv("MAX_CALLS_PER_HOUR", "3")
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+        table = FakeDynamoTable()
+        assert self._succeed_once(collector, table, start)["status"] == "complete"
+        assert table.items[("_supportability-status", "latest")]["calls_made"] == 3
+
+        at = start + timedelta(minutes=30)
+        result = collector.run(
+            {},
+            table=table,
+            ec2_factory=lambda region: FakeEc2(),
+            now=at,
+            clock=_Stepper(at),
+        )
+        assert result["status"] == "scope_exceeds_budget"
+        status = table.items[("_supportability-status", "latest")]
+        assert status["calls_made"] == 0
+        assert status["calls_last_hour"] == 3
+        assert status["max_calls_per_hour"] == 3
+        assert status["planned_calls"] == 3
+
+    @pytest.mark.parametrize(
+        ("client_factory", "expected"),
+        [
+            (lambda: FakeEc2(fail_code="Throttling"), "throttled"),
+            (lambda: FakeEc2(enabled=False), "not_enabled"),
+        ],
+    )
+    def test_attributes_exits_after_success_refresh_counters(
+        self, collector, client_factory, expected
+    ):
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+        table = FakeDynamoTable()
+        assert self._succeed_once(collector, table, start)["status"] == "complete"
+
+        at = start + timedelta(minutes=30)
+        result = collector.run({}, table=table, ec2_factory=lambda region: client_factory(), now=at)
+        assert result["status"] == expected
+        status = table.items[("_supportability-status", "latest")]
+        assert status["calls_made"] == 1
+        assert status["calls_last_hour"] == 4
+        assert status["max_calls_per_hour"] == 40
+        assert status["planned_calls"] == 3
+
+    @pytest.mark.parametrize(
+        ("code", "expected", "dormant"),
+        [
+            ("Throttling", "throttled", False),
+            ("AccessDenied", "iam_access_denied", True),
+        ],
+    )
+    def test_mid_run_failures_refresh_counters(
+        self, collector, monkeypatch, code, expected, dormant
+    ):
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+        table = FakeDynamoTable()
+        assert self._succeed_once(collector, table, start)["status"] == "complete"
+
+        def fail_scores(**request):
+            raise ClientError({"Error": {"Code": code, "Message": "no"}}, "Scores")
+
+        at = start + timedelta(minutes=30)
+        client = FakeEc2()
+        client.get_capacity_manager_supportability_scores = fail_scores
+        result = collector.run({}, table=table, ec2_factory=lambda region: client, now=at)
+        assert result["status"] == expected
+        status = (
+            table.items[(" _supportability-status", "latest")]
+            if False
+            else table.items[("_supportability-status", "latest")]
+        )
+        assert status["calls_made"] == 2
+        assert status["calls_last_hour"] == 5
+        assert status["max_calls_per_hour"] == 40
+        assert status["planned_calls"] == 3
+        assert ("dormant_until" in status) is dormant
+
+    def test_denial_recovery_without_probe_pair_keeps_state_and_dormancy(
+        self, collector, monkeypatch
+    ):
+        monkeypatch.setenv("COLLECTION_REGIONS", "us-east-2,us-east-1")
+        now = datetime(2026, 1, 2, tzinfo=UTC)
+        dormant = (now + timedelta(hours=1)).isoformat()
+        table = FakeDynamoTable(
+            [
+                {
+                    "pk": "_supportability-status",
+                    "sk": "latest",
+                    "status": "iam_access_denied",
+                    "reason": "AccessDenied",
+                    "dormant_until": dormant,
+                }
+            ]
+        )
+        home = FakeEc2(az_ids=[])
+        collection = FakeEc2(az_ids=["use1-az1"])
+
+        def factory(region):
+            return home if region == "us-east-2" else collection
+
+        result = collector.run({}, table=table, ec2_factory=factory, now=now)
+        assert result["status"] == "iam_access_denied"
+        status = table.items[("_supportability-status", "latest")]
+        assert status["status"] == "iam_access_denied"
+        assert status["dormant_until"] == dormant
+        assert status["calls_made"] == 1
+        assert status["calls_last_hour"] == 1
+        assert status["max_calls_per_hour"] == 40
+        assert [kind for kind, _ in home.calls] == ["attributes"]
+        assert collection.calls == []
+
+    def test_denial_recovery_with_no_scoring_plan_is_attributes_only(self, collector):
+        now = datetime(2026, 1, 2, tzinfo=UTC)
+        table = FakeDynamoTable(
+            [
+                {
+                    "pk": "_supportability-status",
+                    "sk": "latest",
+                    "status": "denied_or_not_entitled",
+                    "dormant_until": (now + timedelta(hours=1)).isoformat(),
+                }
+            ]
+        )
+        client = FakeEc2(az_ids=[])
+        result = collector.run({}, table=table, ec2_factory=lambda region: client, now=now)
+        assert result["status"] == "recovered"
+        status = table.items[("_supportability-status", "latest")]
+        assert status["status"] == "ready"
+        assert status["calls_made"] == 1
+        assert status["max_calls_per_hour"] == 40
+        assert [kind for kind, _ in client.calls] == ["attributes"]
+
+    @pytest.mark.parametrize("state", ["iam_access_denied", "denied_or_not_entitled"])
+    def test_denial_recovery_with_no_scoring_calls_can_use_attributes(
+        self, collector, monkeypatch, state
+    ):
+        monkeypatch.setenv("WATCH_INSTANCE_TYPES", "")
+        now = datetime(2026, 1, 2, tzinfo=UTC)
+        table = FakeDynamoTable(
+            [
+                {
+                    "pk": "_supportability-status",
+                    "sk": "latest",
+                    "status": state,
+                    "dormant_until": (now + timedelta(hours=1)).isoformat(),
+                }
+            ]
+        )
+        result = collector.run(
+            {},
+            table=table,
+            ec2_factory=lambda region: FakeEc2(az_ids=[]),
+            now=now,
+        )
+        assert result["status"] == "recovered"
+        status = table.items[("_supportability-status", "latest")]
+        assert status["status"] == "ready"
+        assert status["calls_made"] == 1
+        assert status["max_calls_per_hour"] == 40
+
+    def test_lambda_unexpected_failure_reports_calls_before_raising(self, collector, monkeypatch):
+        table = FakeDynamoTable()
+        client = FakeEc2(malformed=True)
+
+        class Resource:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def Table(self, name):
+                return table
+
+        monkeypatch.setattr(collector.boto3, "resource", lambda *a, **k: Resource())
+        monkeypatch.setattr(collector.boto3, "client", lambda *a, **k: client)
+        with pytest.raises(ValueError, match="malformed"):
+            collector.lambda_handler({}, None)
+        status = table.items[("_supportability-status", "latest")]
+        assert status["status"] == "failed"
+        assert status["reason"] == "ValueError"
+        assert status["calls_made"] == 2
+        assert status["calls_last_hour"] == 2
+        assert status["max_calls_per_hour"] == 40
+
+    def test_r1_four_amount_cap_40_sixty_thirty_sequence(self, collector, monkeypatch):
+        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(f"type{i}" for i in range(81)))
+        monkeypatch.setenv("AMOUNTS", "1,2,4,8")
+        monkeypatch.setenv("MAX_CALLS_PER_HOUR", "40")
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+        table = FakeDynamoTable()
+        client = FakeEc2(az_ids=[f"use1-az{i}" for i in range(6)])
+        statuses = []
+        for minutes in (0, 30, 60, 90, 120, 150):
+            at = start + timedelta(minutes=minutes)
+            result = collector.run(
+                {},
+                table=table,
+                ec2_factory=lambda region: client,
+                now=at,
+                clock=_Stepper(at),
+            )
+            statuses.append(result["status"])
+        assert statuses == [
+            "complete",
+            "scope_exceeds_budget",
+            "scope_exceeds_budget",
+            "complete",
+            "scope_exceeds_budget",
+            "scope_exceeds_budget",
+        ]
+        first = table.items[("_supportability-status", "latest")]
+        assert first["calls_made"] == 0  # last run was a zero-call refusal
+        assert first["max_calls_per_hour"] == 40
+
+    def test_r1_one_four_completes_every_thirty_minutes(self, collector, monkeypatch):
+        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(f"type{i}" for i in range(81)))
+        monkeypatch.setenv("AMOUNTS", "1,4")
+        monkeypatch.setenv("MAX_CALLS_PER_HOUR", "40")
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+        table = FakeDynamoTable()
+        client = FakeEc2(az_ids=[f"use1-az{i}" for i in range(6)])
+        outcomes = []
+        for minutes in (0, 30):
+            at = start + timedelta(minutes=minutes)
+            result = collector.run(
+                {},
+                table=table,
+                ec2_factory=lambda region: client,
+                now=at,
+                clock=_Stepper(at),
+            )
+            outcomes.append(result["status"])
+            status = table.items[("_supportability-status", "latest")]
+            assert status["calls_made"] == 13
+        assert outcomes == ["complete", "complete"]
+        assert status["calls_last_hour"] == 26
+        assert status["max_calls_per_hour"] == 40

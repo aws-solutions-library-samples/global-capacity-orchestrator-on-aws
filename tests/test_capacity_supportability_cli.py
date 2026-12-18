@@ -514,3 +514,122 @@ def test_check_without_enrichment_table_output_is_unchanged(mock_get_store):
     assert result.exit_code == 0, result.output
     assert result.stdout == format_capacity_table(estimates) + "\n"
     mock_get_store.assert_not_called()
+
+
+def _collector_counters(**overrides):
+    collector = {
+        "status": "complete",
+        "reason": None,
+        "planned_calls": 13,
+        "max_calls_per_hour": 40,
+        "calls_made": 13,
+        "calls_last_hour": 26,
+    }
+    collector.update(overrides)
+    return collector
+
+
+@pytest.mark.parametrize("state", ["stale", "amount_not_collected", "not_collected"])
+@patch("cli.capacity.supportability.get_capacity_supportability_store")
+def test_supportability_output_shows_cap_and_never_none(mock_get_store, state):
+    store = MagicMock()
+    store.current_document.return_value = _document(
+        scores={},
+        state=state,
+        stale=state == "stale",
+        coverage={},
+        collector=_collector_counters(
+            status="complete" if state == "stale" else "scope_exceeds_budget"
+        ),
+        configured_amounts=[1, 4],
+    )
+    mock_get_store.return_value = store
+
+    result = CliRunner().invoke(
+        cli, ["capacity", "supportability", "-i", "g5.xlarge", "-r", "us-east-1"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert f"Supportability state: {state}" in result.output
+    assert "planned 13, cap 40 per hour, trailing-hour ledger 26" in result.output
+    assert "cap None" not in result.output
+
+
+@patch("cli.capacity.supportability.get_capacity_supportability_store")
+def test_stale_enrichment_keeps_the_last_best_az(mock_get_store):
+    store = MagicMock()
+    store.current_document.return_value = _document(
+        state="stale",
+        stale=True,
+        coverage={"best_observed_az": "use1-az1", "best_observed_score": "high"},
+        collector=_collector_counters(),
+    )
+    mock_get_store.return_value = store
+    checker = MagicMock()
+    checker.estimate_capacity.return_value = []
+
+    with patch("cli.commands.capacity_cmd.get_capacity_checker", return_value=checker):
+        result = CliRunner().invoke(
+            cli,
+            [
+                "capacity",
+                "check",
+                "-i",
+                "g5.xlarge",
+                "-r",
+                "us-east-1",
+                "--enrich-supportability",
+            ],
+        )
+
+    assert result.exit_code == 0, result.output
+    assert "best observed AZ use1-az1 = high" in result.output
+    assert "stale=True" in result.output
+
+
+@patch("cli.capacity.supportability.get_capacity_supportability_store")
+def test_observed_without_a_best_az_still_prints_state(mock_get_store):
+    store = MagicMock()
+    store.current_document.return_value = _document(
+        scores={"use1-az1": {"state": "unsupported"}},
+        state="observed",
+        coverage={"best_observed_az": None, "best_observed_score": None},
+        collector=_collector_counters(),
+    )
+    mock_get_store.return_value = store
+    checker = MagicMock()
+    checker.estimate_capacity.return_value = []
+
+    with patch("cli.commands.capacity_cmd.get_capacity_checker", return_value=checker):
+        result = CliRunner().invoke(
+            cli,
+            [
+                "capacity",
+                "check",
+                "-i",
+                "g5.xlarge",
+                "-r",
+                "us-east-1",
+                "--enrich-supportability",
+            ],
+        )
+
+    assert result.exit_code == 0, result.output
+    assert "Supportability state: observed" in result.output
+
+
+@patch("cli.capacity.supportability.get_capacity_supportability_store")
+def test_check_without_enrichment_json_stdout_is_byte_identical(mock_get_store):
+    estimates = [{"instance_type": "g5.xlarge", "region": "us-east-1", "capacity_type": "spot"}]
+    checker = MagicMock()
+    checker.estimate_capacity.return_value = estimates
+    with patch("cli.commands.capacity_cmd.get_capacity_checker", return_value=checker):
+        result = CliRunner().invoke(
+            cli,
+            ["-o", "json", "capacity", "check", "-i", "g5.xlarge", "-r", "us-east-1"],
+        )
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == json.dumps(estimates, indent=2, allow_nan=False) + "\n"
+    assert result.stderr == ""
+    mock_get_store.assert_not_called()
