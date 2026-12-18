@@ -24,7 +24,7 @@ import click
 
 from ..config import GCOConfig
 from ..errors import GCOError, GCOUsageError
-from ..output import get_output_formatter, interactive_echo, prompt
+from ..output import get_output_formatter, interactive_echo, progress_to_stderr, prompt
 from ..upgrade import (
     DEFAULT_DEV_IMAGE,
     DEFAULT_REMOTE,
@@ -256,17 +256,20 @@ def _check_in_place(
     if skip_checkout or plan.already_at_target:
         try:
             require_container_runtime()
-            preview = run_in_place_cycle(
-                manager,
-                token=in_place_change_set_token(plan.target),
-                preview=True,
-                on_stack_start=lambda stack: formatter.print_info(
-                    f"  {stack}: preparing its change set for the preview..."
-                ),
-                log=formatter.print_info,
-                warn=formatter.print_warning,
-                cdk_context=dict(enable),
-            )
+            # CDK and the stack manager print to stdout; in JSON and YAML
+            # modes that goes to stderr, so stdout holds only the document.
+            with progress_to_stderr():
+                preview = run_in_place_cycle(
+                    manager,
+                    token=in_place_change_set_token(plan.target),
+                    preview=True,
+                    on_stack_start=lambda stack: formatter.print_info(
+                        f"  {stack}: preparing its change set for the preview..."
+                    ),
+                    log=formatter.print_info,
+                    warn=formatter.print_warning,
+                    cdk_context=dict(enable),
+                )
         except (AssetPermissionError, UpgradeError) as e:
             raise GCOError(str(e)) from e
         except Exception as e:
@@ -651,31 +654,34 @@ def upgrade(  # noqa: C901 - predates the complexity limit
                 formatter.print_info(f"  {line}")
 
         cycle_started = True
-        if in_place:
-            in_place_cycle = run_in_place_cycle(
-                manager,
-                token=in_place_change_set_token(plan.target),
-                on_stack_start=lambda stack: formatter.print_info(
-                    f"  {stack}: preparing its change set..."
-                ),
-                on_stack_result=on_in_place_result,
-                log=formatter.print_info,
-                warn=formatter.print_warning,
-                cdk_context=dict(enable),
-            )
-            steps["stacks"] = in_place_cycle.to_dict()
-        else:
-            cycle = run_stack_cycle(
-                manager,
-                parallel=parallel,
-                max_workers=max_workers,
-                on_stack_start=on_start,
-                on_stack_complete=on_complete,
-                log=formatter.print_info,
-                warn=formatter.print_warning,
-                cdk_context=dict(enable),
-            )
-            steps["stacks"] = cycle.to_dict()
+        # CDK and the stack manager print to stdout; in JSON and YAML modes
+        # that goes to stderr, so stdout holds only the document.
+        with progress_to_stderr():
+            if in_place:
+                in_place_cycle = run_in_place_cycle(
+                    manager,
+                    token=in_place_change_set_token(plan.target),
+                    on_stack_start=lambda stack: formatter.print_info(
+                        f"  {stack}: preparing its change set..."
+                    ),
+                    on_stack_result=on_in_place_result,
+                    log=formatter.print_info,
+                    warn=formatter.print_warning,
+                    cdk_context=dict(enable),
+                )
+                steps["stacks"] = in_place_cycle.to_dict()
+            else:
+                cycle = run_stack_cycle(
+                    manager,
+                    parallel=parallel,
+                    max_workers=max_workers,
+                    on_stack_start=on_start,
+                    on_stack_complete=on_complete,
+                    log=formatter.print_info,
+                    warn=formatter.print_warning,
+                    cdk_context=dict(enable),
+                )
+                steps["stacks"] = cycle.to_dict()
     except AssetPermissionError as e:
         # Both stack cycles check this before any stack changes; the checkout
         # and local install have already moved.

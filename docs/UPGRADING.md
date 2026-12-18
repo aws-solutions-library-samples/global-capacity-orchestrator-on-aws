@@ -103,6 +103,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [`gco inference invoke` and `health` send a request to a Region that runs the endpoint](#gco-inference-invoke-and-health-send-a-request-to-a-region-that-runs-the-endpoint)
   - [`gco upgrade --in-place` updates the stacks without a teardown](#gco-upgrade---in-place-updates-the-stacks-without-a-teardown)
   - [`gco upgrade --in-place` no longer stops at custom resources whose provider updates in place](#gco-upgrade---in-place-no-longer-stops-at-custom-resources-whose-provider-updates-in-place)
+  - [`gco -o json upgrade` prints only its document on stdout](#gco--o-json-upgrade-prints-only-its-document-on-stdout)
   - [`gco stacks synth --no-quiet`](#gco-stacks-synth---no-quiet)
   - [`gco tasks`, `gco mission` and `gco swarm` error lines](#gco-tasks-gco-mission-and-gco-swarm-error-lines)
   - [AWS calls that give up sooner on an unreachable endpoint](#aws-calls-that-give-up-sooner-on-an-unreachable-endpoint)
@@ -2862,6 +2863,17 @@ Since the release after v9.12.0.
   Any other `Conditional`, a replacement, a removal and an unreadable change still stop the upgrade, as [In place, without a teardown](#in-place-without-a-teardown) describes.
 - **What to do.** Nothing. The change is in the CLI's check, so it applies from the CLI that runs the upgrade: `gco upgrade --in-place` from this release on, or from an earlier release by moving the checkout first, as that section shows.
   Tags given to `gco stacks deploy -t` are not carried over by `gco upgrade`; an in-place upgrade removes them, which updates every resource in place.
+
+### `gco -o json upgrade` prints only its document on stdout
+
+Since the release after v9.12.0.
+
+- **What happened.** In JSON and YAML modes, what the stack work printed went to stdout along with the document: the stack ARN CDK prints for each stack it deploys or prepares a change set for, and the stack manager's progress lines, such as the image mirror's.
+  So `gco -o json upgrade`, `gco -o json upgrade --in-place` and `gco -o json upgrade --check --in-place` printed `{"status": "ok", "output": "..."}`, with those lines and the document in one string, and an in-place run that stopped printed the lines followed by the document, which does not parse as one JSON document.
+- **What changed.** That output goes to stderr in JSON and YAML modes, so stdout holds only the document ([CLI.md → Upgrade Command](CLI.md#upgrade-command)), also when the command exits 1.
+  Table mode is unchanged.
+- **What to do.** Nothing, unless a script read the report out of the `output` string: read the document's keys (`plan`, `steps`, `in_place`) directly.
+  The change is in the CLI that runs the upgrade.
 
 ### `gco stacks synth --no-quiet`
 
