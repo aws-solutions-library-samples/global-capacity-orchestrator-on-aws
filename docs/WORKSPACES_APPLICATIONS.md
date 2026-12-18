@@ -68,7 +68,7 @@ answer that the integration is not configured.
 | `capacity_ttl_seconds` | How long a capacity row stays valid after `observed_at` (5-900, default 60); after `valid_until` its fit reads `unknown` |
 | `fleets[].region`, `fleet`, `stack` | The fleet and the stack you stream it through. Each combination may appear once |
 | `fleets[].application` | Your name for what the fleet serves, used to filter `capacity` (`-a`) |
-| `fleets[].application_id` | Optional `ApplicationId` passed to `CreateStreamingURL` (the name from Image Assistant, or `Desktop`). Without it, a desktop stack opens the application catalog and no session starts until the user clicks the Desktop tile. `"Desktop"` is an option for desktop stacks; it has not been tested live |
+| `fleets[].application_id` | Optional `ApplicationId` passed to `CreateStreamingURL` (the name from Image Assistant, or `Desktop`). Without it, a desktop stack opens the application catalog and no session starts until the user clicks the Desktop tile. On a desktop stack, `"Desktop"` opens the desktop directly; one ELASTIC Windows fleet was live-validated, not every desktop stack (see [Live validation scope](#live-validation-scope)) |
 | `fleets[].fleet_mode` | `ALWAYS_ON`, `ON_DEMAND` or `ELASTIC`, as the fleet was created. A fleet that reports another type is not used |
 
 The file holds identifiers only. Unknown keys are refused, so a credential
@@ -166,7 +166,9 @@ The fleet types read differently:
   pool when a user connects, so GCO cannot see capacity ahead of a session.
   `session_fit` is `unknown`.
 - **Multi-session fleets** (`MaxSessionsPerInstance` above 1) are counted in
-  session slots, not instances.
+  session slots, not instances. The service counters trail session starts and
+  ends by minutes and can overstate immediately usable capacity while they
+  catch up; a positive reading is not a reservation.
 
 `session_fit` is `none` when the fleet is not `RUNNING`, the stack is not
 associated with it, or the available count is 0. It is `unknown`, never `none`
@@ -268,8 +270,25 @@ mismatch, a fleet that was not `RUNNING`, and a missing fleet. The
 the fleets, stacks and associations were deleted afterwards.
 
 The later `e11c2fec` changes (counter wording, reconnect warning suppression
-and catalog documentation) are offline-tested only. Not covered live:
-`ELASTIC` fleets, multi-session fleets, `application_id` (including
-`"Desktop"`), `AccessDenied` from a principal without `CreateStreamingURL`, a
-second GCO-derived identity, and Windows images. ON_DEMAND's start-on-connect
-behavior was observed through start latency, not through EC2 instance state.
+and catalog documentation) are offline-tested except for the fleet-mode
+coverage below. ON_DEMAND's start-on-connect behavior was observed through
+start latency, not through EC2 instance state.
+
+### Fleet-mode validation
+
+On 2026-12-18 in us-east-1, temporary fleets were created and deleted to check
+the CLI at `cf46db5e`; its tree differs from squash-merged #618 (`dffd9bb0`)
+only in `.github/config/.trivyignore`, so the evidence applies to the WorkSpaces
+code in the current release. ELASTIC on `WINDOWS_SERVER_2019` with the
+service-managed base image and `stream.standard.small` passed:
+`available_sessions` stayed `null`, `session_fit` stayed `unknown`,
+`capacity_reserved` stayed `false`, and `application_id: "Desktop"` opened the
+desktop directly. Multi-session on `AppStream-WinServer2022-12-16-2026` with
+`stream.standard.small` and `MaxSessionsPerInstance=2` passed: two users shared
+one instance, a same-user reconnect kept its session, and a third user was
+refused. The second and third users used raw `CreateStreamingURL`, not a second
+GCO-derived identity. An `AccessDenied` principal got exit code 1, no URL and
+no fallback. ON_DEMAND remains covered only by the single-session Linux check
+above; same-user ELASTIC reconnect and Linux desktops in these fleet modes
+were not exercised. One Region/mode/image is not a compatibility matrix;
+ELASTIC rejects `ImageName`/`ImageArn`.
