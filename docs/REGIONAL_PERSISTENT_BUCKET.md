@@ -255,6 +255,7 @@ In this container, Kubernetes expands `DATASET_URI` to the copy of `imagenet` in
 
 `gco datasets uri imagenet -r us-east-1` prints that URI for one Region, for a manifest that names the bucket directly.
 `gco capacity recommend-region --dataset imagenet` and `gco jobs submit-sqs --auto-region --dataset imagenet` count every Region with a complete copy as holding the dataset, so the Region ranking prefers those Regions over one that would pull it across a Region boundary ([CLI.md → recommend-region](CLI.md#gco-capacity-recommend-region)).
+`gco capacity stay-or-move --dataset imagenet` counts those Regions as holding it too, and prices waiting for capacity in one of them against copying the dataset to a Region that has capacity ([CLI.md → stay-or-move](CLI.md#gco-capacity-stay-or-move)).
 The bucket keeps its name across `gco upgrade`, so the URI stays valid.
 
 The sync sends no encryption settings, so every copy is encrypted with this bucket's KMS key, whatever the source used.

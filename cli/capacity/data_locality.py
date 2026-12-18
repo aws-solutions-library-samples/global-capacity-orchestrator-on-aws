@@ -195,13 +195,13 @@ def standard_transfer_price(
             )
         except AttributeError, KeyError, TypeError, ValueError:
             continue
-        price = _first_tier_usd(product) if matches else None
+        price = first_tier_usd(product) if matches else None
         if price is not None:
             return price
     return None
 
 
-def _first_tier_usd(product: Mapping[str, Any]) -> float | None:
+def first_tier_usd(product: Mapping[str, Any]) -> float | None:
     """The On-Demand USD price of the product's first tier (the one starting lowest)."""
     tiers: list[tuple[float, float]] = []
     try:

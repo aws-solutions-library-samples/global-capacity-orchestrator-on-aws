@@ -360,6 +360,7 @@ Recommendations:
   [Parquet](https://parquet.apache.org/docs/) file before uploading — one cross-region `PUT` is cheaper
   than thousands.
 - **Choosing where a job runs**: `gco capacity recommend-region --data s3://BUCKET/PREFIX` (and `gco jobs submit-sqs --auto-region --data ...`) weighs what each Region would pay to pull that data, priced with the AWS Price List, against its capacity ([CLI.md → recommend-region](CLI.md#gco-capacity-recommend-region)).
+  When the Region holding the data has no capacity yet, `gco capacity stay-or-move --data s3://BUCKET/PREFIX` prices waiting there against copying the data out, with the break-even wait ([CLI.md → stay-or-move](CLI.md#gco-capacity-stay-or-move)).
 - **Multi-region read patterns**: if every region needs the same
   large dataset, copy it into each region's
   [persistent bucket](REGIONAL_PERSISTENT_BUCKET.md#datasets) with

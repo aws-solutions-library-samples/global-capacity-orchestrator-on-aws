@@ -123,6 +123,7 @@ GCO packages all of it as one platform you deploy with a single command:
   `gco capacity` reads spot placement scores, spot price history, On-Demand Capacity Reservations, Capacity Blocks for ML and SageMaker Training Plans, and auto-Region submission builds on them.
   For guaranteed capacity it buys a Capacity Block or creates an ODCR, and `gco nodepools` generates the NodePool that runs your pods on it; for GPU capacity with health monitoring and automatic node replacement, a [SageMaker HyperPod](docs/HYPERPOD.md) instance group joins the cluster as nodes.
   It can also weigh where the job's data is: `--data s3://...` or `--dataset NAME` on `gco capacity recommend-region` and `gco jobs submit-sqs --auto-region` adds what pulling the input into each Region would cost, priced with the AWS Price List, so the job runs next to its data unless another Region has clearly more capacity ([CLI.md](docs/CLI.md#gco-capacity-recommend-region)).
+  When capacity is not there yet, `gco capacity stay-or-move` prices waiting for it against moving the data (transfer, compute and a day's delay) and gives the break-even wait ([CLI.md](docs/CLI.md#gco-capacity-stay-or-move)).
 - **One authenticated front door.**
   A SigV4 [API](docs/API.md), the `gco` [CLI](docs/CLI.md) and an [MCP server](gco_mcp/README.md) reach every Region with the AWS credentials you already have, with no kubeconfig distribution.
 - **Accelerators on demand.** EKS Auto Mode NodePools for NVIDIA GPU (x86 and Arm), EFA, Trainium, Inferentia and CPU launch nodes only when a workload needs them.

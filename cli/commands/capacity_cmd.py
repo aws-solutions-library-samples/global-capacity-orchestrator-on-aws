@@ -26,6 +26,7 @@ from ..capacity.data_locality import (
 )
 from ..capacity.history import METRIC_FIELDS
 from ..capacity.multi_region import NO_GPU_NODES_REASON
+from ..capacity.stay_or_move import AFTER_JOB_CHOICES, AFTER_JOB_KEEP
 from ..config import GCOConfig
 from ..errors import GCOError
 from ..output import confirm, format_capacity_table, get_output_formatter, interactive_echo
@@ -1204,6 +1205,199 @@ def ai_recommend(
         # Advisor errors are already fully worded (and may carry their own
         # remediation); re-prefixing here used to print the same phrase twice.
         raise GCOError(str(e)) from e
+
+
+@capacity.command("stay-or-move")
+@click.option(
+    "--data",
+    "data_uris",
+    multiple=True,
+    metavar="S3_URI",
+    callback=_data_uris,
+    help=(
+        "Input data the job reads, as s3://BUCKET/PREFIX (repeatable); a Region holding all of "
+        "it runs the job without moving any"
+    ),
+)
+@dataset_option
+@data_size_option
+@click.option(
+    "--instance-type",
+    "-i",
+    default=None,
+    callback=_canonical_instance_types,
+    help=(
+        "Instance type the job runs on: prices its compute On-Demand in each Region, or names "
+        "the blocks --capacity-blocks searches; without it the compute is left out"
+    ),
+)
+@click.option(
+    "--instance-count",
+    type=click.IntRange(min=1),
+    default=1,
+    show_default=True,
+    help="Instances the job runs on",
+)
+@click.option(
+    "--hours",
+    type=click.FloatRange(min=0, min_open=True),
+    default=24.0,
+    show_default=True,
+    help="How long the job runs, in hours",
+)
+@click.option(
+    "--region",
+    "-r",
+    "regions",
+    multiple=True,
+    callback=_aws_region_names,
+    help=(
+        "A Region to compare (repeatable; default: every deployed Region); the Regions holding "
+        "the data are always compared"
+    ),
+)
+@click.option(
+    "--wait-days",
+    type=click.FloatRange(min=0),
+    default=None,
+    help=(
+        "Days until capacity comes in the Region holding the data, such as when a future-dated "
+        "On-Demand Capacity Reservation would start; the other Regions are taken to have "
+        "capacity now"
+    ),
+)
+@click.option(
+    "--capacity-blocks",
+    is_flag=True,
+    help=(
+        "Read each Region's wait and compute price from its earliest Capacity Block for the job "
+        "(needs --instance-type of a family EC2 sells as Capacity Blocks)"
+    ),
+)
+@click.option(
+    "--delay-cost-per-day",
+    type=click.FloatRange(min=0),
+    default=0.0,
+    show_default=True,
+    help="What a day's delay to the job costs you, in USD",
+)
+@click.option(
+    "--copy-days",
+    type=click.FloatRange(min=0),
+    default=0.0,
+    show_default=True,
+    help="How long copying the data to another Region takes; a move starts once it ends",
+)
+@click.option(
+    "--after-job",
+    type=click.Choice(AFTER_JOB_CHOICES),
+    default=AFTER_JOB_KEEP,
+    show_default=True,
+    help=(
+        "What happens to the data after the job: keep (it stays in S3 Standard, so waiting "
+        "costs no storage), archive (to S3 Glacier Deep Archive) or delete; with archive or "
+        "delete, every day of waiting costs the S3 Standard storage it holds"
+    ),
+)
+@pass_config
+def stay_or_move(
+    config: Any,
+    data_uris: tuple[str, ...],
+    dataset_names: tuple[str, ...],
+    data_size_gb: float | None,
+    instance_type: str | None,
+    instance_count: int,
+    hours: float,
+    regions: tuple[str, ...],
+    wait_days: float | None,
+    capacity_blocks: bool,
+    delay_cost_per_day: float,
+    copy_days: float,
+    after_job: str,
+) -> None:
+    """Compare waiting for capacity where a job's data is with moving the data.
+
+    Prices running the job in the Region holding its input data, once
+    capacity comes there, against copying the data to each other Region
+    compared and running there now: the transfer (the AWS Price List's
+    inter-Region rate) and the copy's S3 Standard storage for the job, the
+    instances' On-Demand price for --hours, and the wait, each day of which
+    costs --delay-cost-per-day plus, with --after-job archive or delete, the
+    storage it holds.
+
+    For each other Region it prints the break-even wait: how long capacity
+    where the data is can take before moving costs less. With the wait
+    there (--wait-days, or --capacity-blocks, which reads every Region's
+    wait and price from its earliest Capacity Block), it recommends the
+    cheaper option. What cannot be read is reported, not guessed.
+
+    \b
+    Examples:
+        gco capacity stay-or-move --data s3://my-training-data/tokens/ -i p5.48xlarge
+        gco capacity stay-or-move --dataset imagenet --data-size-gb 150000 --wait-days 12
+        gco capacity stay-or-move --data s3://my-data/ -i p5 --instance-count 4 --hours 72 \\
+            --capacity-blocks --delay-cost-per-day 500
+        gco capacity stay-or-move --data s3://my-raw-data/ --after-job archive --wait-days 20
+    """
+    from ..capacity.data_locality import TransferPriceList
+    from ..capacity.stay_or_move import (
+        StoragePriceList,
+        data_regions,
+        plan_stay_or_move,
+        report_lines,
+        search_capacity_blocks,
+    )
+
+    if not (data_uris or dataset_names):
+        raise click.UsageError("Name the job's input data with --data or --dataset")
+    if capacity_blocks and wait_days is not None:
+        raise click.UsageError(
+            "--capacity-blocks reads the waits: pass it or --wait-days, not both"
+        )
+    if capacity_blocks and not instance_type:
+        raise click.UsageError("--capacity-blocks needs --instance-type to name the blocks")
+
+    formatter = get_output_formatter(config)
+    try:
+        inputs = data_inputs(config, data_uris, dataset_names, data_size_gb)
+        compared = list(regions) or _default_capacity_regions(config)
+        checker = get_capacity_checker(config) if instance_type else None
+        search = None
+        if checker is not None and capacity_blocks:
+            searched = list(dict.fromkeys([*data_regions(inputs), *compared]))
+            search = search_capacity_blocks(
+                checker.find_capacity_blocks,
+                str(instance_type),
+                searched,
+                instance_count=instance_count,
+                hours=hours,
+            )
+        plan = plan_stay_or_move(
+            inputs,
+            compared,
+            instance_type=instance_type,
+            instance_count=instance_count,
+            hours=hours,
+            wait_days=wait_days,
+            block_search=search,
+            delay_per_day=delay_cost_per_day,
+            copy_days=copy_days,
+            after_job=after_job,
+            transfer_prices=TransferPriceList(),
+            storage_prices=StoragePriceList(),
+            hourly_price=None if checker is None else checker.get_on_demand_price,
+        )
+    except GCOError:
+        raise
+    except ValueError as e:
+        raise GCOError(str(e)) from e
+    except Exception as e:
+        raise GCOError(f"Failed to compare staying and moving: {e}") from e
+
+    if config.output_format == "table":
+        print("\n".join(report_lines(plan)))
+    else:
+        formatter.print(plan.to_dict())
 
 
 def _print_reservation_errors(errors: list[dict[str, Any]]) -> None:

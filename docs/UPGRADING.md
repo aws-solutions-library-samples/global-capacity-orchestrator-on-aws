@@ -98,6 +98,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [The capacity poller records launch outcomes from CloudTrail, and can alert on new Capacity Blocks](#the-capacity-poller-records-launch-outcomes-from-cloudtrail-and-can-alert-on-new-capacity-blocks)
   - [`gco datasets` keeps copies of a dataset under `datasets/` in the persistent buckets](#gco-datasets-keeps-copies-of-a-dataset-under-datasets-in-the-persistent-buckets)
   - [`gco capacity recommend-region` weighs where a job's input data is](#gco-capacity-recommend-region-weighs-where-a-jobs-input-data-is)
+  - [`gco capacity stay-or-move` prices waiting for capacity against moving the data](#gco-capacity-stay-or-move-prices-waiting-for-capacity-against-moving-the-data)
   - [The AWS PCS Region ranking reads an EC2 launch outlook](#the-aws-pcs-region-ranking-reads-an-ec2-launch-outlook)
   - [`gco inference invoke` and `health` send a request to a Region that runs the endpoint](#gco-inference-invoke-and-health-send-a-request-to-a-region-that-runs-the-endpoint)
   - [`gco upgrade --in-place` updates the stacks without a teardown](#gco-upgrade---in-place-updates-the-stacks-without-a-teardown)
@@ -2787,6 +2788,17 @@ Since the release after v9.11.1.
   For sizes, whoever runs the command needs `s3:ListBucket` on the input bucket (or passes `--data-size-gb`); for prices, `pricing:GetProducts`.
   Without them the ranking compares the GB or the number of inputs each Region would move and says so in `data_locality.notes` ([CLI.md → recommend-region](CLI.md#gco-capacity-recommend-region)).
 
+### `gco capacity stay-or-move` prices waiting for capacity against moving the data
+
+Since the release after v9.11.1.
+
+- **What happened.** `gco capacity recommend-region --data` weighs moving a job's input among Regions that have capacity now, but nothing priced the other choice: waiting for capacity in the Region holding the data, such as a Capacity Block or a future-dated On-Demand Capacity Reservation that starts in some days.
+- **What changed.** `gco capacity stay-or-move --data s3://BUCKET/PREFIX` (or `--dataset NAME`) prices running the job in the Region holding its data, after the wait, against copying the data to each other Region compared and running there.
+  Each option's total is the transfer and the copy's S3 Standard storage, the On-Demand price of `--instance-count` instances of `-i` for `--hours`, and the days until the job starts at `--delay-cost-per-day`, plus, with `--after-job archive` or `delete`, the S3 Standard storage each day of waiting holds.
+  For each other Region it prints the break-even wait, how long capacity where the data is can take before moving costs less, and with the wait (`--wait-days`, or `--capacity-blocks` for each Region's earliest Capacity Block) the cheaper option; `-o json` carries every figure.
+- **What to do.** Nothing: the command is new and read-only, and nothing is deployed.
+  Whoever runs it needs `pricing:GetProducts` for the prices, `s3:ListBucket` on the input bucket for its size (or passes `--data-size-gb`), and for `--capacity-blocks` `ec2:DescribeCapacityBlockOfferings` and `ec2:DescribeInstanceTypes` ([CLI.md → stay-or-move](CLI.md#gco-capacity-stay-or-move)).
+
 ### The AWS PCS Region ranking reads an EC2 launch outlook
 
 Since the release after v9.11.1.
@@ -2795,6 +2807,7 @@ Since the release after v9.11.1.
   They read no EC2 capacity signal, so they kept choosing a Region whose nodes EC2 could not supply until jobs were already pending there.
 - **What changed.** For a Region with no idle Slurm node, the ranking now reads how likely EC2 is to launch the nodes, for each compute node group that can still launch: the Spot placement score of the instance pool of a `SPOT` group's types, and the On-Demand estimate of `gco capacity check` (the account's launch outcomes first) for an `ONDEMAND` group.
   A poor outlook adds 250 to the Region's score and a fair one 100, as much as 25 and 10 pending Slurm jobs; a good or unreadable one adds nothing, and `CAPACITY_BLOCK` and `INTERRUPTIBLE_CAPACITY_RESERVATION` groups are not assessed.
+  With `--instance-type` or `--gpu-count`, which make the ranking count only the node groups that launch that shape, the outlook reads only those groups and that type, and an idle Slurm node does not spare the read; a node group whose maximum cannot be read is read too, since it may still launch.
   Each ranked entry and the result gain `launch_outlook` (the outlook, its penalty, the node groups and readings it came from, and `not_known`), and the reason names the winner's outlook and the Region it passed when the outlook changed the pick.
 - **What to do.** Nothing is required: the change is in the CLI, and no stack changes.
   The outlook makes the read-only calls of `gco capacity check` with your credentials (`ec2:GetSpotPlacementScores`, `ec2:DescribeSpotPriceHistory`, `ec2:DescribeInstanceTypes`, `ec2:DescribeInstanceTypeOfferings`, `ec2:DescribeAvailabilityZones`, `pricing:GetProducts`, and `dynamodb:Query` on the capacity history table); a refused call leaves that signal unknown, and an unknown outlook ranks as before.

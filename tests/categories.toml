@@ -578,6 +578,7 @@ modules = [
     "test_capacity_providers.py",
     "test_capacity_reservations.py",
     "test_capacity_runai.py",
+    "test_capacity_stay_or_move.py",
     "test_capture_monitoring_screenshots.py",
     "test_cli_config.py",
     "test_cli_inference_models.py",
