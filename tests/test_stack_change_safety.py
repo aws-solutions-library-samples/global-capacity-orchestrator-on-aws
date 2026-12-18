@@ -428,6 +428,11 @@ def _reference(
 
 
 _TAGS = {"Target": {"Attribute": "Tags", "RequiresRecreation": "Never"}, "Evaluation": "Static"}
+_CODE = {
+    "Target": {"Attribute": "Properties", "Name": "Code", "RequiresRecreation": "Never"},
+    "Evaluation": "Static",
+    "ChangeSource": "DirectModification",
+}
 
 
 def _provider(replacement: str = "False", *, details: Any = None) -> dict[str, Any]:
@@ -483,6 +488,77 @@ def _custom(*details: dict[str, Any], logical_id: str = "AutoDelete") -> dict[st
             ],
             id="no-replacement-reported",
         ),
+        pytest.param(
+            [_provider(), _custom(_reference("Provider.Arn", requires="Always"))],
+            id="always-recreating-but-dynamic",
+        ),
+        pytest.param(
+            [
+                _change(
+                    "Modify",
+                    "AWS::KMS::Key",
+                    replacement="False",
+                    logical_id="Key",
+                    details=[_TAGS],
+                ),
+                _change(
+                    "Modify",
+                    "AWS::IAM::Role",
+                    replacement="False",
+                    logical_id="Role",
+                    details=[_TAGS],
+                ),
+                _change(
+                    "Modify",
+                    "AWS::EKS::Cluster",
+                    replacement="Conditional",
+                    logical_id="Cluster",
+                    details=[
+                        _TAGS,
+                        _reference("Key.Arn", name="EncryptionConfig", requires="Always"),
+                        _reference("Role.Arn", name="RoleArn", requires="Always"),
+                    ],
+                ),
+                _custom(
+                    _reference("Provider.Arn"),
+                    _reference("Cluster.OpenIdConnectIssuerUrl", name="Value"),
+                    logical_id="OidcConditions",
+                ),
+                _provider(),
+            ],
+            id="cluster-tags-and-its-issuer",
+        ),
+        pytest.param(
+            [
+                _change(
+                    "Modify",
+                    "AWS::EC2::SecurityGroup",
+                    replacement="False",
+                    logical_id="Group",
+                    details=[_TAGS],
+                ),
+                _change(
+                    "Modify",
+                    "AWS::FSx::FileSystem",
+                    replacement="Conditional",
+                    logical_id="Files",
+                    details=[_TAGS, _reference("Group.GroupId", name="SecurityGroupIds")],
+                ),
+            ],
+            id="any-attribute-of-a-tags-only-change",
+        ),
+        pytest.param(
+            [
+                _provider(),
+                _custom(_reference("Provider.Arn"), logical_id="ReadParameter"),
+                _custom(
+                    _reference("Provider.Arn"),
+                    _reference("ReadParameter.Parameter.Value", name="Charts"),
+                    logical_id="Charts",
+                ),
+            ],
+            id="an-attribute-of-a-custom-resource-that-is-not-run",
+        ),
     ],
 )
 def test_a_conditional_only_through_ids_and_arns_that_stay_is_in_place(
@@ -513,16 +589,25 @@ def test_a_conditional_only_through_ids_and_arns_that_stay_is_in_place(
             ],
             id="provider-may-be-replaced",
         ),
-        pytest.param([_provider(), _custom(_reference("Provider.RoleId"))], id="other-attribute"),
+        pytest.param(
+            [_provider(details=[_TAGS, _CODE]), _custom(_reference("Provider.RoleId"))],
+            id="other-attribute-of-a-changed-resource",
+        ),
+        pytest.param(
+            [
+                _change(
+                    "Modify", "AWS::EC2::SecurityGroup", replacement="False", logical_id="Group"
+                ),
+                _custom(_reference("Group.GroupId")),
+            ],
+            id="other-attribute-of-a-change-without-details",
+        ),
         pytest.param(
             [_provider(), _custom(_reference("Provider.Arn", evaluation="Static"))], id="static"
         ),
         pytest.param(
             [_provider(), _custom(_reference("Provider.Arn", source="DirectModification"))],
             id="direct-modification",
-        ),
-        pytest.param(
-            [_provider(), _custom(_reference("Provider.Arn", requires="Always"))], id="always"
         ),
         pytest.param([_provider(), _custom(_reference(""))], id="no-entity"),
         pytest.param(

@@ -13,15 +13,16 @@ while the change set runs, so it cannot be ruled out beforehand. A change the
 check cannot read, and a nested stack whose own change set it was not given,
 block as well: what cannot be shown to be safe counts as unsafe.
 
-One ``Conditional`` is shown to be safe. CloudFormation reports a property
-that refers to another resource's ID or ARN (``Ref``, or ``Fn::GetAtt`` of
-``Arn``) as possibly recreating whenever that resource changes, even when it
-changes in place, as a Lambda function does when its code, environment or
-tags change: every custom resource whose ``ServiceToken`` is its provider
-function's ARN then reads ``Conditional``. An in-place update keeps a
-resource's ID and ARN, so such a property keeps its value and cannot replace
-anything. A change whose every possible recreation is such a reference to a
-resource that keeps its identity (:func:`_keeps_identity`) is in place.
+One kind of possible recreation is shown not to happen. CloudFormation
+reports a property that takes its value from another resource (a ``Ref`` or
+``Fn::GetAtt``) as possibly recreating whenever that resource changes, even in
+place: a Lambda function whose code, environment or tags change makes every
+custom resource whose ``ServiceToken`` is its ARN read ``Conditional``. Such a
+property keeps its value when the resource it refers to keeps its ``Ref`` and
+ARN, as an in-place update does, or keeps every attribute, as a resource the
+change set does not list does, and one whose update changes only its tags and
+properties of this same kind. A change whose every possible recreation is
+such a property is in place (:func:`_keeps_identity`).
 
 The functions here take the plain dictionaries ``DescribeChangeSet`` returns
 and make no AWS call.
@@ -103,6 +104,10 @@ _REFERENCE_SOURCES = frozenset({"ResourceReference", "ResourceAttribute"})
 #: ``Arn`` for an ARN. An in-place update changes neither; other attributes,
 #: such as a launch template's ``LatestVersionNumber``, can change in place.
 _IDENTITY_ATTRIBUTES = frozenset({"", "Arn"})
+
+#: The ``Attribute`` of a change to a resource's tags, which leaves every other
+#: attribute of the resource as it is.
+_TAGS_ATTRIBUTE = "Tags"
 
 #: How many blocking resources the summary names before it counts the rest.
 _SUMMARY_NAMES = 5
@@ -341,85 +346,110 @@ def _judge(
     return _blocking(resource, logical_id, resource_type, _reason(resource, causes), causes)
 
 
-def _identity_reference(detail: Mapping[str, Any]) -> str | None:
-    """The logical ID whose ID or ARN alone makes ``detail`` a possible recreation, or ``None``.
+def _reference(detail: Any) -> tuple[str, str] | None:
+    """The resource a property's new value comes from while the change set runs, or ``None``.
 
-    That is a property CloudFormation says can ``Conditionally`` recreate the
-    resource, evaluates only while the change set runs (``Dynamic``), and
-    takes from another resource's ``Ref`` or ``Fn::GetAtt`` of ``Arn``.
+    ``(logical ID, attribute)``, the attribute empty for a ``Ref``: the
+    property is evaluated only while the change set runs (``Dynamic``), from
+    another resource's ``Ref`` or ``Fn::GetAtt``.
     """
-    target = detail.get("Target")
-    if not isinstance(target, Mapping) or target.get("RequiresRecreation") != "Conditionally":
+    if not isinstance(detail, Mapping) or detail.get("Evaluation") != "Dynamic":
         return None
-    if (
-        detail.get("Evaluation") != "Dynamic"
-        or detail.get("ChangeSource") not in _REFERENCE_SOURCES
-    ):
+    if detail.get("ChangeSource") not in _REFERENCE_SOURCES:
         return None
     logical_id, _, attribute = str(detail.get("CausingEntity") or "").partition(".")
-    if not logical_id or attribute not in _IDENTITY_ATTRIBUTES:
-        return None
-    return logical_id
+    return (logical_id, attribute) if logical_id else None
 
 
-def _identity_references(resource: Mapping[str, Any]) -> frozenset[str] | None:
-    """The resources a ``Modify`` can be replaced through, when that is its only way.
+def _target(detail: Any) -> Mapping[str, Any]:
+    target = detail.get("Target") if isinstance(detail, Mapping) else None
+    return target if isinstance(target, Mapping) else {}
 
-    Their logical IDs when every property that can recreate the resource is
-    an identity reference (:func:`_identity_reference`) and CloudFormation
-    reports no replacement or a ``Conditional`` one; ``None`` otherwise.
+
+def _references(resource: Mapping[str, Any]) -> tuple[frozenset[tuple[str, str]] | None, ...]:
+    """What a ``Modify`` depends on to keep the resource, and to leave it unchanged.
+
+    The first set is the references of every property that can recreate the
+    resource, ``None`` when one of them is not a reference (or CloudFormation
+    reports a ``Conditional`` replacement without naming a cause). The second
+    is the references of every changed property when the only other changes
+    are to its tags, ``None`` when anything else changes. Both are ``None``
+    unless the action is ``Modify`` and the replacement ``False`` or ``Conditional``.
     """
     if resource.get("Action") != "Modify" or resource.get("Replacement") not in (
         "False",
         "Conditional",
     ):
-        return None
+        return None, None
     details = resource.get("Details")
-    references: set[str] = set()
-    for detail in details if isinstance(details, list | tuple) else ():
-        target = detail.get("Target") if isinstance(detail, Mapping) else None
-        if not isinstance(target, Mapping) or target.get("RequiresRecreation") not in _RECREATING:
-            continue
-        reference = _identity_reference(detail)
-        if reference is None:
-            return None
-        references.add(reference)
-    if resource.get("Replacement") == "Conditional" and not references:
-        return None
-    return frozenset(references)
+    details = details if isinstance(details, list | tuple) else ()
+    recreating: set[tuple[str, str]] | None = set()
+    changing: set[tuple[str, str]] | None = set() if details else None
+    for detail in details:
+        reference = _reference(detail)
+        recreates = _target(detail).get("RequiresRecreation") in _RECREATING
+        if recreates and recreating is not None:
+            recreating = None if reference is None else recreating | {reference}
+        if changing is not None and reference is not None:
+            changing.add(reference)
+        elif changing is not None and not (
+            _target(detail).get("Attribute") == _TAGS_ATTRIBUTE and not recreates
+        ):
+            changing = None
+    if resource.get("Replacement") == "Conditional" and not recreating:
+        recreating = None
+    return (
+        None if recreating is None else frozenset(recreating),
+        None if changing is None else frozenset(changing),
+    )
 
 
 def _keeps_identity(changes: Any) -> frozenset[str]:
     """The logical IDs among ``changes`` whose update keeps the resource, its ID and ARN.
 
-    A ``Modify`` keeps them when its only possible recreations are identity
-    references to resources that keep theirs. A resource the change set does
-    not list is unchanged and keeps its own. Resources that refer to each
-    other in a loop keep nothing, since none of them can be shown to first.
+    A ``Modify`` keeps them when every property that can recreate it refers to
+    a value that stays: a resource's ``Ref`` or ARN when that resource keeps
+    its identity, or any attribute of a resource left unchanged, which is a
+    resource the change set does not list, or one whose update only changes
+    its tags and properties that refer to values that stay. Resources that
+    refer to each other in a loop keep nothing, since none of them can be
+    shown to first.
     """
-    pending: dict[str, frozenset[str]] = {}
     listed: set[str] = set()
+    depends: dict[str, tuple[frozenset[tuple[str, str]] | None, ...]] = {}
     for change in changes:
         resource = change.get("ResourceChange") if isinstance(change, Mapping) else None
         if not isinstance(resource, Mapping):
             continue
         logical_id = str(resource.get("LogicalResourceId") or "")
         listed.add(logical_id)
-        references = _identity_references(resource)
-        if logical_id and references is not None:
-            pending[logical_id] = references
+        if logical_id:
+            depends[logical_id] = _references(resource)
     keeping: set[str] = set()
-    while True:
-        settled = {
-            logical_id
-            for logical_id, references in pending.items()
-            if all(ref in keeping or ref not in listed for ref in references)
-        }
-        if not settled:
-            return frozenset(keeping)
-        keeping |= settled
-        for logical_id in settled:
-            del pending[logical_id]
+    unchanged: set[str] = set()
+
+    def stays(reference: tuple[str, str]) -> bool:
+        logical_id, attribute = reference
+        if logical_id not in listed or logical_id in unchanged:
+            return True
+        return attribute in _IDENTITY_ATTRIBUTES and logical_id in keeping
+
+    grew = True
+    while grew:
+        grew = False
+        for logical_id, (recreating, changing) in depends.items():
+            if logical_id not in keeping and recreating is not None and all(map(stays, recreating)):
+                keeping.add(logical_id)
+                grew = True
+            if (
+                logical_id in keeping
+                and logical_id not in unchanged
+                and changing is not None
+                and all(map(stays, changing))
+            ):
+                unchanged.add(logical_id)
+                grew = True
+    return frozenset(keeping)
 
 
 def _classify_nested_stack(
