@@ -644,7 +644,8 @@ def data_locality_lines(recommendation: dict[str, Any]) -> list[str]:
     default=None,
     help=(
         "Specific instance type for workload-aware scoring; with --backend hyperpod, "
-        "the instance group type a Region must have"
+        "the instance group type a Region must have; with --backend pcs, the type a "
+        "compute node group must launch for its headroom to count"
     ),
 )
 @click.option("--gpu-count", default=0, help="Number of GPUs required")
@@ -656,8 +657,8 @@ def data_locality_lines(recommendation: dict[str, Any]) -> list[str]:
     help=(
         "Capacity pool to place on: eks (the Region's EKS cluster), hyperpod (only Regions "
         "running SageMaker HyperPod, ranked on the cluster's health and GPU pool), pcs (only "
-        "Regions running AWS PCS, ranked on node-group headroom, the Slurm queue and how likely "
-        "EC2 is to launch the nodes)"
+        "Regions running AWS PCS, ranked on the ACTIVE node groups' headroom, idle Slurm "
+        "nodes, the Slurm queue and how likely EC2 is to launch the nodes)"
     ),
 )
 @data_option
@@ -702,11 +703,12 @@ def recommend_region(
     pool fits --gpu-count (and has --instance-type, if given), and the
     Region's job queue. --backend pcs considers only Regions running AWS PCS
     and ranks them on the cluster's health, how many more compute nodes its
-    node groups can launch and how likely EC2 is to supply them (the Spot
-    placement score of a Spot node group's instance pool, the On-Demand
-    estimate for an On-Demand group), and Slurm's pending jobs. Either fails
-    when no Region runs the backend instead of falling back to the default
-    Region.
+    ACTIVE node groups can launch and how likely EC2 is to supply them (the
+    Spot placement score of a Spot node group's instance pool, the On-Demand
+    estimate for an On-Demand group), and Slurm's pending jobs; with
+    --instance-type or --gpu-count only the node groups that launch that
+    shape count. Either fails when no Region runs the backend instead of
+    falling back to the default Region.
 
     --data names S3 data the job reads and --dataset a gco datasets
     dataset (both repeatable). The EKS ranking then adds to each Region's
@@ -724,6 +726,7 @@ def recommend_region(
         gco capacity recommend-region -i p4d.24xlarge --gpu-count 8
         gco capacity recommend-region --backend hyperpod --gpu-count 8
         gco capacity recommend-region --backend pcs
+        gco capacity recommend-region --backend pcs -i p5.48xlarge --gpu-count 16
         gco capacity recommend-region -i p5.48xlarge --data s3://my-training-data/tokens/
         gco capacity recommend-region --dataset imagenet --data-size-gb 150
     """

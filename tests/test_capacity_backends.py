@@ -19,7 +19,17 @@ unknown backend refused by every entry point, the EKS read attaching nothing,
 the HyperPod and PCS reads handed the stack outputs (or `None` when
 CloudFormation failed), the session's client factory, the per-Region EC2-twin
 GPU lookup (one call per type) and the API's
-`/api/v1/slurm/status?backend=pcs`; the HyperPod ranking (healthy fitting
+`/api/v1/slurm/status?backend=pcs` and `/api/v1/slurm/nodes?backend=pcs`;
+the PCS headroom and idle rules (only `ACTIVE` node groups add headroom, a
+`maxInstanceCount` that cannot be read is unknown headroom and the `nodes`
+signal rather than zero, an idle node is `IDLE` with no blocking flag such as
+`POWERED_DOWN` or `DRAIN`, an unreadable node list the `slurm` signal once);
+the shape-aware PCS ranking (`--instance-type` and `--gpu-count` counting only
+matching node groups' headroom, the instances the GPUs need, an unknown GPU
+count or maximum, an unrelated group's unknown maximum not penalising the
+shape, the type matched case-insensitively, a Region with no matching group
+left out, `of unknown` for an inactive group's unknown maximum); the HyperPod
+ranking (healthy fitting
 clusters with an empty queue first, 1000 per unhealthy cluster / too-small pool
 / unreadable cluster / missing queue signal, ties on pool then nodes then name,
 `--instance-type` keeping only matching groups with an unreadable cluster kept,
@@ -549,7 +559,8 @@ def test_pcs_node_groups_carry_their_purchase_option_and_headroom(pcs_clients: _
     assert capacity.headroom == 5
     # A group running more than a lowered maximum has no headroom, never a negative one.
     assert PcsNodeGroup("x", "x", "ACTIVE", max_nodes=1, running=3).headroom == 0
-    assert PcsNodeGroup("x", "x", "ACTIVE", max_nodes=2, running=None).headroom == 2
+    # Launched instances EC2 could not count leave the headroom unknown, not the maximum.
+    assert PcsNodeGroup("x", "x", "ACTIVE", max_nodes=2, running=None).headroom is None
 
 
 def test_pcs_cluster_unreadable_still_reads_node_groups_and_slurm(pcs_clients: _Clients) -> None:
@@ -1690,3 +1701,491 @@ def test_mcp_recommend_region_passes_the_backend() -> None:
         run.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
         run_mcp.recommend_region()
         assert "--backend" not in run.call_args[0][0]
+
+
+# ---------------------------------------------------------------------------
+# PCS headroom and idle-node rules
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("node", "idle"),
+    [
+        ({"state": ["IDLE"]}, True),
+        ({"state": "IDLE"}, True),
+        ({"state": ["IDLE", "CLOUD"]}, True),
+        # A not-yet-launched PCS node: idle in Slurm, but there is no instance.
+        ({"state": ["IDLE", "CLOUD", "POWERED_DOWN"]}, False),
+        ({"state": ["IDLE", "POWERING_UP"]}, False),
+        ({"state": ["IDLE", "DRAIN"]}, False),
+        ({"state": ["idle", "not_responding"]}, False),
+        ({"state": ["MIXED"]}, False),
+        ({"state": ["IDLE"], "scaled_in": True}, False),
+        ({}, False),
+        ("cpu-0", False),
+    ],
+)
+def test_slurm_node_is_idle_reads_the_whole_state(node: Any, idle: bool) -> None:
+    assert backends.slurm_node_is_idle(node) is idle
+
+
+def test_whole_number_accepts_only_non_negative_ints() -> None:
+    assert backends._whole_number(4) == 4
+    assert backends._whole_number(0) == 0
+    assert [backends._whole_number(v) for v in (None, -1, True, "4", 4.0)] == [None] * 5
+
+
+def test_node_group_headroom_is_unknown_without_a_maximum_or_a_count() -> None:
+    active = PcsNodeGroup("g", "g", "ACTIVE", ["c6i.large"], 0, 8, running=3)
+    assert (active.active, active.headroom) == (True, 5)
+    assert PcsNodeGroup("g", "g", "ACTIVE", [], 0, None, running=0).headroom is None
+    assert PcsNodeGroup("g", "g", "ACTIVE", [], 0, 8, running=None).headroom is None
+    # A group that is not ACTIVE launches nothing, known maximum or not.
+    assert PcsNodeGroup("g", "g", "UPDATING", [], 0, None, running=0).headroom == 0
+
+
+def _group_detail(group_id: str, name: str, status: str, scaling: dict[str, Any]) -> dict[str, Any]:
+    detail = _detail(group_id, name, ["c6i.large"], 0, 1)
+    detail["computeNodeGroup"]["status"] = status
+    detail["computeNodeGroup"]["scalingConfiguration"] = scaling
+    return detail
+
+
+def _expect_groups(clients: _Clients, *details: dict[str, Any]) -> None:
+    pcs = clients["pcs"]
+    pcs.add_response("get_cluster", _cluster(), {"clusterIdentifier": _PCS_CLUSTER})
+    pcs.add_response(
+        "list_compute_node_groups",
+        {
+            "computeNodeGroups": [
+                _summary(d["computeNodeGroup"]["id"], d["computeNodeGroup"]["name"])
+                for d in details
+            ]
+        },
+        {"clusterIdentifier": _PCS_CLUSTER},
+    )
+    for detail in details:
+        pcs.add_response(
+            "get_compute_node_group",
+            detail,
+            {
+                "clusterIdentifier": _PCS_CLUSTER,
+                "computeNodeGroupIdentifier": detail["computeNodeGroup"]["id"],
+            },
+        )
+    clients["ec2"].add_response("describe_instances", _instances(_CPU_GROUP), {"Filters": ANY})
+
+
+def test_pcs_headroom_counts_only_active_groups(pcs_clients: _Clients) -> None:
+    _expect_groups(
+        pcs_clients,
+        _group_detail(_CPU_GROUP, "cpu", "ACTIVE", {"minInstanceCount": 0, "maxInstanceCount": 4}),
+        _group_detail(
+            _GPU_GROUP, "gpu", "UPDATING", {"minInstanceCount": 0, "maxInstanceCount": 8}
+        ),
+    )
+    capacity = pcs_capacity(
+        _REGION, _PCS_OUTPUTS, client_factory=pcs_clients.factory, slurm_status=dict
+    )
+    # Every group still counts toward the maximum and the launched nodes.
+    assert (capacity.max_nodes, capacity.running_nodes, capacity.headroom) == (12, 1, 3)
+    assert capacity.inactive_node_groups == ["gpu"]
+    assert capacity.unavailable_signals == []
+
+
+def test_pcs_missing_maximum_is_unknown_headroom_not_zero() -> None:
+    # The PCS model requires maxInstanceCount, so botocore's Stubber cannot send
+    # a record without one; a plain fake stands in for a partial answer.
+    pcs, ec2 = MagicMock(), MagicMock()
+    pcs.get_cluster.return_value = _cluster()
+    pcs.get_paginator.return_value.paginate.return_value = [
+        {"computeNodeGroups": [_summary(_CPU_GROUP, "cpu"), _summary(_GPU_GROUP, "gpu")]}
+    ]
+    pcs.get_compute_node_group.side_effect = [
+        _group_detail(_CPU_GROUP, "cpu", "ACTIVE", {"minInstanceCount": 0}),
+        _group_detail(_GPU_GROUP, "gpu", "ACTIVE", {"minInstanceCount": 0, "maxInstanceCount": 2}),
+    ]
+    ec2.get_paginator.return_value.paginate.return_value = [_instances(_CPU_GROUP)]
+    clients = {"pcs": pcs, "ec2": ec2}
+    capacity = pcs_capacity(
+        _REGION,
+        _PCS_OUTPUTS,
+        client_factory=lambda service, **_kwargs: clients[service],
+        slurm_status=dict,
+    )
+    assert capacity.node_groups[0].max_nodes is None
+    assert (capacity.max_nodes, capacity.running_nodes, capacity.headroom) == (None, 1, None)
+    assert capacity.unavailable_signals == ["nodes"]
+    assert capacity.errors == [
+        "maxInstanceCount of PCS compute node group(s) cpu could not be read; "
+        "headroom unknown, not zero"
+    ]
+
+
+def test_pcs_idle_nodes_come_from_the_node_list(pcs_clients: _Clients) -> None:
+    pcs_clients["pcs"].add_response("get_cluster", _cluster(), {"clusterIdentifier": _PCS_CLUSTER})
+    pcs_clients["pcs"].add_response(
+        "list_compute_node_groups", {"computeNodeGroups": []}, {"clusterIdentifier": _PCS_CLUSTER}
+    )
+    nodes = {
+        "nodes": [
+            {"name": "cpu-1", "state": ["IDLE"]},
+            {"name": "cpu-2", "state": ["IDLE", "CLOUD", "POWERED_DOWN"]},
+            {"name": "cpu-3", "state": ["IDLE", "DRAIN"]},
+            {"name": "cpu-4", "state": ["ALLOCATED"]},
+        ]
+    }
+    capacity = pcs_capacity(
+        _REGION,
+        _PCS_OUTPUTS,
+        client_factory=pcs_clients.factory,
+        # The status document counts IDLE once per flag: 3 here.
+        slurm_status=lambda: {**_SLURM_STATUS, "nodes": {"by_state": {"IDLE": 3}}},
+        slurm_nodes=lambda: nodes,
+    )
+    assert capacity.slurm_idle_nodes == 1
+    assert capacity.slurm_pending_jobs == 3
+    assert capacity.unavailable_signals == []
+
+
+@pytest.mark.parametrize("status_fails", [False, True])
+def test_pcs_unreadable_node_list_is_the_slurm_signal(
+    pcs_clients: _Clients, status_fails: bool
+) -> None:
+    pcs_clients["pcs"].add_response("get_cluster", _cluster(), {"clusterIdentifier": _PCS_CLUSTER})
+    pcs_clients["pcs"].add_response(
+        "list_compute_node_groups", {"computeNodeGroups": []}, {"clusterIdentifier": _PCS_CLUSTER}
+    )
+
+    def slurm_status() -> dict[str, Any]:
+        if status_fails:
+            raise RuntimeError("502")
+        return _SLURM_STATUS
+
+    capacity = pcs_capacity(
+        _REGION,
+        _PCS_OUTPUTS,
+        client_factory=pcs_clients.factory,
+        slurm_status=slurm_status,
+        slurm_nodes=lambda: {"nodes": "cpu-1"},
+    )
+    assert capacity.slurm_idle_nodes is None
+    # One signal however many Slurm reads failed.
+    assert capacity.unavailable_signals == ["slurm"]
+    assert capacity.errors[-1] == (
+        "Slurm nodes of the PCS backend could not be read: the Slurm nodes answer has no node list"
+    )
+
+
+def test_pcs_read_wires_the_slurm_nodes_call() -> None:
+    checker = _checker()
+    aws_client, client = _aws_client([{"OutputKey": "PcsClusterId", "OutputValue": _PCS_CLUSTER}])
+    aws_client.call_api.return_value = {"nodes": []}
+    checker._session.client = client
+    read = PcsCapacity(deployed=True, cluster_id=_PCS_CLUSTER)
+    with (
+        patch("cli.aws_client.get_aws_client", return_value=aws_client),
+        patch("cli.capacity.multi_region.pcs_capacity", return_value=read) as probe,
+    ):
+        checker.get_region_capacity(_REGION, backend=BACKEND_PCS)
+    assert probe.call_args.kwargs["slurm_nodes"]() == {"nodes": []}
+    aws_client.call_api.assert_called_once_with(
+        "GET", "/api/v1/slurm/nodes", region=_REGION, params={"backend": "pcs"}
+    )
+
+
+def _shaped_pcs(*groups: PcsNodeGroup, unavailable: list[str] | None = None) -> PcsCapacity:
+    capacity = PcsCapacity(
+        deployed=True,
+        cluster_id=_PCS_CLUSTER,
+        status="ACTIVE",
+        healthy=True,
+        slurm_pending_jobs=0,
+        slurm_running_jobs=0,
+        slurm_idle_nodes=3,
+    )
+    backends._sum_headroom(capacity, list(groups))
+    capacity.unavailable_signals.extend(unavailable or [])
+    return capacity
+
+
+def _unread_outlook_checker() -> MagicMock:
+    """A capacity checker that reads no EC2 signal, so every launch outlook is unknown."""
+    capacity_checker = MagicMock()
+    capacity_checker.instance_pool_for.return_value = None
+    capacity_checker.estimate_on_demand_capacity.return_value = None
+    return capacity_checker
+
+
+def _recommend_shaped(
+    checker: MultiRegionCapacityChecker,
+    regions: list[RegionCapacity],
+    *,
+    capacity_checker: MagicMock | None = None,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    """The PCS ranking of ``regions``; the launch outlook reads ``capacity_checker``.
+
+    A shape does not let an idle node stand in for a launch, so the outlook is
+    read; by default from a checker that reads nothing.
+    """
+    with (
+        patch.object(checker, "get_all_regions_capacity", return_value=regions),
+        patch(
+            "cli.capacity.multi_region.CapacityChecker",
+            return_value=capacity_checker or _unread_outlook_checker(),
+        ),
+    ):
+        return checker.recommend_region_for_job(backend=BACKEND_PCS, **kwargs)
+
+
+def test_pcs_instance_type_filters_headroom_per_matching_group() -> None:
+    checker = _checker()
+    cpu = PcsNodeGroup(_CPU_GROUP, "cpu", "ACTIVE", ["c6i.large"], 0, 16, running=0)
+    gpu = PcsNodeGroup(_GPU_GROUP, "gpu", "ACTIVE", ["p5.48xlarge"], 0, 2, running=1)
+    full = PcsNodeGroup(_GPU_GROUP, "gpu", "ACTIVE", ["p5.48xlarge"], 0, 2, running=2)
+    regions = [
+        _region("us-east-1", pcs=_shaped_pcs(cpu, gpu)),
+        # Most total headroom, but none of it is p5: 500 for the matching groups being full.
+        _region("us-west-2", pcs=_shaped_pcs(cpu, cpu, full)),
+        _region("eu-west-1", pcs=_shaped_pcs(cpu)),
+    ]
+    result = _recommend_shaped(checker, regions, instance_type="p5.48xlarge")
+    assert [r["region"] for r in result["all_regions"]] == ["us-east-1", "us-west-2"]
+    assert [r["score"] for r in result["all_regions"]] == [0.0, 500.0]
+    best, full_region = result["all_regions"]
+    assert (best["matching_node_groups"], best["matching_headroom"]) == (["gpu"], 1)
+    assert best["required_instances"] == 1
+    # The unfiltered keys keep their meaning.
+    assert (best["headroom"], full_region["headroom"]) == (17, 32)
+    assert full_region["exhausted"] is True
+    assert result["ineligible_regions"] == [
+        {"region": "eu-west-1", "reason": "no PCS compute node group launches p5.48xlarge"}
+    ]
+    assert result["reason"] == (
+        "PCS cluster ACTIVE, 1 of 18 compute nodes launched, 17 more can launch, "
+        "1 more instances can launch in gpu (needs 1), no pending Slurm jobs, 3 idle Slurm nodes, "
+        "EC2 launch outlook unknown (no signal was read)"
+    )
+    # Without a shape the same Regions rank on total headroom, as before.
+    plain = _recommend_shaped(checker, regions)
+    assert [r["region"] for r in plain["all_regions"]] == ["us-west-2", "us-east-1", "eu-west-1"]
+    assert "matching_headroom" not in plain["all_regions"][0]
+
+
+def test_pcs_gpu_count_needs_enough_instances_of_a_gpu_type() -> None:
+    checker = _checker()
+    gpus = {"c6i.large": 0, "p5.48xlarge": 8, "g6.xlarge": 1, "p6.new": None}
+    mixed = PcsNodeGroup(_GPU_GROUP, "gpu", "ACTIVE", ["c6i.large", "p5.48xlarge"], 0, 3, 1)
+    regions = [
+        _region("us-east-1", pcs=_shaped_pcs(mixed)),
+        _region(
+            "us-west-2", pcs=_shaped_pcs(PcsNodeGroup("g", "g6", "ACTIVE", ["g6.xlarge"], 0, 4, 0))
+        ),
+        # A GPU count EC2 could not give: headroom for the shape unknown.
+        _region(
+            "eu-west-1", pcs=_shaped_pcs(PcsNodeGroup("n", "new", "ACTIVE", ["p6.new"], 0, 4, 0))
+        ),
+        _region(
+            "ap-south-1",
+            pcs=_shaped_pcs(PcsNodeGroup("c", "cpu", "ACTIVE", ["c6i.large"], 0, 4, 0)),
+        ),
+    ]
+    with patch.object(checker, "_ml_gpu_lookup", return_value=gpus.get):
+        result = _recommend_shaped(checker, regions, gpu_count=16)
+    by_region = {r["region"]: r for r in result["all_regions"]}
+    # 16 GPUs are two p5 instances; the group can still launch two.
+    assert by_region["us-east-1"]["required_instances"] == 2
+    assert by_region["us-east-1"]["matching_headroom"] == 2
+    assert by_region["us-east-1"]["score"] == 0.0
+    # 16 one-GPU instances against room for 4.
+    assert by_region["us-west-2"]["required_instances"] == 16
+    assert by_region["us-west-2"]["exhausted"] is True
+    assert by_region["eu-west-1"]["matching_headroom"] is None
+    assert by_region["eu-west-1"]["score"] == 1000.0
+    assert result["region"] == "us-east-1"
+    assert result["ineligible_regions"] == [
+        {
+            "region": "ap-south-1",
+            "reason": "no PCS compute node group launches an instance type with GPUs",
+        }
+    ]
+    # min_gpus is the same ask under its older name.
+    with patch.object(checker, "_ml_gpu_lookup", return_value=gpus.get):
+        assert _recommend_shaped(checker, regions, min_gpus=16)["region"] == "us-east-1"
+
+
+def test_pcs_shape_with_unreadable_groups_keeps_the_region_with_its_penalty() -> None:
+    checker = _checker()
+    unread = _shaped_pcs(unavailable=["nodes"])
+    unread.headroom = unread.max_nodes = None
+    unknown_max = _shaped_pcs(PcsNodeGroup("g", "gpu", "ACTIVE", ["p5.48xlarge"], 0, None, 0))
+    regions = [_region("us-east-1", pcs=unread), _region("us-west-2", pcs=unknown_max)]
+    result = _recommend_shaped(checker, regions, instance_type="p5.48xlarge")
+    by_region = {r["region"]: r for r in result["all_regions"]}
+    assert "matching_headroom" not in by_region["us-east-1"]
+    # The unknown maximum already costs the nodes signal; the shape adds nothing.
+    assert by_region["us-west-2"]["matching_headroom"] is None
+    assert [by_region[r]["score"] for r in ("us-east-1", "us-west-2")] == [1000.0, 1000.0]
+    assert result["region"] == "us-east-1"
+    assert result["reason"].startswith("PCS cluster ACTIVE, node groups unreadable, ")
+    result = _recommend_shaped(checker, regions[1:], instance_type="p5.48xlarge")
+    assert result["reason"] == (
+        "PCS cluster ACTIVE, 0 compute nodes launched, headroom unknown, "
+        "unknown more instances can launch in gpu (needs 1), no pending Slurm jobs, "
+        "3 idle Slurm nodes, EC2 launch outlook unknown (no signal was read)"
+    )
+
+
+def test_pcs_reason_names_inactive_groups() -> None:
+    checker = _checker()
+    pcs = _shaped_pcs(
+        PcsNodeGroup("a", "cpu", "ACTIVE", ["c6i.large"], 0, 2, 0),
+        PcsNodeGroup("b", "", "DELETING", ["c6i.large"], 0, 2, 0),
+    )
+    result = _recommend_shaped(checker, [_region("us-east-1", pcs=pcs)])
+    assert result["reason"] == (
+        "PCS cluster ACTIVE, 0 of 4 compute nodes launched, 2 more can launch, "
+        "node groups not ACTIVE: b, no pending Slurm jobs, 3 idle Slurm nodes"
+    )
+
+
+def test_pcs_shape_ignores_an_unrelated_groups_unknown_maximum() -> None:
+    checker = _checker()
+    # The CPU group's maximum is unknown (the ``nodes`` signal); the p5 group's is known.
+    pcs = _shaped_pcs(
+        PcsNodeGroup("c", "cpu", "ACTIVE", ["c6i.large"], 0, None, 0),
+        PcsNodeGroup("p", "p5", "ACTIVE", ["p5.48xlarge"], 0, 4, 1),
+    )
+    assert pcs.unavailable_signals == ["nodes"]
+    region = _region("us-east-1", pcs=pcs)
+    [entry] = _recommend_shaped(checker, [region], instance_type="p5.48xlarge")["all_regions"]
+    assert (entry["matching_headroom"], entry["score"]) == (3, 0.0)
+    assert entry["unavailable_scored_signals"] == 0
+    # Unshaped, the same unknown maximum still costs the Region the signal.
+    [plain] = _recommend_shaped(checker, [region])["all_regions"]
+    assert (plain["score"], plain["unavailable_scored_signals"]) == (1000.0, 1)
+
+
+def test_pcs_shape_matches_the_instance_type_case_insensitively() -> None:
+    checker = _checker()
+    pcs = _shaped_pcs(PcsNodeGroup("p", "p5", "ACTIVE", ["p5.48xlarge"], 0, 2, 0))
+    result = _recommend_shaped(
+        checker, [_region("us-east-1", pcs=pcs)], instance_type="P5.48XLarge"
+    )
+    assert result["all_regions"][0]["matching_node_groups"] == ["p5"]
+
+
+def test_pcs_reason_says_unknown_for_an_inactive_groups_unknown_maximum() -> None:
+    checker = _checker()
+    pcs = _shaped_pcs(
+        PcsNodeGroup("c", "cpu", "ACTIVE", ["c6i.large"], 0, 4, 1),
+        PcsNodeGroup("p", "p5", "UPDATING", ["p5.48xlarge"], 0, None, 0),
+    )
+    # A group that is not ACTIVE adds no headroom, so the headroom stays known.
+    assert (pcs.max_nodes, pcs.headroom, pcs.unavailable_signals) == (None, 3, [])
+    result = _recommend_shaped(checker, [_region("us-east-1", pcs=pcs)])
+    assert result["reason"].startswith(
+        "PCS cluster ACTIVE, 1 of unknown compute nodes launched, 3 more can launch, "
+        "node groups not ACTIVE: p5, "
+    )
+
+
+def test_pcs_gpu_count_ignores_full_groups_when_others_have_room() -> None:
+    checker = _checker()
+    gpus = {"p5.4xlarge": 1, "g7e.2xlarge": 1, "g7e.48xlarge": 8}
+    full_p5 = PcsNodeGroup("a", "p5-small", "ACTIVE", ["p5.4xlarge"], 0, 0, 0)
+    full_g7e = PcsNodeGroup("b", "g7e-small", "ACTIVE", ["g7e.2xlarge"], 0, 0, 0)
+    big = PcsNodeGroup("c", "g7e-big", "ACTIVE", ["g7e.48xlarge"], 0, 6, 0)
+    unknown = PcsNodeGroup("d", "unk", "ACTIVE", ["g7e.2xlarge"], 0, None, 0)
+    regions = [
+        _region("us-east-1", pcs=_shaped_pcs(full_p5, full_g7e, big)),
+        # Every matching group is full: the smallest type still sets the size.
+        _region("us-west-2", pcs=_shaped_pcs(full_p5, full_g7e)),
+        # Unknown headroom may be room, so its 1-GPU type stays in the set.
+        _region("eu-west-1", pcs=_shaped_pcs(unknown, big)),
+    ]
+    with patch.object(checker, "_ml_gpu_lookup", return_value=gpus.get):
+        result = _recommend_shaped(checker, regions, gpu_count=8)
+    by_region = {r["region"]: r for r in result["all_regions"]}
+    assert by_region["us-east-1"]["required_instances"] == 1
+    assert by_region["us-east-1"]["exhausted"] is False
+    assert by_region["us-west-2"]["required_instances"] == 8
+    assert by_region["us-west-2"]["exhausted"] is True
+    assert by_region["eu-west-1"]["required_instances"] == 8
+    assert result["region"] == "us-east-1"
+
+
+def test_pcs_gpu_count_leaves_a_full_group_out_when_another_has_unknown_headroom() -> None:
+    checker = _checker()
+    gpus = {"p5.4xlarge": 1, "g7e.48xlarge": 8}
+    full = PcsNodeGroup("a", "full-1gpu", "ACTIVE", ["p5.4xlarge"], 0, 0, 0)
+    unknown = PcsNodeGroup("d", "unknown-8gpu", "ACTIVE", ["g7e.48xlarge"], 0, None, 0)
+    regions = [_region("us-east-1", pcs=_shaped_pcs(full, unknown))]
+    with patch.object(checker, "_ml_gpu_lookup", return_value=gpus.get):
+        result = _recommend_shaped(checker, regions, gpu_count=8)
+    ranked = result["all_regions"][0]
+    assert ranked["matching_node_groups"] == ["full-1gpu", "unknown-8gpu"]
+    # The full 1-GPU group is left out; the unknown-headroom 8-GPU type sizes
+    # the request as one instance and may yet have room.
+    assert ranked["required_instances"] == 1
+    assert ranked["matching_headroom"] is None
+    assert ranked["exhausted"] is False
+    assert ranked["score"] == 1000.0
+    assert result["reason"] == (
+        "PCS cluster ACTIVE, 0 compute nodes launched, headroom unknown, "
+        "unknown more instances can launch in full-1gpu, unknown-8gpu (needs 1), "
+        "no pending Slurm jobs, 3 idle Slurm nodes, EC2 launch outlook unknown (no signal was read)"
+    )
+
+
+def test_pcs_shape_reads_the_launch_outlook_of_the_matching_groups_and_type_only() -> None:
+    checker = _checker()
+    cpu = PcsNodeGroup(_CPU_GROUP, "cpu", "ACTIVE", ["c6i.large"], 0, 16, 0, "SPOT")
+    gpu = PcsNodeGroup(
+        _GPU_GROUP, "gpu", "ACTIVE", ["g6e.12xlarge", "p5.48xlarge"], 0, 2, 0, "SPOT"
+    )
+    # Three idle nodes, which need not be p5 nodes, so the outlook is still read.
+    regions = [_region("us-east-1", pcs=_shaped_pcs(cpu, gpu))]
+    capacity_checker = _launch_checker({"us-east-1": 9})
+    result = _recommend_shaped(
+        checker, regions, capacity_checker=capacity_checker, instance_type="p5.48xlarge"
+    )
+    outlook = result["launch_outlook"]
+    assert outlook["outlook"] == "good"
+    assert [group["name"] for group in outlook["groups"]] == ["gpu"]
+    assert [read["instance_type"] for read in outlook["groups"][0]["readings"]] == ["p5.48xlarge"]
+    capacity_checker.get_spot_placement_score.assert_called_once_with(
+        "p5.48xlarge", "us-east-1", target_capacity=1
+    )
+    assert result["reason"].endswith(
+        ", EC2 launch outlook good (node group gpu, p5.48xlarge: "
+        "Spot placement score 9 of 10 for pool multi-gpu-4x)"
+    )
+    # Without a shape the idle nodes need no launch, and EC2 is not asked.
+    plain = _recommend_shaped(checker, regions, capacity_checker=capacity_checker)
+    assert plain["launch_outlook"]["outlook"] == "not_assessed"
+    assert capacity_checker.get_spot_placement_score.call_count == 1
+
+
+def test_pcs_shape_error_is_truthful_when_pcs_is_deployed() -> None:
+    checker = _checker()
+    cpu = PcsNodeGroup("c", "cpu", "ACTIVE", ["c6i.large"], 0, 4, 0)
+    regions = [_region("us-east-1", pcs=_shaped_pcs(cpu))]
+    with pytest.raises(NoEligibleRegionError) as excinfo:
+        _recommend_shaped(checker, regions, instance_type="c7a.4xlarge")
+    message = str(excinfo.value)
+    assert "No deployed Region" not in message
+    assert "Turn on pcs" not in message
+    assert "no PCS compute node group launches c7a.4xlarge" in message
+    assert "--instance-type" in message
+    assert excinfo.value.ineligible == [
+        {"region": "us-east-1", "reason": "no PCS compute node group launches c7a.4xlarge"}
+    ]
+
+
+def test_pcs_not_deployed_error_keeps_its_wording_with_a_shape() -> None:
+    checker = _checker()
+    with pytest.raises(NoEligibleRegionError, match="No deployed Region runs AWS PCS") as excinfo:
+        _recommend_shaped(checker, [_region("us-east-1")], instance_type="c7a.4xlarge")
+    assert "Turn on pcs in cdk.json" in str(excinfo.value)

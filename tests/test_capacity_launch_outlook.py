@@ -85,7 +85,7 @@ def _group(
     purchase_option: str = "ONDEMAND",
     types: tuple[str, ...] = ("c6i.large",),
     *,
-    max_nodes: int = 4,
+    max_nodes: int | None = 4,
     running: int | None = 0,
 ) -> PcsNodeGroup:
     return PcsNodeGroup(
@@ -159,6 +159,40 @@ def test_a_region_that_needs_no_launch_is_not_assessed(pcs: PcsCapacity, summary
     assert outlook == LaunchOutlook("not_assessed", summary=summary)
     # No checker is built, so EC2 is never asked.
     factory.assert_not_called()
+
+
+def test_a_group_whose_maximum_is_unknown_may_launch_so_it_is_read() -> None:
+    checker = _StubChecker(estimates={(_REGION, "c6i.large"): _estimate("high")})
+    reader, _factory = _reader(checker)
+    # The groups were read; ``nodes`` says only that one maximum is unknown.
+    pcs = _pcs(_group("cpu", max_nodes=None), unavailable=("nodes",))
+    outlook = reader.region_outlook(_REGION, pcs)
+    assert (outlook.outlook, outlook.best_group) == ("good", "cpu")
+    assert outlook.groups[0].headroom is None
+    assert checker.estimate_calls == [("c6i.large", _REGION, {})]
+
+
+def test_a_shape_reads_only_its_groups_and_type_and_an_idle_node_does_not_spare_it() -> None:
+    checker = _StubChecker(estimates={(_REGION, "p5.48xlarge"): _estimate("medium")})
+    reader, _factory = _reader(checker)
+    pcs = _pcs(
+        _group("cpu"),
+        _group("gpu", types=("g6e.12xlarge", "p5.48xlarge")),
+        idle=3,
+    )
+    outlook = reader.region_outlook(_REGION, pcs, node_groups=["gpu"], instance_type="P5.48xlarge")
+    assert (outlook.outlook, outlook.best_group) == ("fair", "gpu")
+    assert [group.name for group in outlook.groups] == ["gpu"]
+    assert checker.estimate_calls == [("p5.48xlarge", _REGION, {})]
+
+
+def test_a_type_the_group_does_not_list_is_named_as_not_known() -> None:
+    checker = _StubChecker()
+    reader, _factory = _reader(checker)
+    outlook = reader.region_outlook(_REGION, _pcs(_group("cpu")), instance_type="p5.48xlarge")
+    assert (outlook.outlook, outlook.penalty) == ("unknown", 0.0)
+    assert outlook.not_known == ["cpu: PCS lists no p5.48xlarge instance type for the group"]
+    assert checker.estimate_calls == []
 
 
 def test_spot_score_bands() -> None:

@@ -22,7 +22,11 @@ its instances:
 
 A Region with an idle Slurm node needs no launch, so it is not assessed and
 costs no EC2 call. Nor is a Region whose node groups could not be read or can
-launch no more instances: the ranking already penalises both.
+launch no more instances: the ranking already penalises both. A node group
+whose maximum is unknown may still launch, so it is read. A shape-aware
+ranking (``--instance-type`` or a GPU count) reads only the node groups that
+match the shape, and only the asked-for type of each; an idle node does not
+spare it the read, since the node need not be of that shape.
 
 The Region's outlook is the best among its node groups, since Slurm work can
 go to any group that can still launch; a group's outlook is the best among
@@ -42,7 +46,7 @@ many distinct configurations in a rolling 24 hours (``MaxConfigLimitExceeded``).
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -150,8 +154,8 @@ class GroupOutlook:
 
     name: str
     purchase_option: str
-    #: Instances the group may still launch.
-    headroom: int
+    #: Instances the group may still launch; ``None`` when its maximum is unknown.
+    headroom: int | None
     outlook: str
     readings: list[SignalReading] = field(default_factory=list)
     #: Why the group has no reading at all (its purchase option, or no type).
@@ -287,22 +291,42 @@ class LaunchOutlookReader:
             self._checker = self._checker_factory()
         return self._checker
 
-    def region_outlook(self, region: str, pcs: PcsCapacity) -> LaunchOutlook:
-        """The EC2 launch outlook of the Region's PCS cluster (see the module docstring)."""
-        if pcs.slurm_idle_nodes:
+    def region_outlook(
+        self,
+        region: str,
+        pcs: PcsCapacity,
+        *,
+        node_groups: Collection[str] | None = None,
+        instance_type: str | None = None,
+    ) -> LaunchOutlook:
+        """The EC2 launch outlook of the Region's PCS cluster (see the module docstring).
+
+        ``node_groups`` names the groups a shape-aware ranking matched (each
+        group's name, or its id when it has none): only they are read, and an
+        idle Slurm node does not stand in for a launch. ``instance_type``
+        limits each group's reading to that type.
+        """
+        if pcs.slurm_idle_nodes and node_groups is None:
             return LaunchOutlook(
                 OUTLOOK_NOT_ASSESSED, summary="an idle Slurm node can take new work"
             )
-        if "nodes" in pcs.unavailable_signals:
+        if not pcs.node_groups and "nodes" in pcs.unavailable_signals:
             return LaunchOutlook(
                 OUTLOOK_NOT_ASSESSED, summary="the compute node groups could not be read"
             )
-        launchable = [group for group in pcs.node_groups if group.headroom > 0]
+        launchable = [
+            group
+            for group in pcs.node_groups
+            if (node_groups is None or (group.name or group.id) in node_groups)
+            and (group.headroom is None or group.headroom > 0)
+        ]
         if not launchable:
             return LaunchOutlook(
                 OUTLOOK_NOT_ASSESSED, summary="no compute node group can launch more instances"
             )
-        groups, best = _read_until_good(self._group_outlook(region, group) for group in launchable)
+        groups, best = _read_until_good(
+            self._group_outlook(region, group, instance_type) for group in launchable
+        )
         outlook = LaunchOutlook(
             OUTLOOK_UNKNOWN,
             summary="no EC2 signal was read for a node group that can launch",
@@ -316,8 +340,13 @@ class LaunchOutlookReader:
             outlook.summary = _reading_summary(best)
         return outlook
 
-    def _group_outlook(self, region: str, group: PcsNodeGroup) -> GroupOutlook:
-        """A node group's outlook from the signal its purchase option reads."""
+    def _group_outlook(
+        self, region: str, group: PcsNodeGroup, instance_type: str | None = None
+    ) -> GroupOutlook:
+        """A node group's outlook from the signal its purchase option reads.
+
+        ``instance_type`` limits the reading to that one of the group's types.
+        """
         assessed = GroupOutlook(group.name, group.purchase_option, group.headroom, OUTLOOK_UNKNOWN)
         if group.purchase_option == SPOT_PURCHASE_OPTION:
             read = self._spot_reading
@@ -333,13 +362,20 @@ class LaunchOutlookReader:
                 f"no EC2 signal is read for purchase option {group.purchase_option}"
             )
             return assessed
-        assessed.readings, best = _read_until_good(
-            read(region, instance_type) for instance_type in group.instance_types
-        )
+        types = [
+            name
+            for name in group.instance_types
+            if instance_type is None or name.lower() == instance_type.lower()
+        ]
+        assessed.readings, best = _read_until_good(read(region, name) for name in types)
         if best is not None:
             assessed.outlook = best.outlook
         elif not assessed.readings:
-            assessed.not_known = "PCS lists no instance type for the group"
+            assessed.not_known = (
+                f"PCS lists no {instance_type} instance type for the group"
+                if instance_type and group.instance_types
+                else "PCS lists no instance type for the group"
+            )
         return assessed
 
     def _pool_scores(
