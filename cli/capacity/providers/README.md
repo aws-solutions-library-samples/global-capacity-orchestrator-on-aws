@@ -1,7 +1,7 @@
 # Capacity Providers
 
 The interface for read-only capacity sources behind `gco capacity providers` and `gco capacity provider NAME`: the contract a provider implements, the registry that finds GCO's own providers and those installed Python packages register, and the built-in `runai` provider.
-A provider reports capacity that GCO does not schedule (a partner's scheduler, an on-premises cluster, another cloud); it never submits work, and its rows never enter the AWS Region ranking ([ADR 0007](../../../docs/adr/0007-capacity-provider-interface.md)).
+A provider reports capacity that GCO does not schedule (a partner's scheduler, an on-premises cluster, another cloud); it never submits work, and its rows never enter the AWS Region ranking ([ADR 0008](../../../docs/adr/0008-capacity-provider-interface.md)).
 
 ## Table of Contents
 

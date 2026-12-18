@@ -83,7 +83,7 @@ Anything else, including no history, leaves the market signals to decide (`_asse
 
 A capacity source that GCO does not schedule (a partner's scheduler, an on-premises cluster, another cloud) can be read through [`providers/`](providers/README.md) without a change to GCO: a Python package registers a provider in the `gco.capacity_providers` entry-point group, `gco capacity providers` lists it and `gco capacity provider NAME` runs it.
 Run:ai is the built-in provider `runai`.
-A provider's rows are observations only, like Run:ai's: only `cli/commands/capacity_cmd.py` imports `providers/`, so no ranking code reads them and they never enter the Region ranking above ([ADR 0007](../../docs/adr/0007-capacity-provider-interface.md)).
+A provider's rows are observations only, like Run:ai's: only `cli/commands/capacity_cmd.py` imports `providers/`, so no ranking code reads them and they never enter the Region ranking above ([ADR 0008](../../docs/adr/0008-capacity-provider-interface.md)).
 
 ## Adding a New Signal
 

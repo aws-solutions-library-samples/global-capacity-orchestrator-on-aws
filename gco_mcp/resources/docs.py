@@ -1529,6 +1529,23 @@ DOC_METADATA: dict[str, dict[str, str | list[str]]] = {
         ],
         "related": ["CLI", "MAINTENANCE", "CUSTOMIZATION"],
     },
+    "WORKSPACES_APPLICATIONS": {
+        "summary": "Amazon WorkSpaces Applications (formerly AppStream 2.0, API namespace appstream) through gco workspaces capacity and connect only, with the operator's own credentials and no deployed component or MCP tool: a local JSON allowlist of Region, fleet, stack, application and fleet type; per-fleet-type capacity (ALWAYS_ON Available service-reported and able to trail a new session, so it can overstate idle capacity; ON_DEMAND capacity starts on connect and is not running compute at read time, ELASTIC no pool, multi-session slots) with unknown never read as zero and capacity_reserved always false; short-lived CreateStreamingURL for a user ID derived from the caller's STS identity, printed on stdout and redacted from logs; no fallback and no fleet lifecycle.",
+        "topics": ["capacity", "integrations", "security"],
+        "keywords": [
+            "workspaces applications",
+            "appstream",
+            "appstream 2.0",
+            "streaming url",
+            "fleet",
+            "always-on",
+            "on-demand",
+            "elastic fleet",
+            "virtual desktop",
+            "read-only",
+        ],
+        "related": ["CLI", "RUNAI"],
+    },
     "NITRO_SANDBOXES": {
         "summary": "AWS Nitro Sandboxes on EKS 1.36+: each pod in its own VM for untrusted code. --sandbox isolated on gco jobs submit, submit-sqs, submit-direct and submit-queue (and the MCP submit tools) sets runtimeClassName: isolated-sandbox on every pod template; the submission paths reject sandboxed pods that request GPUs, Neuron or EFA, set hostNetwork or hostUsers: false, put sandbox annotations on the workload instead of the pod template, or name a RuntimeClass the cluster lacks; gco-cluster-queue covers the eks.amazonaws.com/nitro-sandbox slot; confidential-sandbox manifests pass through with their Cedar policy and an explicit automountServiceAccountToken.",
         "topics": ["jobs", "security", "eks"],

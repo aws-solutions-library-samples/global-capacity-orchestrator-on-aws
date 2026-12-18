@@ -711,6 +711,7 @@ modules = [
     "test_webhook_dispatcher.py",
     "test_webhook_job_watch.py",
     "test_workload_metrics_grant.py",
+    "test_workspaces_applications.py",
     "test_yaml_parsing_limits.py",
 ]
 

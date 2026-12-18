@@ -121,7 +121,7 @@ the secret to another host.
 
 Run:ai is also the built-in provider `runai` of the
 [capacity provider interface](../cli/capacity/providers/README.md)
-([ADR 0007](adr/0007-capacity-provider-interface.md)), which
+([ADR 0008](adr/0008-capacity-provider-interface.md)), which
 `gco capacity providers` lists next to any provider an installed package adds.
 `gco capacity provider runai` reads through the same reader, with the same
 `GCO_RUNAI_*` configuration and the same numbers, and takes this command's

@@ -1081,7 +1081,7 @@ class TestReadmeExample:
 
 
 # ---------------------------------------------------------------------------
-# The boundary (docs/adr/0007-capacity-provider-interface.md)
+# The boundary (docs/adr/0008-capacity-provider-interface.md)
 # ---------------------------------------------------------------------------
 
 

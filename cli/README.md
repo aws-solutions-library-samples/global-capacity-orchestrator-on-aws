@@ -40,6 +40,7 @@ The `gco` command-line interface for managing GCO infrastructure, jobs, inferenc
 | `upgrade.py` | Whole-deployment upgrade engine behind `gco upgrade`: release-tag resolution, `cdk.json`-preserving checkout, local install and dev-image refresh, and the scale-to-zero / deploy-all stack cycle |
 | `cost_analytics.py` | Athena-backed Kubernetes cost analytics (`gco costs k8s ...`) |
 | `vector_store.py` | Operator client for the vector store (`gco vector`) |
+| `workspaces_applications.py` | Allowlisted Amazon WorkSpaces Applications fleets (`gco workspaces`): read-only capacity per fleet type and short-lived streaming URLs for the caller's own user ID, never logged (ADR 0007) |
 | `cluster_tunnel.py` | Shared helpers for reaching a possibly-private EKS API endpoint (`gco cluster tunnel`) |
 | `cluster_doctor.py` | Diagnosis of the three layers of cluster access: reachability, authentication, authorization (`gco cluster doctor`) |
 | `eks_capabilities.py` | Configured-vs-live view of the [EKS Capabilities](../docs/EKS_CAPABILITIES.md) (AWS-managed ACK and kro) on a regional cluster: cdk.json intent merged with `ListCapabilities`/`DescribeCapability`, drift sentences, unmanaged capabilities (`gco stacks capabilities status`) |
@@ -98,6 +99,7 @@ Click command definitions that wire CLI flags to the business logic above.
 | `upgrade_cmd.py` | `gco upgrade` |
 | `vector_cmd.py` | `gco vector ...` |
 | `webhooks_cmd.py` | `gco webhooks ...` |
+| `workspaces_cmd.py` | `gco workspaces ...` |
 
 ### capacity/
 

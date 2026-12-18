@@ -16,7 +16,7 @@ Rows are observations only. Nothing in the contract submits or changes work,
 and no row reaches the AWS Region ranking (``recommend-region``), the capacity
 scoring or a job path: only the ``gco capacity providers`` and ``gco capacity
 provider`` commands import this package (``tests/test_capacity_providers.py``
-guards it; docs/adr/0007-capacity-provider-interface.md records why). A value
+guards it; docs/adr/0008-capacity-provider-interface.md records why). A value
 the source did not report is ``None``, never 0.
 
 A failure the user can act on (missing configuration, a refused credential, an

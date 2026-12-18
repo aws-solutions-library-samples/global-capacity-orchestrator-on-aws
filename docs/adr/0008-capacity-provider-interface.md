@@ -1,4 +1,4 @@
-# 0007. A provider interface for read-only capacity sources
+# 0008. A provider interface for read-only capacity sources
 
 - **Status:** Accepted
 - **Date:** 2026-12-17
