@@ -38,6 +38,7 @@ from .templates_cmd import templates
 from .upgrade_cmd import upgrade
 from .vector_cmd import vector
 from .webhooks_cmd import webhooks
+from .workspaces_cmd import workspaces
 
 __all__ = [
     "analytics",
@@ -73,4 +74,5 @@ __all__ = [
     "upgrade",
     "vector",
     "webhooks",
+    "workspaces",
 ]

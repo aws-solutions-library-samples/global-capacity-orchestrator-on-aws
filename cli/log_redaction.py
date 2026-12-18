@@ -53,6 +53,10 @@ _SECRET_KEYS = (
     "access_token",
     "refresh_token",
     "id_token",
+    # Amazon WorkSpaces Applications (appstream) CreateStreamingURL's answer,
+    # a bearer link into a user's session (`gco workspaces connect`).
+    "StreamingURL",
+    "streaming_url",
 )
 _SECRET_KEY_ALTERNATION = "|".join(_SECRET_KEYS)
 
@@ -101,6 +105,14 @@ _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (
         re.compile(r"""(x-slurm-user-token['"]?\s*[:=]\s*b?['"]?)[^'"\s,}]+""", re.IGNORECASE),
         rf"\1{REDACTED}",
+    ),
+    # A WorkSpaces Applications streaming URL wherever it appears on its own
+    # (``https://appstream2.<region>.aws.amazon.com/authenticate?parameters=...``,
+    # and endpoint spellings such as ``appstream2-fips.``):
+    # the query string is what opens the session.
+    (
+        re.compile(r"""(https://appstream2[a-z-]*\.[A-Za-z0-9.-]+/authenticate)\?[^\s'"<>]*"""),
+        rf"\1?{REDACTED}",
     ),
     # Credentials spelled the way the AWS config file and environment spell them.
     (re.compile(r"(aws_secret_access_key\s*[=:]\s*)\S+", re.IGNORECASE), rf"\1{REDACTED}"),
