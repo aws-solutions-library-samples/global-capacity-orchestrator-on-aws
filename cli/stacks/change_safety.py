@@ -83,6 +83,16 @@ STATEFUL_RESOURCE_TYPES: frozenset[str] = frozenset(
     }
 )
 
+#: Custom resources whose provider keeps the resource on every update: it
+#: answers ``Update`` with the physical ID CloudFormation sent, so a change to
+#: their properties never replaces them, whatever ``Replacement`` the change set
+#: reports. ``HelmInstallCharts`` is the regional stack's add-on convergence
+#: trigger (``gco/stacks/regional/manifests.py``): its ``DeploymentTimestamp``
+#: changes on every deploy, and its provider, ``lambda/helm-orchestrator``, only
+#: starts a state machine execution and keeps the ID
+#: (``tests/test_helm_orchestrator_handler.py``, ``test_preserves_existing_physical_id``).
+IN_PLACE_CUSTOM_RESOURCES: frozenset[str] = frozenset({"HelmInstallCharts"})
+
 #: The prefix of a custom resource type a template names itself, such as
 #: ``Custom::S3AutoDeleteObjects``.
 CUSTOM_RESOURCE_TYPE_PREFIX = "Custom::"
@@ -279,8 +289,11 @@ def _classify(
             continue
         logical_id = prefix + str(resource.get("LogicalResourceId") or "unnamed")
         resource_type = str(resource.get("ResourceType") or "")
-        in_place = _in_place(resource, _replacement_causes(resource)) or (
-            str(resource.get("LogicalResourceId") or "") in keeping
+        raw_id = str(resource.get("LogicalResourceId") or "")
+        in_place = (
+            _in_place(resource, _replacement_causes(resource))
+            or raw_id in keeping
+            or _updated_by_a_provider_that_keeps_it(resource, raw_id)
         )
         if resource_type == NESTED_STACK_TYPE:
             nested_count, nested_blocking = _classify_nested_stack(
@@ -344,6 +357,16 @@ def _judge(
         return None
     causes = _replacement_causes(resource)
     return _blocking(resource, logical_id, resource_type, _reason(resource, causes), causes)
+
+
+def _updated_by_a_provider_that_keeps_it(resource: Mapping[str, Any], logical_id: str) -> bool:
+    """Whether ``resource`` is a :data:`IN_PLACE_CUSTOM_RESOURCES` entry that only gets updated."""
+    return (
+        logical_id in IN_PLACE_CUSTOM_RESOURCES
+        and resource.get("ResourceType") == "AWS::CloudFormation::CustomResource"
+        and resource.get("Action") == "Modify"
+        and resource.get("Replacement") in ("False", "Conditional")
+    )
 
 
 def _reference(detail: Any) -> tuple[str, str] | None:

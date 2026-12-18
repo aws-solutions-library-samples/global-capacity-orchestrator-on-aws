@@ -628,6 +628,48 @@ def test_a_conditional_that_another_change_can_carry_out_blocks(
     assert verdict.blocking[0].replacement == "Conditional"
 
 
+def _convergence_trigger(
+    action: str = "Modify",
+    replacement: str = "Conditional",
+    *,
+    logical_id: str = "HelmInstallCharts",
+    resource_type: str = "AWS::CloudFormation::CustomResource",
+) -> dict[str, Any]:
+    return _change(
+        action,
+        resource_type,
+        replacement=replacement,
+        logical_id=logical_id,
+        details=[_detail("DeploymentTimestamp", "Conditionally"), _reference("Provider.Arn")],
+    )
+
+
+def test_the_convergence_trigger_updated_on_every_deploy_is_in_place() -> None:
+    assert classify_change_set([_provider(), _convergence_trigger()]).safe is True
+    assert classify_change_set([_convergence_trigger(replacement="False")]).safe is True
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param(_convergence_trigger("Remove"), id="removed"),
+        pytest.param(_convergence_trigger(replacement="True"), id="replaced"),
+        pytest.param(_convergence_trigger(logical_id="OtherCharts"), id="another-custom-resource"),
+        pytest.param(_convergence_trigger(resource_type="Custom::Helm"), id="another-type"),
+    ],
+)
+def test_only_the_convergence_trigger_updated_in_place_is_exempt(change: dict[str, Any]) -> None:
+    assert classify_change_set([_provider(), change]).safe is False
+
+
+def test_the_in_place_custom_resources_are_what_the_regional_stack_creates() -> None:
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parents[1] / "gco/stacks/regional/manifests.py").read_text()
+    for logical_id in change_safety.IN_PLACE_CUSTOM_RESOURCES:
+        assert f'"{logical_id}"' in source
+
+
 def test_resources_that_refer_to_each_other_keep_nothing() -> None:
     changes = [
         _custom(_reference("Second.Arn"), logical_id="First"),
