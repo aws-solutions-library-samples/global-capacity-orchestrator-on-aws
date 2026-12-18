@@ -263,6 +263,22 @@ def spot_prices(config: Any, instance_type: Any, region: Any, days: Any) -> None
         raise GCOError(f"Failed to get spot prices: {e}") from e
 
 
+def _neuron_core_detail(device: dict[str, Any]) -> str:
+    """`` (8 cores v3)`` for one Neuron device line, from what EC2 reports.
+
+    EC2 gives no NeuronCore detail for the Neuron devices it lists under
+    ``GpuInfo`` (trn3's Trainium3), so a count or version it did not report
+    is left out rather than printed as ``None``; with neither, the line has
+    no detail.
+    """
+    parts = []
+    if device.get("core_count") is not None:
+        parts.append(f"{device['core_count']} cores")
+    if device.get("core_version") is not None:
+        parts.append(f"v{device['core_version']}")
+    return f" ({' '.join(parts)})" if parts else ""
+
+
 @capacity.command("instance-info")
 @click.argument("instance_type")
 @click.option(
@@ -339,8 +355,7 @@ def instance_info(config: Any, instance_type: Any, region: Any) -> None:
             )
             for device in info.neuron_devices:
                 print(
-                    f"    {device.get('count')}x {device.get('name')} "
-                    f"({device.get('core_count')} cores v{device.get('core_version')})"
+                    f"    {device.get('count')}x {device.get('name')}{_neuron_core_detail(device)}"
                 )
         if info.inference_accelerators:
             print(f"\n  Inferentia:    {info.inference_accelerator_count} accelerators")

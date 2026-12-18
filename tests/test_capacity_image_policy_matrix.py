@@ -301,7 +301,7 @@ class TestInstanceInfoRendering:
             "96 cores x 2 threads",
             "Intel @ 3.2 GHz",
             "8x NVIDIA H100",
-            "Neuron",
+            "    2x Neuron (4 cores v2)\n",
             "Inferentia",
             "max 32 interfaces",
             "Network cards:    4",
@@ -313,6 +313,71 @@ class TestInstanceInfoRendering:
         ):
             assert fragment in result.output
         checker.get_instance_info.assert_called_once_with("p5.48xlarge", region="us-east-1")
+
+    def test_a_neuron_device_ec2_lists_under_gpu_info_prints_no_core_detail(self) -> None:
+        """trn3's Trainium3 devices come from GpuInfo, which has no NeuronCore detail.
+
+        The record is EC2's trn3.48xlarge (December 2026), trimmed: the table
+        printed ``16x Trainium3 (None cores vNone)``.
+        """
+        from cli.capacity import instance_type_info_from_ec2
+        from cli.main import cli
+
+        checker = MagicMock()
+        checker.get_instance_info.return_value = instance_type_info_from_ec2(
+            {
+                "InstanceType": "trn3.48xlarge",
+                "VCpuInfo": {"DefaultVCpus": 192},
+                "MemoryInfo": {"SizeInMiB": 2097152},
+                "ProcessorInfo": {"SupportedArchitectures": ["x86_64"]},
+                "GpuInfo": {
+                    "Gpus": [
+                        {
+                            "Name": "Trainium3",
+                            "Manufacturer": "Annapurna",
+                            "Count": 16,
+                            "MemoryInfo": {"SizeInMiB": 147456},
+                        }
+                    ],
+                    "TotalGpuMemoryInMiB": 2359296,
+                },
+            },
+            region="us-east-2",
+        )
+        with patch("cli.commands.capacity_cmd.get_capacity_checker", return_value=checker):
+            result = CliRunner().invoke(
+                cli, ["capacity", "instance-info", "trn3.48xlarge", "-r", "us-east-2"]
+            )
+
+        assert result.exit_code == 0, result.output
+        assert "  Neuron:        16 devices, 2304.0 GiB total\n" in result.output
+        # The whole line: no core detail after the name.
+        assert "    16x Trainium3\n" in result.output
+        assert "None cores" not in result.output
+        assert "vNone" not in result.output
+        assert "GPUs:" not in result.output
+
+    @pytest.mark.parametrize(
+        ("core_count", "core_version", "detail"),
+        [
+            (8, 3, " (8 cores v3)"),
+            (8, None, " (8 cores)"),
+            (None, 3, " (v3)"),
+            (None, None, ""),
+        ],
+    )
+    def test_a_neuron_line_shows_only_the_core_detail_ec2_reports(
+        self, core_count: int | None, core_version: int | None, detail: str
+    ) -> None:
+        from cli.commands.capacity_cmd import _neuron_core_detail
+
+        device = {
+            "name": "Trainium2",
+            "count": 16,
+            "core_count": core_count,
+            "core_version": core_version,
+        }
+        assert _neuron_core_detail(device) == detail
 
     def test_structured_output_forwards_dataclass_without_table(self) -> None:
         from cli.main import cli
