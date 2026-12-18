@@ -567,8 +567,19 @@ class Scan:
         return created
 
     def skip(self, surface: Surface, reason: str) -> None:
+        """Skip a section, which makes the scan incomplete (every skippable one is in COMPLETENESS_SKIPS)."""
         surface.skip = reason
         say(f"  {reason}")
+        self.skipped_line(surface.title, reason)
+
+    @staticmethod
+    def skipped_line(what: str, reason: str) -> None:
+        """The ``INCOMPLETE:`` log line of a skipped check, which the workflow's failure points at.
+
+        Unlike :meth:`incomplete`, a skip is not an incomplete lookup: the
+        section's own skip makes the scan incomplete.
+        """
+        print(f"  INCOMPLETE: {what} skipped: {reason}", file=sys.stderr, flush=True)
 
     def aws_credentials(self) -> bool:
         """The credential preflight every AWS-backed section repeats."""
@@ -1668,7 +1679,7 @@ class Scan:
             )
             return
         files: list[str] = []
-        for name in ("template", "helpers", "readme"):
+        for name in ("template", "values", "helpers", "readme"):
             text = lib.fetch_hma_upstream_file(name)
             if text is None:
                 self.skip(
@@ -1677,10 +1688,12 @@ class Scan:
                 )
                 return
             files.append(text)
-        template, helpers, readme = files
-        upstream_nvidia = joined(lib.hma_instance_types(template, "health-monitoring-agent"))
+        template, chart_values, helpers, readme = files
+        upstream_nvidia = joined(
+            lib.hma_instance_types(template, "health-monitoring-agent", chart_values)
+        )
         upstream_neuron = joined(
-            lib.hma_instance_types(template, "health-monitoring-agent-non-nvidia")
+            lib.hma_instance_types(template, "health-monitoring-agent-non-nvidia", chart_values)
         )
         upstream_tag = lib.hma_default_tag(helpers)
         upstream_regions = joined(lib.hma_readme_regions(readme))
@@ -1690,16 +1703,40 @@ class Scan:
                 "The HyperPod chart answered without its instance-type lists, default image tag or Region list (the chart layout changed).",
             )
             return
+        self._daemonset_drift(
+            surface, lib.extract_hma_daemonsets(manifest), lib.hma_daemonsets(template)
+        )
         self._instance_type_drift(surface, "health-monitoring-agent", nvidia, upstream_nvidia)
         self._instance_type_drift(
             surface, "health-monitoring-agent-non-nvidia", neuron, upstream_neuron
         )
         if tag != upstream_tag:
             say(f"  - HEALTH_MONITORING_AGENT_TAG: {tag} -> {upstream_tag}")
+            # A release can need template changes as well as its tag.
             surface.results.add(
-                f"HEALTH_MONITORING_AGENT_TAG ({config})|{tag}|{upstream_tag}|bump the tag"
+                f"HEALTH_MONITORING_AGENT_TAG ({config})|{tag}|{upstream_tag}|"
+                "bump the tag; compare the release's chart templates"
             )
         self._region_drift(surface, config, regions, upstream_regions)
+
+    @staticmethod
+    def _daemonset_drift(surface: Surface, ours: list[str], upstream: list[str]) -> None:
+        """One row when upstream runs a DaemonSet GCO's copy does not, or the other way round."""
+        added = ", ".join(name for name in upstream if name not in ours)
+        removed = ", ".join(name for name in ours if name not in upstream)
+        if not added and not removed:
+            return
+        actions = []
+        if added:
+            actions.append(f"add {added}")
+        if removed:
+            actions.append(f"remove {removed}")
+        action = "; ".join(actions)
+        say(f"  - DaemonSets: {len(ours)} -> {len(upstream)} ({action})")
+        surface.results.add(
+            f"DaemonSets (51-hyperpod-health-monitoring-agent.yaml)|{len(ours)} DaemonSets|"
+            f"{len(upstream)} DaemonSets|{action}"
+        )
 
     @staticmethod
     def _instance_type_drift(surface: Surface, daemonset: str, ours: str, upstream: str) -> None:
@@ -2537,6 +2574,7 @@ class Scan:
                 "ec2:DescribeRegions and ec2:DescribeInstanceTypes); offline policy validation still ran."
             )
             say(f"  {self.accelerator_skip}")
+            self.skipped_line("The online accelerator catalog check", self.accelerator_skip)
         else:
             online_count = self._online_catalog()
         surface.fixed_count = offline_count + online_count
@@ -3114,13 +3152,14 @@ class Scan:
             [
                 "GCO installs the HyperPod health-monitoring agent from a copy of the",
                 "HyperPod team's chart (`aws/sagemaker-hyperpod-cli`,",
-                "`helm_chart/HyperPodHelmChart/charts/health-monitoring-agent`): the two",
-                "DaemonSets' instance-type lists in",
+                "`helm_chart/HyperPodHelmChart/charts/health-monitoring-agent`): the",
+                "DaemonSets and their instance-type lists in",
                 "`lambda/kubectl-applier-simple/manifests/51-hyperpod-health-monitoring-agent.yaml`,",
                 "and the agent image tag (`HEALTH_MONITORING_AGENT_TAG`) and per-Region ECR",
                 "accounts (`HEALTH_MONITORING_AGENT_ACCOUNTS`) in `gco/hyperpod_config.py`.",
                 "A type missing from a list runs without the agent, so HyperPod never sees",
-                "its faults; a new tag carries the team's detector fixes; a new Region is",
+                "its faults; a new tag carries the team's detector fixes and can come with",
+                "template changes (compare the release's chart templates); a new Region is",
                 "one more place HyperPod can be enabled. Apply the action, keeping the",
                 "lists in the order upstream writes them, then re-run the live release",
                 "validation (it deploys and proves the HyperPod backend).",

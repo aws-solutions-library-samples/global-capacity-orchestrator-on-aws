@@ -2099,10 +2099,12 @@ def fetch_pcs_slurm_versions() -> list[str]:
 HMA_UPSTREAM_RAW_BASE_DEFAULT = (
     "https://raw.githubusercontent.com/aws/sagemaker-hyperpod-cli/main/helm_chart"
 )
-#: The chart's DaemonSet template (the instance-type lists), its helpers (the
-#: default image tag) and the chart readme (the Region table).
+#: The chart's DaemonSet template (the DaemonSets and their instance-type
+#: lists), its values file (the lists the template takes from it), its helpers
+#: (the default image tag) and the chart readme (the Region table).
 HMA_UPSTREAM_PATHS = {
     "template": "HyperPodHelmChart/charts/health-monitoring-agent/templates/health-monitoring-agent.yaml",
+    "values": "HyperPodHelmChart/charts/health-monitoring-agent/values.yaml",
     "helpers": "HyperPodHelmChart/charts/health-monitoring-agent/templates/_helpers.tpl",
     "readme": "readme.md",
 }
@@ -2113,7 +2115,7 @@ def hma_upstream_raw_base() -> str:
 
 
 def fetch_hma_upstream_file(name: str) -> str | None:
-    """The named raw upstream file (``template``, ``helpers`` or ``readme``).
+    """The named raw upstream file (``template``, ``values``, ``helpers`` or ``readme``).
 
     None on a transport or HTTP failure or an unknown name, so the caller
     skips the section instead of comparing against an empty page.
@@ -2133,22 +2135,54 @@ _INLINE_VALUES = re.compile(r"^[ \t]*values:[ \t]*\[(.*)\][ \t]*$")
 _BLOCK_VALUES = re.compile(r"^[ \t]*values:[ \t]*$")
 _LIST_ITEM = re.compile(r"^[ \t]*-[ \t]*(\S+)[ \t]*$")
 _NEXT_KEY = re.compile(r"^[ \t]*-[ \t]*key:")
+#: A template line that writes a list from the chart's values file:
+#: ``{{- toYaml .Values.<key> | nindent <n> }}``.
+_VALUES_LIST = re.compile(
+    r"^[ \t]*\{\{-?[ \t]*toYaml[ \t]+\.Values\.([A-Za-z0-9_]+)[ \t]*\|[ \t]*nindent[ \t]+\d+[ \t]*-?\}\}[ \t]*$"
+)
 
 
-def hma_instance_types(text: str, daemonset: str) -> list[str]:
+def _daemonset_documents(text: str) -> Iterator[tuple[str, str]]:
+    """``(name, document)`` for each named DaemonSet of a manifest or chart template, in order."""
+    for document in re.split(r"^---[ \t]*$", text, flags=re.MULTILINE):
+        if not re.search(r"^kind:[ \t]*DaemonSet[ \t]*$", document, re.MULTILINE):
+            continue
+        name = re.search(r"^  name:[ \t]*(\S+)[ \t]*$", document, re.MULTILINE)
+        if name:
+            yield name.group(1).strip(_QUOTES), document
+
+
+def hma_daemonsets(text: str) -> list[str]:
+    """The names of the DaemonSets in a manifest or chart template, in file order."""
+    return [name for name, _ in _daemonset_documents(text)]
+
+
+def hma_values_list(text: str, key: str) -> list[str]:
+    """The top-level list ``key`` of a chart's values file; empty when it is absent or not a list."""
+    try:
+        import yaml
+
+        document = yaml.safe_load(text)
+    except Exception:
+        return []
+    value = document.get(key) if isinstance(document, dict) else None
+    return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
+
+
+def hma_instance_types(text: str, daemonset: str, chart_values: str = "") -> list[str]:
     """The ``node.kubernetes.io/instance-type`` values of a DaemonSet's required node affinity.
 
     A text scan rather than a YAML load, because the upstream copy is a Helm
     template (``{{ .Values.namespace }}``) no YAML parser accepts, and both
     files write the list the same way: the ``- key:`` line, then ``values:``
     with one item per line (an inline ``values: [...]`` list is read too).
-    Empty when the DaemonSet or the list is absent.
+    The upstream template takes its lists from the chart's values file
+    (``{{- toYaml .Values.nvidiaInstanceTypes | nindent 22 }}``, since the
+    1.0.3557.0 agent release); such a line is read from ``chart_values``, the
+    text of that file. Empty when the DaemonSet or the list is absent.
     """
-    for document in re.split(r"^---[ \t]*$", text, flags=re.MULTILINE):
-        if not re.search(r"^kind:[ \t]*DaemonSet[ \t]*$", document, re.MULTILINE):
-            continue
-        name = re.search(r"^  name:[ \t]*(\S+)[ \t]*$", document, re.MULTILINE)
-        if not name or name.group(1).strip(_QUOTES) != daemonset:
+    for name, document in _daemonset_documents(text):
+        if name != daemonset:
             continue
         lines = document.splitlines()
         start = next(
@@ -2169,6 +2203,10 @@ def hma_instance_types(text: str, daemonset: str) -> list[str]:
                 break
             if _BLOCK_VALUES.fullmatch(lines[index]):
                 for item_line in lines[index + 1 :]:
+                    reference = _VALUES_LIST.fullmatch(item_line)
+                    if reference:
+                        values.extend(hma_values_list(chart_values, reference.group(1)))
+                        continue
                     item = _LIST_ITEM.fullmatch(item_line)
                     if not item:
                         break
@@ -2184,6 +2222,12 @@ def extract_hma_instance_types(path: str | Path, daemonset: str) -> list[str]:
     """:func:`hma_instance_types` of a file; empty for a missing one."""
     text = read_text(path) if Path(path).is_file() else None
     return hma_instance_types(text, daemonset) if text is not None else []
+
+
+def extract_hma_daemonsets(path: str | Path) -> list[str]:
+    """:func:`hma_daemonsets` of a file; empty for a missing one."""
+    text = read_text(path) if Path(path).is_file() else None
+    return hma_daemonsets(text) if text is not None else []
 
 
 def hma_default_tag(text: str) -> str:
