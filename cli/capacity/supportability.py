@@ -11,7 +11,7 @@ Storage invariants:
   top-level ``instance_type`` attribute, so the existing ``by-timestamp`` GSI
   and history readers do not see it;
 * the scored type is ``scored_instance_type``;
-* status/data reads use ``Query`` only, which is also what the MCP role grants;
+* status/data reads use ``Query`` only; they never scan the table or an index;
 * exact amount lookup only: no next-above, lower-amount, or interpolation;
 * failed collection never changes the complete-snapshot pointer.
 """
@@ -563,7 +563,7 @@ def unavailable_document(
     """Stable-shape answer for a transient read failure.
 
     The feature is not claimed disabled and no exception text is included, so
-    nothing from the failing call reaches an MCP host.
+    nothing from the failing call is exposed in the document.
     """
     document = base_document(instance_type, region, amount, market=market)
     document["state"] = "read_unavailable"

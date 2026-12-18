@@ -926,8 +926,7 @@ class GCOGlobalStack(Stack):
             iam.PolicyStatement(
                 effect=iam.Effect.ALLOW,
                 actions=["dynamodb:Query", "dynamodb:PutItem", "dynamodb:BatchWriteItem"],
-                # Query-only reads keep the MCP role's existing permissions
-                # sufficient; no index grant is needed.
+                # The CLI reader uses Query only; no index grant is needed.
                 resources=[self.capacity_history_table.table_arn],
             )
         )
