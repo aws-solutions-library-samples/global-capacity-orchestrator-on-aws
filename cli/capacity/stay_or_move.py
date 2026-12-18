@@ -854,16 +854,39 @@ def _break_even_line(option: Option, stay: str) -> str:
     )
 
 
+def _no_recommendation(plan: StayOrMove, stay: Option | None) -> str:
+    """Why there is no recommendation, and the cheapest move that has a total."""
+    if stay is None:
+        return "Recommendation: none, no option's total is known."
+    if stay.wait_basis == WAIT_UNKNOWN and plan.wait_source == "capacity_blocks":
+        why = f"no Capacity Block for the job was found in {stay.region}"
+    elif stay.wait_basis == WAIT_UNKNOWN:
+        why = f"the wait in {stay.region} is not known"
+    else:
+        why = f"staying in {stay.region} cannot be priced"
+    line = f"Recommendation: none, since {why}"
+    moves = [o for o in plan.options if not o.holds_data and o.total_usd is not None]
+    if moves:
+        cheapest = min(moves, key=lambda option: (option.total_usd or 0.0, option.region))
+        when = format_days(cheapest.start_days or 0.0)
+        line += (
+            f"; the cheapest move is to {cheapest.region}, at {_usd(cheapest.total_usd)}, "
+            f"starting {when if when == 'now' else 'in ' + when}"
+        )
+    known = any(
+        o.break_even in (BREAK_EVEN_DAYS, BREAK_EVEN_ANY_WAIT, BREAK_EVEN_NEVER)
+        for o in plan.options
+    )
+    if known and stay.wait_basis == WAIT_UNKNOWN:
+        line += "; the break-even waits above say how long a wait still favours staying"
+    return line + "."
+
+
 def _recommendation_line(plan: StayOrMove) -> str:
     best = plan.option(plan.recommended_region)
     stay = plan.option(plan.stay_region)
     if best is None:
-        if stay is None:
-            return "Recommendation: none, no option's total is known."
-        return (
-            f"Recommendation: none until the wait in {stay.region} is known; the break-even "
-            "waits above say how long a wait still favours staying."
-        )
+        return _no_recommendation(plan, stay)
     total = _usd(best.total_usd)
     if stay is None:
         return f"Recommendation: {best.region}, the cheapest of the Regions compared at {total}."

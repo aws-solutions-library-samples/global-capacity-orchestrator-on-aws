@@ -552,7 +552,15 @@ def test_the_reason_phrase(
 
 @pytest.mark.parametrize(
     ("gb", "text"),
-    [(0.0, "0.0 GB"), (0.44, "0.4 GB"), (12.5, "12.5 GB"), (120.4, "120 GB"), (1234.5, "1,234 GB")],
+    [
+        (0.0, "0.0 GB"),
+        (0.004, "under 0.1 GB"),
+        (0.05, "0.1 GB"),
+        (0.44, "0.4 GB"),
+        (12.5, "12.5 GB"),
+        (120.4, "120 GB"),
+        (1234.5, "1,234 GB"),
+    ],
 )
 def test_format_gb(gb: float, text: str) -> None:
     assert format_gb(gb) == text

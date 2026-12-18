@@ -329,8 +329,15 @@ def pcs_page(reply, finish):
     )
 
 
-def hma_daemonset(name):
-    """One DaemonSet of the upstream chart's template, rebuilt from the tree's copy."""
+#: The values-file list each DaemonSet of the upstream template takes its types from.
+HMA_VALUES_KEYS = {
+    "health-monitoring-agent": "nvidiaInstanceTypes",
+    "health-monitoring-agent-non-nvidia": "neuronInstanceTypes",
+}
+
+
+def hma_daemonset(name, selector, operator="In"):
+    """One DaemonSet of the upstream chart's template, its types written from ``selector``."""
     mode = env("FAKE_HMA", "ok")
     body = (
         f"---\napiVersion: apps/v1\nkind: DaemonSet\nmetadata:\n  name: {name}\n"
@@ -343,27 +350,39 @@ def hma_daemonset(name):
     else:
         body += (
             "                  - key: node.kubernetes.io/instance-type\n"
-            "                    operator: In\n                    values:\n"
+            f"                    operator: {operator}\n                    values:\n"
+            f"                      {{{{- toYaml {selector} | nindent 22 }}}}\n"
         )
-        for index, itype in enumerate(catalog_values("hma-type", name)):
-            if index == 0:
-                if mode == "retire":
-                    continue
-                if DRIFT:
-                    body += f"                      - {bump(itype)}\n"
-            body += f"                      - {itype}\n"
     return body + (
         f"      containers:\n        - name: {name}\n"
         '          image: {{ include "health-monitoring-agent.imageUri" . }}\n'
     )
 
 
-def hma_files(url, reply, finish):
-    """The HyperPod team's chart: the template, the helpers and the readme.
+def hma_values():
+    """The chart's values file: each DaemonSet's instance types, rebuilt from the tree's copy."""
+    mode = env("FAKE_HMA", "ok")
+    text = 'namespace: "aws-hyperpod"\nimageTag: ""\n'
+    for daemonset, key in HMA_VALUES_KEYS.items():
+        text += f"# Instance types that run the {daemonset} DaemonSet.\n{key}:\n"
+        for index, itype in enumerate(catalog_values("hma-type", daemonset)):
+            if index == 0:
+                if mode == "retire":
+                    continue
+                if DRIFT:
+                    text += f"  - {bump(itype)}\n"
+            text += f"  - {itype}\n"
+    return text
 
-    FAKE_DRIFT=1 adds one type to each list (the first, one generation
-    newer), bumps the tag and adds a Region; FAKE_HMA=retire drops the first
-    type of each list; =account-moved changes the first Region's account;
+
+def hma_files(url, reply, finish):
+    """The HyperPod team's chart: the template, the values file, the helpers and the readme.
+
+    The template takes its instance-type lists from the values file, as the
+    chart does since the 1.0.3557.0 agent release. FAKE_DRIFT=1 adds one
+    type to each list (the first, one generation newer), a third DaemonSet,
+    bumps the tag and adds a Region; FAKE_HMA=retire drops the first type of
+    each list; =account-moved changes the first Region's account;
     =region-dropped leaves the last Region out; =no-lists answers a template
     without the affinities; =fail refuses every file.
     """
@@ -372,7 +391,18 @@ def hma_files(url, reply, finish):
         reply("404", "")
         sys.exit(22)
     if url.endswith("templates/health-monitoring-agent.yaml"):
-        finish("200", (hma_daemonset("health-monitoring-agent") + hma_daemonset("health-monitoring-agent-non-nvidia")).rstrip("\n"))
+        template = "".join(
+            hma_daemonset(daemonset, f".Values.{key}") for daemonset, key in HMA_VALUES_KEYS.items()
+        )
+        if DRIFT:
+            template += hma_daemonset(
+                "health-monitoring-agent-non-accelerated",
+                "(concat .Values.nvidiaInstanceTypes .Values.neuronInstanceTypes)",
+                operator="NotIn",
+            )
+        finish("200", template.rstrip("\n"))
+    if url.endswith("health-monitoring-agent/values.yaml"):
+        finish("200", hma_values().rstrip("\n"))
     if url.endswith("templates/_helpers.tpl"):
         tag = answer("hma-tag", "default", "1.0.0.0_1.0.0.0")
         finish(
@@ -1617,6 +1647,7 @@ def test_a_checkout_whose_pins_are_all_current_and_consistent_scans_clean_and_co
         r"aws ssm get-parameters-by-path --path /aws/service/pcs/ami --recursive --region us-east-1",
         r"aws ec2 describe-images --owners amazon --region us-east-1 --filters Name=name,Values=aws-pcs-sample_ami-\*",
         r"curl https://raw\.githubusercontent\.com/aws/sagemaker-hyperpod-cli/main/helm_chart/HyperPodHelmChart/charts/health-monitoring-agent/templates/health-monitoring-agent\.yaml$",
+        r"curl https://raw\.githubusercontent\.com/aws/sagemaker-hyperpod-cli/main/helm_chart/HyperPodHelmChart/charts/health-monitoring-agent/values\.yaml$",
         r"curl https://raw\.githubusercontent\.com/aws/sagemaker-hyperpod-cli/main/helm_chart/HyperPodHelmChart/charts/health-monitoring-agent/templates/_helpers\.tpl$",
         r"curl https://raw\.githubusercontent\.com/aws/sagemaker-hyperpod-cli/main/helm_chart/readme\.md$",
     ):
@@ -1700,13 +1731,14 @@ DRIFT_CONSOLE = (
     "  - kind node image (kindest/node): v1.37.0 -> v1.37.1",
     "Found 2 offline accelerator policy finding(s).",
     "Found 2 live EC2 catalog drift finding(s).",
-    # The agent copy: a newer type at the head of each list, a newer tag,
-    # and a Region the readme now publishes to.
+    # The agent copy: a DaemonSet it lacks, a newer type at the head of each
+    # list, a newer tag, and a Region the readme now publishes to.
+    "  - DaemonSets: 2 -> 3 (add health-monitoring-agent-non-accelerated)",
     "  - health-monitoring-agent instance types: 2 -> 3 (add ml.p6.48xlarge)",
     "  - health-monitoring-agent-non-nvidia instance types: 2 -> 3 (add ml.trn2.32xlarge)",
     "  - HEALTH_MONITORING_AGENT_TAG: 1.0.2710.0_1.0.501.0 -> 2.0.2710.0_1.0.501.0",
     "  - HEALTH_MONITORING_AGENT_ACCOUNTS: 2 -> 3 Regions (add eu-south-2)",
-    "HyperPod health agent:    4",
+    "HyperPod health agent:    5",
     "Incomplete lookups:       0",
     "  - ap-southeast-7: public Region without coordinates on the dashboard map — Asia Pacific (Thailand) (TH, TH-10)",
 )
@@ -1732,9 +1764,10 @@ DRIFT_REPORT = (
     "| valkey | 9 | 10 |",
     "| [Dashboard Region Coordinates](#dashboard-region-coordinates) | 1 update(s) | routine |",
     "| ap-southeast-7 | Asia Pacific (Thailand) (TH, TH-10) | missing from REGION_COORDINATES | add the metro's (latitude, longitude) to REGION_COORDINATES in cli/dashboard/regions.py |",
-    "| [HyperPod Health Monitoring Agent](#hyperpod-health-monitoring-agent) | 4 update(s) | routine |",
+    "| [HyperPod Health Monitoring Agent](#hyperpod-health-monitoring-agent) | 5 update(s) | routine |",
+    "| DaemonSets (51-hyperpod-health-monitoring-agent.yaml) | 2 DaemonSets | 3 DaemonSets | add health-monitoring-agent-non-accelerated |",
     "| health-monitoring-agent nodeAffinity (51-hyperpod-health-monitoring-agent.yaml) | 2 instance types | 3 instance types | add ml.p6.48xlarge |",
-    "| HEALTH_MONITORING_AGENT_TAG (gco/hyperpod_config.py) | 1.0.2710.0_1.0.501.0 | 2.0.2710.0_1.0.501.0 | bump the tag |",
+    "| HEALTH_MONITORING_AGENT_TAG (gco/hyperpod_config.py) | 1.0.2710.0_1.0.501.0 | 2.0.2710.0_1.0.501.0 | bump the tag; compare the release's chart templates |",
     "| HEALTH_MONITORING_AGENT_ACCOUNTS (gco/hyperpod_config.py) | 2 Regions | 3 Regions | add eu-south-2 |",
     "re-run the live release",
     "| SLURM_IMAGE_TAG (gco/slurm_config.py) | 26.05.5-ubuntu24.04 | 26.05.5-ubuntu25.04 |",
@@ -1855,7 +1888,7 @@ def test_one_release_newer_on_every_surface_produces_a_complete_drift_report_wit
     assert (tag["current"], tag["upstream"], tag["action"]) == (
         "1.0.2710.0_1.0.501.0",
         "2.0.2710.0_1.0.501.0",
-        "bump the tag",
+        "bump the tag; compare the release's chart templates",
     )
     assert len([record for record in findings["surfaces"] if record["count"] > 0]) >= 18
     # What is embedded is the document itself.
@@ -1890,6 +1923,9 @@ def test_without_aws_credentials_every_credential_dependent_section_is_skipped_a
         "PCS scripts and AMIs:     (skipped)",
         "Accelerator catalog:      0 (online skipped)",
         "No drift was found in completed checks, but the scan is incomplete.",
+        # Each skip has the INCOMPLETE line the workflow's failure points at.
+        "INCOMPLETE: EKS Add-ons skipped: No AWS credentials available (scan needs eks:DescribeAddonVersions)",
+        "INCOMPLETE: The online accelerator catalog check skipped: No AWS credentials available for the online EC2 catalog check",
     )
     assert (run.outputs["has_drift"], run.outputs["scan_complete"]) == ("false", "false")
     assert (
@@ -2794,6 +2830,7 @@ def test_the_hyperpod_agent_check_reports_retired_types_and_a_moved_account_and_
         run.output,
         "The HyperPod chart answered without its instance-type lists, default image tag or Region list (the chart layout changed).",
         "HyperPod health agent:    (skipped)",
+        "INCOMPLETE: HyperPod Health Monitoring Agent skipped: The HyperPod chart answered without",
     )
     assert run.outputs["scan_complete"] == "false"
     assert re.search(
@@ -3441,7 +3478,25 @@ def test_region_drift_reads_blank_lists_as_no_drift() -> None:
     )
     driver.Scan._region_drift(surface, "gco/hyperpod_config.py", "", "")
     driver.Scan._instance_type_drift(surface, "health-monitoring-agent", "a\nb", "b\na")
+    driver.Scan._daemonset_drift(surface, ["a", "b"], ["b", "a"])
     assert surface.count == 0
+
+
+def test_daemonset_drift_names_the_daemonsets_to_add_and_to_remove(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    surface = driver.Surface(
+        "HyperPod Health Monitoring Agent", driver.ROUTINE, "pin|current|upstream|action"
+    )
+    driver.Scan._daemonset_drift(surface, ["a", "b"], ["a", "c", "d"])
+    driver.Scan._daemonset_drift(surface, ["a", "b"], ["a"])
+    assert surface.results.rows() == [
+        "DaemonSets (51-hyperpod-health-monitoring-agent.yaml)|2 DaemonSets|3 DaemonSets|add c, d; remove b",
+        "DaemonSets (51-hyperpod-health-monitoring-agent.yaml)|2 DaemonSets|1 DaemonSets|remove b",
+    ]
+    out = capsys.readouterr().out
+    assert "  - DaemonSets: 2 -> 3 (add c, d; remove b)" in out
+    assert "  - DaemonSets: 2 -> 1 (remove b)" in out
 
 
 def test_a_dockerfile_pin_without_an_upstream_reads_as_a_failed_lookup(

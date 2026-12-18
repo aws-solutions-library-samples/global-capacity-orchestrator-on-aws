@@ -1180,7 +1180,7 @@ jobs:
       # can fail here until this pin moves. The monthly deps scan reports
       # newer releases; tests/test_partition_synthesis.py checks the job ran
       # exactly this version.
-      CFN_LINT_VERSION: "1.61.0"
+      CFN_LINT_VERSION: "1.64.0"
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.

@@ -2429,6 +2429,9 @@ Removing an association, or the file system, drops the changes automatic export 
 The `gco-fsx-storage` claims mount the whole file system, so a job that mounts one at `/scratch`, as in [Using FSx in Jobs](#using-fsx-in-jobs), sees `/datasets` at `/scratch/datasets`.
 A managed [AWS PCS](PCS.md) cluster in the Region mounts the same file system at `/scratch` too (with the default `storage.scratch: auto`), so its nodes see `/datasets` at `/scratch/datasets` as well.
 `gco stacks fsx status` lists the associations with their defaults filled in, and `gco stacks fsx enable` keeps the list as it is.
+FSx creates each association's directory owned by `root` with mode `0755`, so a job that runs as another user can read an imported directory but cannot write into an export directory until a directory there is made writable for it.
+An init container that runs as `root` with every capability dropped can make one, since `root` owns the directory: `mkdir -p /scratch/results/<job> && chmod 1777 /scratch/results/<job>`, after which the job's own containers write there and FSx exports what they write.
+`gco jobs submit` accepts such an init container (`job_validation_policy.manifest_security_policy.block_run_as_root` is `false` by default), but refuses one that adds capabilities, such as the `CHOWN` the init container of `examples/fsx-lustre-job.yaml` adds for `gco jobs submit-direct`.
 
 ### Using FSx in Jobs
 

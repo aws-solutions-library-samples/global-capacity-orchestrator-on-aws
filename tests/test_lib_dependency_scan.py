@@ -3930,6 +3930,133 @@ def test_the_committed_agent_manifest_splits_gpu_and_neuron_types(in_repo: Path)
     assert not set(nvidia) & set(neuron)
     assert all(re.search(r"^ml\.(p|g|gr)\d", itype) for itype in nvidia)
     assert all(re.search(r"^ml\.(trn|inf)\d", itype) for itype in neuron)
+    assert lib.extract_hma_daemonsets(HMA_MANIFEST) == [
+        "health-monitoring-agent",
+        "health-monitoring-agent-non-nvidia",
+    ]
+
+
+#: Shaped like the upstream template since the 1.0.3557.0 agent release: the
+#: lists come from the values file, and a third DaemonSet excludes both.
+HMA_VALUES_TEMPLATE = """---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: health-monitoring-agent
+spec:
+  template:
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node.kubernetes.io/instance-type
+                    operator: In
+                    values:
+                      {{- toYaml .Values.nvidiaInstanceTypes | nindent 22 }}
+      containers:
+        - name: health-monitoring-agent
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: health-monitoring-agent-non-nvidia
+spec:
+  template:
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node.kubernetes.io/instance-type
+                    operator: In
+                    values:
+                      {{- toYaml .Values.missingInstanceTypes | nindent 22 }}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: health-monitoring-agent-non-accelerated
+spec:
+  template:
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: sagemaker.amazonaws.com/compute-type
+                    operator: In
+                    values:
+                      - hyperpod
+                  - key: node.kubernetes.io/instance-type
+                    operator: NotIn
+                    values:
+                      {{- toYaml (concat .Values.nvidiaInstanceTypes .Values.neuronInstanceTypes) | nindent 22 }}
+"""
+
+HMA_VALUES = """namespace: "aws-hyperpod"
+# Instance types that run the health-monitoring-agent DaemonSet (NVIDIA GPUs).
+nvidiaInstanceTypes:
+  - ml.p5.48xlarge
+  - ml.g5.xlarge
+neuronInstanceTypes:
+  - ml.trn1.32xlarge
+notAList: ml.p5.48xlarge
+"""
+
+
+def test_a_list_the_template_takes_from_the_values_file_is_read_there() -> None:
+    assert lib.hma_instance_types(HMA_VALUES_TEMPLATE, "health-monitoring-agent", HMA_VALUES) == [
+        "ml.p5.48xlarge",
+        "ml.g5.xlarge",
+    ]
+    # A key the values file lacks, no values file, and an expression the scan
+    # does not evaluate (the non-accelerated DaemonSet's): nothing.
+    assert (
+        lib.hma_instance_types(
+            HMA_VALUES_TEMPLATE, "health-monitoring-agent-non-nvidia", HMA_VALUES
+        )
+        == []
+    )
+    assert lib.hma_instance_types(HMA_VALUES_TEMPLATE, "health-monitoring-agent") == []
+    assert (
+        lib.hma_instance_types(
+            HMA_VALUES_TEMPLATE, "health-monitoring-agent-non-accelerated", HMA_VALUES
+        )
+        == []
+    )
+
+
+def test_hma_values_list_reads_one_top_level_list_of_strings() -> None:
+    assert lib.hma_values_list(HMA_VALUES, "neuronInstanceTypes") == ["ml.trn1.32xlarge"]
+    assert lib.hma_values_list(HMA_VALUES, "notAList") == []
+    assert lib.hma_values_list(HMA_VALUES, "absent") == []
+    assert lib.hma_values_list("- nvidiaInstanceTypes\n", "nvidiaInstanceTypes") == []
+    assert lib.hma_values_list("key: [unclosed\n", "key") == []
+    assert lib.hma_values_list("key:\n  - ml.a\n  - 3\n  - {x: y}\n", "key") == ["ml.a"]
+
+
+def test_hma_daemonsets_names_each_daemonset_in_file_order(tmp_path: Path) -> None:
+    assert lib.hma_daemonsets(HMA_VALUES_TEMPLATE) == [
+        "health-monitoring-agent",
+        "health-monitoring-agent-non-nvidia",
+        "health-monitoring-agent-non-accelerated",
+    ]
+    # Other kinds are not listed, and neither is a DaemonSet whose name the
+    # scan cannot find (it reads the metadata name two spaces in).
+    template = write(tmp_path / "template.yaml", HMA_TEMPLATE)
+    assert lib.extract_hma_daemonsets(template) == [
+        "health-monitoring-agent",
+        "health-monitoring-agent-non-nvidia",
+        "health-monitoring-agent-listless",
+        "health-monitoring-agent-keyless",
+        "health-monitoring-agent-last",
+    ]
+    assert lib.hma_daemonsets("kind: DaemonSet\nmetadata:\n    name: nested\n") == []
+    assert lib.extract_hma_daemonsets(tmp_path / "missing.yaml") == []
 
 
 def test_extract_hma_default_tag(tmp_path: Path) -> None:
@@ -4004,18 +4131,20 @@ def test_fetch_hma_upstream_file_reads_one_raw_chart_file_per_name(
 ) -> None:
     base = lib.HMA_UPSTREAM_RAW_BASE_DEFAULT
     monkeypatch.delenv("HMA_UPSTREAM_RAW_BASE", raising=False)
-    files = ("health-monitoring-agent.yaml", "_helpers.tpl", "readme.md")
+    files = ("health-monitoring-agent.yaml", "values.yaml", "_helpers.tpl", "readme.md")
     answer(monkeypatch, **{name.replace(".", "__"): f"body of {name}\r\n" for name in files})
     assert lib.fetch_hma_upstream_file("template") == "body of health-monitoring-agent.yaml\n"
+    assert lib.fetch_hma_upstream_file("values") == "body of values.yaml\n"
     assert lib.fetch_hma_upstream_file("helpers") == "body of _helpers.tpl\n"
     assert lib.fetch_hma_upstream_file("readme") == "body of readme.md\n"
     assert [call[-1] for call in logged(url_curl)] == [
         f"{base}/HyperPodHelmChart/charts/health-monitoring-agent/templates/health-monitoring-agent.yaml",
+        f"{base}/HyperPodHelmChart/charts/health-monitoring-agent/values.yaml",
         f"{base}/HyperPodHelmChart/charts/health-monitoring-agent/templates/_helpers.tpl",
         f"{base}/readme.md",
     ]
     assert logged(url_curl)[0][:-1] == ["-fsSL", "--max-time", "20", *lib.SCAN_CURL_RETRY]
-    assert lib.fetch_hma_upstream_file("values") is None
+    assert lib.fetch_hma_upstream_file("chart") is None
     answer(monkeypatch)
     assert lib.fetch_hma_upstream_file("template") is None
     # A fork can point the lookup elsewhere.

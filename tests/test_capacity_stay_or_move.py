@@ -803,8 +803,9 @@ def test_the_table_says_what_is_unknown_and_each_kind_of_break_even() -> None:
         "is there now.",
     ]
     assert lines[13] == (
-        "Recommendation: none until the wait in us-east-1 is known; the break-even waits above "
-        "say how long a wait still favours staying."
+        "Recommendation: none, since the wait in us-east-1 is not known; the cheapest move is "
+        "to eu-west-1, at $2,127.56, starting now; the break-even waits above say how long a "
+        "wait still favours staying."
     )
     free = _plan(
         regions=(WEST,),
@@ -814,6 +815,25 @@ def test_the_table_says_what_is_unknown_and_each_kind_of_break_even() -> None:
     assert report_lines(free)[8] == (
         "Staying in us-east-1 costs no more than moving to us-west-2 only if capacity in "
         "us-east-1 is there now."
+    )
+
+
+def test_without_a_recommendation_the_table_says_why_and_names_the_cheapest_move() -> None:
+    blocked = _plan(
+        block_search=_blocks(us_west_2=(1.0, 2100.0)), regions=(WEST,), delay_per_day=100.0
+    )
+    assert _recommendation(report_lines(blocked)) == (
+        "Recommendation: none, since no Capacity Block for the job was found in us-east-1; the "
+        "cheapest move is to us-west-2, at $2,407.56, starting in 1 day."
+    )
+    unpriced = _plan(
+        hourly_price=lambda _type, region: None if region == EAST else 50.0,
+        wait_days=2.0,
+        regions=(WEST,),
+    )
+    assert _recommendation(report_lines(unpriced)) == (
+        "Recommendation: none, since staying in us-east-1 cannot be priced; the cheapest move is "
+        "to us-west-2, at $2,607.56, starting now."
     )
 
 

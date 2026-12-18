@@ -10,8 +10,8 @@ import os
 import sys
 import tempfile
 import threading
-from collections.abc import Sequence
-from contextlib import redirect_stdout
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager, redirect_stdout
 from contextvars import ContextVar
 from dataclasses import asdict, is_dataclass
 from datetime import datetime
@@ -103,6 +103,56 @@ def interactive_echo(message: Any = None, **kwargs: Any) -> None:
     if "err" not in kwargs and _machine_output_active():
         kwargs["err"] = True
     click.echo(message, **kwargs)
+
+
+def _point_stdout_at_stderr() -> tuple[int, int] | None:
+    """Point file descriptor 1 at stderr's descriptor; ``(stdout's, a copy of the old)``.
+
+    ``None`` when the streams have no descriptors (a test runner's), and then
+    only Python's writes are redirected.
+    """
+    try:
+        stdout_fd = sys.stdout.fileno()
+        stderr_fd = sys.stderr.fileno()
+    except AttributeError, OSError, ValueError:
+        return None
+    sys.stdout.flush()
+    saved_fd = os.dup(stdout_fd)
+    os.dup2(stderr_fd, stdout_fd)
+    return stdout_fd, saved_fd
+
+
+@contextmanager
+def progress_to_stderr() -> Iterator[None]:
+    """Send what the block writes to stdout to stderr, in JSON and YAML modes.
+
+    A command that prints one machine document after work that writes to
+    stdout (the stack manager's progress lines, and CDK, which prints each
+    stack's ARN there) runs that work in this block, so stdout holds only the
+    document. The root transaction then keeps the document's own schema
+    instead of wrapping all the text in ``{"status": "ok", "output": ...}``,
+    and on a non-zero exit it replays the document alone. Python's writes go
+    to ``sys.stderr``; when the streams have file descriptors, descriptor 1
+    points at stderr's for the block too, so child processes that inherit
+    stdout write to stderr. In table mode the block runs unchanged.
+    """
+    if not _machine_output_active():
+        yield
+        return
+    with _STDOUT_CAPTURE_LOCK:
+        stdout = sys.stdout
+        descriptors = _point_stdout_at_stderr()
+        try:
+            with redirect_stdout(sys.stderr):
+                yield
+        finally:
+            if descriptors is not None:
+                stdout_fd, saved_fd = descriptors
+                try:
+                    stdout.flush()
+                finally:
+                    os.dup2(saved_fd, stdout_fd)
+                    os.close(saved_fd)
 
 
 def _canonical_emission_text(text: str) -> str:

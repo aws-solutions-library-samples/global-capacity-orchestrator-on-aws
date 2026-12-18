@@ -532,7 +532,9 @@ def resolve_data_inputs(
 
 
 def format_gb(gb: float) -> str:
-    """``0.4 GB``, ``12.5 GB``, ``120 GB`` or ``1,234 GB``."""
+    """``0.0 GB``, ``under 0.1 GB``, ``0.4 GB``, ``12.5 GB``, ``120 GB`` or ``1,234 GB``."""
+    if 0 < gb < 0.05:
+        return "under 0.1 GB"
     return f"{gb:,.1f} GB" if gb < 100 else f"{gb:,.0f} GB"
 
 

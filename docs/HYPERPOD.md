@@ -326,7 +326,7 @@ nodes that ran a job (see [How work reaches HyperPod nodes](#how-work-reaches-hy
   `helm_chart/HyperPodHelmChart/charts/health-monitoring-agent`), which the
   helm-installer cannot consume because no chart index is published. The
   monthly `deps-scan` workflow's **HyperPod Health Monitoring Agent** surface
-  compares the two DaemonSets' instance-type lists, the pinned image tag and
+  compares the DaemonSets, their instance-type lists, the pinned image tag and
   the Region map against the chart and names what to add, remove or bump (see
   `docs/MAINTENANCE.md`).
 
