@@ -2853,7 +2853,7 @@ Since v9.12.0.
 
 ### `gco upgrade --in-place` no longer stops at custom resources whose provider updates in place
 
-Since the release after v9.12.0.
+Since v9.12.1.
 
 - **What happened.** `gco upgrade --in-place` and `gco upgrade --check --in-place` judged a custom resource unsafe whenever CloudFormation reported its replacement as `Conditional`.
   CloudFormation does that for every custom resource whose provider Lambda function changes at all, because the `ServiceToken` refers to the function's ARN, and nearly every release changes a provider function's code; a stack deployed with `gco stacks deploy -t` tags changes every resource's tags too, since the upgrade passes no tags.
@@ -2866,7 +2866,7 @@ Since the release after v9.12.0.
 
 ### `gco -o json upgrade` prints only its document on stdout
 
-Since the release after v9.12.0.
+Since v9.12.1.
 
 - **What happened.** In JSON and YAML modes, what the stack work printed went to stdout along with the document: the stack ARN CDK prints for each stack it deploys or prepares a change set for, and the stack manager's progress lines, such as the image mirror's.
   So `gco -o json upgrade`, `gco -o json upgrade --in-place` and `gco -o json upgrade --check --in-place` printed `{"status": "ok", "output": "..."}`, with those lines and the document in one string, and an in-place run that stopped printed the lines followed by the document, which does not parse as one JSON document.
