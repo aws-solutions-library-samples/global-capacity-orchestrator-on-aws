@@ -414,6 +414,7 @@ A change set is unsafe when one of its changes can delete or replace a stateful 
 One kind of `Conditional` does not count: CloudFormation also reports it for a property that takes its value from another resource (`Ref` or `Fn::GetAtt`) whenever that resource changes, even in place.
 A Lambda function whose code, environment or tags change keeps its ARN, so a custom resource whose `ServiceToken` is that ARN keeps its value and is not replaced.
 Such a property is judged to keep its value when it refers to the `Ref` or ARN of a resource that is updated in place, or to any attribute of a resource that is not changed or whose update changes only its tags and properties of this same kind.
+The regional stack's `HelmInstallCharts` custom resource, which starts the add-on convergence and changes on every deploy, is judged updated in place as well: its provider answers every update with the same physical ID, so CloudFormation never replaces it (`IN_PLACE_CUSTOM_RESOURCES`).
 Stateful means a resource that holds data, or an identity a new one does not bring back: file systems, buckets, tables, databases, caches, queues, log groups, keys, secrets, the Cognito user pool, the Studio domain, and the EKS, PCS and HyperPod clusters.
 The REST APIs (their invoke URLs), Elastic IPs, the accelerator and SNS topics (their subscriptions) count too, and so does every custom resource, whose deletion runs code that can remove what it created, such as Helm releases or a bucket's objects.
 `STATEFUL_RESOURCE_TYPES` in [`cli/stacks/change_safety.py`](../cli/stacks/change_safety.py) is the list.
@@ -2855,8 +2856,9 @@ Since the release after v9.12.0.
 
 - **What happened.** `gco upgrade --in-place` and `gco upgrade --check --in-place` judged a custom resource unsafe whenever CloudFormation reported its replacement as `Conditional`.
   CloudFormation does that for every custom resource whose provider Lambda function changes at all, because the `ServiceToken` refers to the function's ARN, and nearly every release changes a provider function's code; a stack deployed with `gco stacks deploy -t` tags changes every resource's tags too, since the upgrade passes no tags.
-  So the in-place path stopped at the first stack of almost every upgrade, naming custom resources such as `Custom::LogRetention` and `Custom::S3AutoDeleteObjects`.
+  So the in-place path stopped at the first stack of almost every upgrade, naming custom resources such as `Custom::LogRetention` and `Custom::S3AutoDeleteObjects`, and at every regional stack on `HelmInstallCharts`, which changes on every deploy.
 - **What changed.** A `Conditional` replacement caused only by properties that take their values from other resources is judged in place when those values stay: the `Ref` or ARN of a resource updated in place, or any attribute of a resource whose update changes only its tags and such properties, or that does not change.
+  The regional stack's `HelmInstallCharts`, whose `DeploymentTimestamp` changes on every deploy, is judged updated in place, since its provider never replaces it.
   Any other `Conditional`, a replacement, a removal and an unreadable change still stop the upgrade, as [In place, without a teardown](#in-place-without-a-teardown) describes.
 - **What to do.** Nothing. The change is in the CLI's check, so it applies from the CLI that runs the upgrade: `gco upgrade --in-place` from this release on, or from an earlier release by moving the checkout first, as that section shows.
   Tags given to `gco stacks deploy -t` are not carried over by `gco upgrade`; an in-place upgrade removes them, which updates every resource in place.
