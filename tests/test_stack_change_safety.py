@@ -3,7 +3,10 @@
 Table tests of :func:`cli.stacks.change_safety.classify_change_set` on
 hand-built ``DescribeChangeSet`` changes: which actions and replacements block
 for stateful and other resource types (``Conditional`` and unknown values
-block), custom resources, the properties named as the cause, nested stacks
+block), custom resources, the properties named as the cause, a ``Conditional``
+only through another resource's ``Ref`` or ARN that the change set keeps
+(in place, through a chain, or unlisted) against the ways such a resource can
+still change, nested stacks
 with and without their own change sets, changes the check cannot read, the
 summary and the JSON form, and that the production list of stateful types
 holds every type the CDK logical-ID snapshot guards.
@@ -400,6 +403,167 @@ def test_a_change_without_a_logical_id_is_named_unnamed() -> None:
     change = _change("Remove", "AWS::S3::Bucket")
     del change["ResourceChange"]["LogicalResourceId"]
     assert classify_change_set([change]).blocking[0].logical_id == "unnamed"
+
+
+# ---------------------------------------------------------------------------
+# Conditional only through another resource's ID or ARN
+# ---------------------------------------------------------------------------
+
+
+def _reference(
+    entity: str,
+    *,
+    name: str = "ServiceToken",
+    source: str = "ResourceAttribute",
+    evaluation: str = "Dynamic",
+    requires: str = "Conditionally",
+) -> dict[str, Any]:
+    """A property CloudFormation re-evaluates from another resource while the change set runs."""
+    return {
+        "Target": {"Attribute": "Properties", "Name": name, "RequiresRecreation": requires},
+        "Evaluation": evaluation,
+        "ChangeSource": source,
+        "CausingEntity": entity,
+    }
+
+
+_TAGS = {"Target": {"Attribute": "Tags", "RequiresRecreation": "Never"}, "Evaluation": "Static"}
+
+
+def _provider(replacement: str = "False", *, details: Any = None) -> dict[str, Any]:
+    """The provider function of a custom resource, modified in place by default (its tags)."""
+    return _change(
+        "Modify",
+        "AWS::Lambda::Function",
+        replacement=replacement,
+        logical_id="Provider",
+        details=[_TAGS] if details is None else details,
+    )
+
+
+def _custom(*details: dict[str, Any], logical_id: str = "AutoDelete") -> dict[str, Any]:
+    return _change(
+        "Modify",
+        "Custom::S3AutoDeleteObjects",
+        replacement="Conditional",
+        logical_id=logical_id,
+        details=list(details),
+    )
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param([_provider(), _custom(_reference("Provider.Arn"))], id="provider-in-place"),
+        pytest.param(
+            [_custom(_reference("Provider.Arn")), _provider()], id="provider-listed-after"
+        ),
+        pytest.param(
+            [_provider(), _custom(_reference("Provider", source="ResourceReference"))], id="ref"
+        ),
+        pytest.param([_custom(_reference("Unchanged.Arn"))], id="unchanged-resource"),
+        pytest.param(
+            [
+                _change("Modify", "AWS::IAM::Role", replacement="False", logical_id="Role"),
+                _provider("Conditional", details=[_reference("Role.Arn", name="Role")]),
+                _custom(_reference("Provider.Arn")),
+            ],
+            id="through-a-chain",
+        ),
+        pytest.param(
+            [
+                _provider(),
+                _change(
+                    "Modify",
+                    "AWS::S3::Bucket",
+                    replacement="False",
+                    logical_id="Bucket",
+                    details=[_reference("Provider.Arn", name="NotificationConfiguration")],
+                ),
+            ],
+            id="no-replacement-reported",
+        ),
+    ],
+)
+def test_a_conditional_only_through_ids_and_arns_that_stay_is_in_place(
+    changes: list[dict[str, Any]],
+) -> None:
+    verdict = classify_change_set(changes)
+    assert verdict.safe is True
+    assert verdict.changes == len(changes)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param(
+            [_provider("True"), _custom(_reference("Provider.Arn"))], id="provider-replaced"
+        ),
+        pytest.param(
+            [
+                _change("Dynamic", "AWS::Lambda::Function", logical_id="Provider"),
+                _custom(_reference("Provider.Arn")),
+            ],
+            id="provider-dynamic",
+        ),
+        pytest.param(
+            [
+                _provider("Conditional", details=[_detail("Code", "Conditionally")]),
+                _custom(_reference("Provider.Arn")),
+            ],
+            id="provider-may-be-replaced",
+        ),
+        pytest.param([_provider(), _custom(_reference("Provider.RoleId"))], id="other-attribute"),
+        pytest.param(
+            [_provider(), _custom(_reference("Provider.Arn", evaluation="Static"))], id="static"
+        ),
+        pytest.param(
+            [_provider(), _custom(_reference("Provider.Arn", source="DirectModification"))],
+            id="direct-modification",
+        ),
+        pytest.param(
+            [_provider(), _custom(_reference("Provider.Arn", requires="Always"))], id="always"
+        ),
+        pytest.param([_provider(), _custom(_reference(""))], id="no-entity"),
+        pytest.param(
+            [
+                _provider(),
+                _custom(_reference("Provider.Arn"), _detail("BucketName", "Conditionally")),
+            ],
+            id="another-cause",
+        ),
+        pytest.param([_provider(), _custom()], id="no-cause-given"),
+    ],
+)
+def test_a_conditional_that_another_change_can_carry_out_blocks(
+    changes: list[dict[str, Any]],
+) -> None:
+    verdict = classify_change_set(changes)
+    assert [change.logical_id for change in verdict.blocking] == ["AutoDelete"]
+    assert verdict.blocking[0].replacement == "Conditional"
+
+
+def test_resources_that_refer_to_each_other_keep_nothing() -> None:
+    changes = [
+        _custom(_reference("Second.Arn"), logical_id="First"),
+        _custom(_reference("First.Arn"), logical_id="Second"),
+    ]
+    verdict = classify_change_set(changes)
+    assert [change.logical_id for change in verdict.blocking] == ["First", "Second"]
+
+
+def test_a_nested_stack_conditional_through_an_arn_is_judged_through_its_change_set() -> None:
+    stack = _change(
+        "Modify",
+        "AWS::CloudFormation::Stack",
+        replacement="Conditional",
+        logical_id="Storage",
+        change_set_id=_NESTED_ID,
+        details=[_reference("Provider.Arn", name="Parameters")],
+    )
+    nested = {_NESTED_ID: [_change("Remove", "AWS::EFS::FileSystem", logical_id="Files")]}
+    verdict = classify_change_set([_provider(), stack], nested=nested)
+    assert [change.logical_id for change in verdict.blocking] == ["Storage/Files"]
 
 
 # ---------------------------------------------------------------------------
