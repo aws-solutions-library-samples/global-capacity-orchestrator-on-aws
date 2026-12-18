@@ -61,7 +61,6 @@ from ..feature_flags import (
     FLAG_QUOTA_REQUESTS,
     FLAG_RUNAI_CAPACITY,
     FLAG_SEMANTIC_PROGRESS,
-    FLAG_SUPPORTABILITY,
     FLAG_SWARM,
 )
 
@@ -79,7 +78,6 @@ _TOOL_GATING_TABLE: dict[str, str] = {
     "create_reservation": FLAG_CAPACITY_PURCHASE,
     "cancel_reservation": FLAG_DESTRUCTIVE_OPERATIONS,
     "runai_capacity": FLAG_RUNAI_CAPACITY,
-    "capacity_supportability": FLAG_SUPPORTABILITY,
     # gco_mcp/tools/quotas.py — quota increase requests
     "request_quota_increase": FLAG_QUOTA_REQUESTS,
     # gco_mcp/tools/models.py / storage.py / inference.py — local data upload + deletion

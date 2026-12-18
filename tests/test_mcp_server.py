@@ -230,8 +230,6 @@ class TestToolRegistration:
             expected += 6
         if "runai_capacity" in tool_names:
             expected += 1  # gated by GCO_ENABLE_RUNAI_CAPACITY
-        if "capacity_supportability" in tool_names:
-            expected += 1  # gated by GCO_ENABLE_SUPPORTABILITY
         if "request_quota_increase" in tool_names:
             expected += 1  # gated by GCO_ENABLE_QUOTA_REQUESTS
         if "mission_start" in tool_names:
@@ -553,9 +551,6 @@ class TestToolRegistration:
         # Read-only Run:ai capacity registers under GCO_ENABLE_RUNAI_CAPACITY.
         if "runai_capacity" in names:
             expected.add("runai_capacity")
-        # Capacity Manager supportability registers under GCO_ENABLE_SUPPORTABILITY.
-        if "capacity_supportability" in names:
-            expected.add("capacity_supportability")
         # Quota increase requests register under GCO_ENABLE_QUOTA_REQUESTS.
         if "request_quota_increase" in names:
             expected.add("request_quota_increase")

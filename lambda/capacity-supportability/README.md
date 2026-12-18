@@ -219,13 +219,11 @@ lock/status metadata but no scoring or attributes ledger entries.
   assertion.
 - `gco capacity check --enrich-supportability` adds a separately named
   document sibling. Without it, `gco capacity check` output is unchanged.
-- The MCP tool `capacity_supportability` is registered only when
-  `GCO_ENABLE_SUPPORTABILITY=true` (or `GCO_ENABLE_ALL_TOOLS=true`).
 
 ### Rollback
 
 Set `historical.supportability.enabled=false` and redeploy. The function, role,
 rule, DLQ, and IAM statements are removed. Additive `_supportability*` items
 can remain until TTL; they have no `instance_type` and do not enter existing
-history readers. Remove the MCP flag independently to withdraw tool exposure.
-There is no ranking fallback that turns missing scores into low or zero.
+history readers. There is no ranking fallback that turns missing scores into
+low or zero.

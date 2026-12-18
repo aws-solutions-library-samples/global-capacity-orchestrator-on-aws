@@ -9,7 +9,6 @@ from ..feature_flags import (
     FLAG_CAPACITY_PURCHASE,
     FLAG_DESTRUCTIVE_OPERATIONS,
     FLAG_RUNAI_CAPACITY,
-    FLAG_SUPPORTABILITY,
     is_enabled,
 )
 from ..server import mcp
@@ -930,47 +929,4 @@ if is_enabled(FLAG_RUNAI_CAPACITY):
             args.extend(["--gpu-count", str(gpu_count)])
         if project:
             args.extend(["--project", project])
-        return cli_runner._run_cli(*args)
-
-
-# EC2 Capacity Manager supportability — read-only but default-off because AWS
-# says results cannot be shared with third parties. Enabling this tool sends
-# them to the MCP host's configured model provider; the operator must decide
-# whether that flow is permitted.
-if is_enabled(FLAG_SUPPORTABILITY):
-
-    @mcp.tool(tags={"safe", "capacity"})
-    @audit_logged
-    def capacity_supportability(
-        instance_type: str,
-        region: str,
-        amount: int = 1,
-        market: Literal["on-demand"] = "on-demand",
-    ) -> str:
-        """Read exact-amount EC2 Capacity Manager supportability for one type/Region.
-
-        Scores are point-in-time, instance-type/AZ/amount-specific observations,
-        not launch guarantees. The tool reads the optional collector's local
-        DynamoDB snapshot; it never calls Capacity Manager. Results must not be
-        shared with third parties; enabling this tool sends them to the MCP
-        host's configured model provider.
-
-        Args:
-            instance_type: EC2 instance type (e.g. g5.xlarge, p5.48xlarge).
-            region: AWS region.
-            amount: Exact number of instances collected (default 1).
-            market: Only ``on-demand`` is supported.
-        """
-        args = [
-            "capacity",
-            "supportability",
-            "-i",
-            instance_type,
-            "-r",
-            region,
-            "--amount",
-            str(amount),
-            "--market",
-            market,
-        ]
         return cli_runner._run_cli(*args)
