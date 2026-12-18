@@ -2804,7 +2804,7 @@ class ConfigLoader:
     def _validate_supportability_config(
         self,
         historical_ctx: dict[str, Any],
-        partitions: dict[str, str],
+        partitions: Mapping[str, str],
         global_region: str,
     ) -> None:
         """Validate the nested ``historical.supportability`` block.
