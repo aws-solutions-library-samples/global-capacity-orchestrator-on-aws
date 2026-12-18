@@ -88,3 +88,4 @@ it built this way?" questions can be answered from the decision log:
 | [0004](0004-record-and-sanitize-deployment-lifecycle.md) | Record and sanitize the deployment lifecycle | Accepted |
 | [0005](0005-cloudformation-generated-s3-bucket-names.md) | CloudFormation-generated S3 bucket names | Accepted |
 | [0006](0006-runai-read-only-capacity-source.md) | [NVIDIA Run:ai](https://run-ai-docs.nvidia.com/) as a read-only capacity source | Accepted |
+| [0007](0007-workspaces-applications-cli-only.md) | [Amazon WorkSpaces Applications](https://docs.aws.amazon.com/appstream2/latest/developerguide/what-is-appstream.html) as a CLI-only capacity reader and session issuer | Accepted |

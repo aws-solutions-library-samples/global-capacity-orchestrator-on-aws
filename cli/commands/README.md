@@ -58,6 +58,7 @@ registered groups; this table only says what each module owns.
 | `upgrade_cmd.py` | `gco upgrade` | Move the checkout, local install, CLI image and deployed stacks to the latest tagged release. | [reference](../../docs/CLI.md#upgrade-command) |
 | `vector_cmd.py` | `gco vector ...` | Semantic search over an S3-ingested document corpus. | [reference](../../docs/CLI.md#vector-commands) |
 | `webhooks_cmd.py` | `gco webhooks ...` | Manage webhooks for job event notifications. | [reference](../../docs/CLI.md#webhooks-commands) |
+| `workspaces_cmd.py` | `gco workspaces ...` | Amazon WorkSpaces Applications fleets you allowlist: capacity and streaming URLs. | [reference](../../docs/CLI.md#workspaces-commands) |
 | `__init__.py` | — | Imports every group so `cli/main.py` can register them with `cli.add_command()` | — |
 
 ## Adding a New Command
