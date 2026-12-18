@@ -23,7 +23,7 @@ domain. Readers never call Capacity Manager.
 For each configured amount and Region, the collector discovers standard
 available Availability Zone IDs and requests every entry in
 `historical.supportability.instance_types` in stable sorted batches. The
-shipped default is 67 types; this list is separate from the history poller's
+shipped default is 71 types; this list is separate from the history poller's
 81-type `historical.watch_instance_types`:
 
 - market `on-demand`, unit `instances`, exact configured amounts (default
@@ -72,7 +72,7 @@ Public documentation:
     "home_region": null,
     "poll_interval_minutes": 60,
     "amounts": [1, 4],
-    // Explicit example; the shipped cdk.json carries the 67-entry default.
+    // Explicit example; the shipped cdk.json carries the 71-entry default.
     "instance_types": ["g5.xlarge"],
     "max_calls_per_hour": 40,
     "retention_days": 7
@@ -86,21 +86,20 @@ Public documentation:
 | `home_region` | Capacity Manager API endpoint. `null` means `deployment_regions.global`; it must name the Region where Capacity Manager is enabled. A wrong Region produces `not_enabled` without scoring. |
 | `poll_interval_minutes` | Integer >= 30. Default 60. |
 | `amounts` | One to four unique positive integer instance counts. Exact misses are explicit. |
-| `instance_types` | Non-empty list of unique, non-empty instance type strings. Default is the literal 67-entry list shipped in `cdk.json`. An explicit list replaces the whole default, including the full 81-type opt-in below. It is not required to be a subset of `watch_instance_types`. Empty, `null`, non-list, non-string, empty-string, and duplicate entries are rejected. |
+| `instance_types` | Non-empty list of unique, non-empty instance type strings. Default is the literal 71-entry list shipped in `cdk.json`. An explicit list replaces the whole default, including the full 81-type opt-in below. It is not required to be a subset of `watch_instance_types`. Empty, `null`, non-list, non-string, empty-string, and duplicate entries are rejected. |
 | `max_calls_per_hour` | Trailing-60-minute attempted-call ceiling, 1-100. Default 40. It is a ceiling, not a target, and the ledger cannot see console users, other tools, or other GCO deployments. |
 | `retention_days` | TTL for candidates and observations, 1-90. Default 7. Status has no TTL. |
 
-The 67-type default is the 81-type history watch list minus these 14:
+The 71-type default is the 81-type history watch list minus these 10:
 `trn1.2xlarge`, `trn1.32xlarge`, `trn1n.32xlarge`, `inf1.24xlarge`,
-`inf1.2xlarge`, `inf1.6xlarge`, `inf1.xlarge`, `inf2.24xlarge`,
-`inf2.48xlarge`, `inf2.8xlarge`, `inf2.xlarge`, `p3dn.24xlarge`,
+`inf1.2xlarge`, `inf1.6xlarge`, `inf1.xlarge`, `p3dn.24xlarge`,
 `p4d.24xlarge`, and `p4de.24xlarge`. The history poller continues to receive
 all 81 `historical.watch_instance_types`; changing that watch list does not
 change the supportability default. Supportability and the poller share only
 their Region selection.
 
 An existing supportability block without `instance_types` changes from the old
-shared 81-type watch list to this 67-type default on upgrade. The excluded 14
+shared 81-type watch list to this 71-type default on upgrade. The excluded 10
 types are absent from new complete snapshots and read as `not_collected`, not
 `low` or zero; their old candidate items age out under TTL. To keep all 81,
 add the complete opt-in below to `historical.supportability`.
@@ -109,7 +108,7 @@ add the complete opt-in below to `historical.supportability`.
 
 Add this `instance_types` array to the existing `historical.supportability`
 block. It is the same set as the shipped `historical.watch_instance_types`, so
-the 14 exclusions above are collected again:
+the 10 exclusions above are collected again:
 
 ```json
 "instance_types": [
@@ -224,7 +223,7 @@ winner's status, complete-snapshot pointer, or dormancy. All
 `GetCapacityManagerSupportabilityScores` calls go to the home-Region endpoint;
 regional clients are used only for Region and AZ discovery.
 
-At the 67-type default x 6 AZs = 402 pairs and 5 scoring calls per amount:
+At the 71-type default x 6 AZs = 426 pairs and 5 scoring calls per amount:
 
 | Amounts | Calls per successful run | Hourly schedule | 30-minute schedule |
 |---|---:|---|---|
@@ -331,26 +330,26 @@ $1.25 per million DynamoDB writes. For `N` types and `M` amounts:
 
 | Example | Calls/run | Data writes/run | Metadata writes/run | Total writes/run | Trailing-hour check |
 |---|---:|---:|---:|---:|---|
-| **Default:** 67 types, `[1,4]`, hourly, cap 40 | 11 | 268 | 13 | **281** | 11 prior + 11 planned = 22 <= 40. At 30 minutes, 22 + 11 = 33 <= 40 |
+| **Default:** 71 types, `[1,4]`, hourly, cap 40 | 11 | 284 | 13 | **297** | 11 prior + 11 planned = 22 <= 40. At 30 minutes, 22 + 11 = 33 <= 40 |
 | **81-type opt-in:** `[1,4]`, hourly, cap 40 | 13 | 324 | 15 | **339** | 13 + 13 = 26 <= 40. At 30 minutes, 26 + 13 = 39 <= 40 |
-| **Single amount faster poll:** 67 types, `[1]`, every 30 min, cap 40 | 6 | 134 | 8 | **142** | At most 12 prior + 6 planned = 18 <= 40 |
-| **Four amounts:** 67 types, `[1,2,4,8]`, hourly, cap 50 | 21 | 536 | 23 | **559** | 21 prior + 21 planned = 42 <= 50. At cap 40 it alternates success and zero-call refusal |
+| **Single amount faster poll:** 71 types, `[1]`, every 30 min, cap 40 | 6 | 142 | 8 | **150** | At most 12 prior + 6 planned = 18 <= 40 |
+| **Four amounts:** 71 types, `[1,2,4,8]`, hourly, cap 50 | 21 | 568 | 23 | **591** | 21 prior + 21 planned = 42 <= 50. At cap 40 it alternates success and zero-call refusal |
 
 ### Retention and monthly cost
 
 | Example | Retained data items, 7 days | Writes/month | Approx. write cost/month |
 |---|---:|---:|---:|
-| **Default:** 67 types, `[1,4]`, hourly | **45,024** | **202,320** | **$0.253** |
+| **Default:** 71 types, `[1,4]`, hourly | **47,712** | **213,840** | **$0.267** |
 | **81-type opt-in:** `[1,4]`, hourly | **54,432** | **244,080** | **$0.305** |
-| **Single amount faster poll:** 67 types, `[1]`, every 30 min | **45,024** (336 runs) | **204,480** | **$0.256** |
-| **Four amounts:** 67 types, `[1,2,4,8]`, hourly | **90,048** | **402,480** | **$0.503** |
+| **Single amount faster poll:** 71 types, `[1]`, every 30 min | **47,712** (336 runs) | **216,000** | **$0.270** |
+| **Four amounts:** 71 types, `[1,2,4,8]`, hourly | **95,424** | **425,520** | **$0.532** |
 
-The single-amount 30-minute example stores the same 45,024 data items as the
+The single-amount 30-minute example stores the same 47,712 data items as the
 hourly `[1,4]` default but writes slightly more per month because attributes
 and ledger metadata run twice as often. It refreshes a 60-minute freshness
 window every 30 minutes.
 
-`max_calls_per_hour` is a refusal ceiling, not a target. At the 67-type
+`max_calls_per_hour` is a refusal ceiling, not a target. At the 71-type
 four-amount example the scheduled collector still makes only 21 calls/hour
 with cap 50; the higher cap only stops the local ledger refusing the next run.
 The service quota remains 100 account queries/hour (10,000 organization
@@ -362,7 +361,7 @@ Lambda, EventBridge, SQS DLQ, and log request costs are expected to be
 negligible. The meaningful costs are DynamoDB writes and the shared account
 query quota. The older 171-write 81-type `[1]` and 339-write 81-type `[1,4]`
 figures describe the opt-in, not the new default; the new default is 11
-calls/281 writes.
+calls/297 writes.
 
 ## Operations
 

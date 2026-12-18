@@ -2024,17 +2024,16 @@ controls it:
 | `historical.supportability.home_region` | `null` | Capacity Manager API Region. `null` means `deployment_regions.global`; it must be where Capacity Manager is enabled |
 | `historical.supportability.poll_interval_minutes` | `60` | Integer of at least 30. Minutes between supportability collections |
 | `historical.supportability.amounts` | `[1, 4]` | One to four unique positive integer instance counts. Lookup is exact; misses are explicit |
-| `historical.supportability.instance_types` | 67 types | Literal supportability-only list. The shipped default is the 81-type watch list minus 14 `trn1`/`trn1n`, `inf1`, `inf2`, `p3dn`, `p4d`, and `p4de` entries. An explicit non-empty list replaces the whole default and need not be a subset of `watch_instance_types`; empty, `null`, non-list, non-string, empty-string and duplicate entries are rejected. The complete 81-type opt-in is in the [supportability README](../lambda/capacity-supportability/README.md#full-81-type-opt-in) |
+| `historical.supportability.instance_types` | 71 types | Literal supportability-only list. The shipped default is the 81-type watch list minus 10 `trn1`/`trn1n`, `inf1`, `p3dn`, `p4d`, and `p4de` entries. An explicit non-empty list replaces the whole default and need not be a subset of `watch_instance_types`; empty, `null`, non-list, non-string, empty-string and duplicate entries are rejected. The complete 81-type opt-in is in the [supportability README](../lambda/capacity-supportability/README.md#full-81-type-opt-in) |
 | `historical.supportability.max_calls_per_hour` | `40` | Trailing-hour ceiling, 1-100. A plan over the remaining budget is refused with zero Capacity Manager calls |
 | `historical.supportability.retention_days` | `7` | Days until DynamoDB expires candidate and observation items, 1-90 |
 
-Supportability's 67-type default is its own literal list: the 81-type history
+Supportability's 71-type default is its own literal list: the 81-type history
 watch list minus `trn1.2xlarge`, `trn1.32xlarge`, `trn1n.32xlarge`,
 `inf1.24xlarge`, `inf1.2xlarge`, `inf1.6xlarge`, `inf1.xlarge`,
-`inf2.24xlarge`, `inf2.48xlarge`, `inf2.8xlarge`, `inf2.xlarge`,
 `p3dn.24xlarge`, `p4d.24xlarge`, and `p4de.24xlarge`. It does not follow a
 custom `watch_instance_types`. An existing supportability block without
-`instance_types` moves to those 67 types on upgrade: the excluded 14 leave new
+`instance_types` moves to those 71 types on upgrade: the excluded 10 leave new
 complete snapshots and read as `not_collected`, while their old candidate
 items age out under TTL. To keep the old 81-type scope, copy the complete
 opt-in from the supportability README into `historical.supportability`.

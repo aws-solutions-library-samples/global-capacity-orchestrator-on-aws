@@ -11,7 +11,7 @@ from botocore.exceptions import ClientError
 from gco.config.config_loader import SUPPORTABILITY_DEFAULTS
 from tests._lambda_imports import load_lambda_module
 
-SUPPORTABILITY_67 = SUPPORTABILITY_DEFAULTS["instance_types"]
+SUPPORTABILITY_71 = SUPPORTABILITY_DEFAULTS["instance_types"]
 WATCH_81 = [f"type{i}" for i in range(81)]
 
 
@@ -1169,12 +1169,12 @@ class TestRound2Residuals:
     @pytest.mark.parametrize(
         ("instance_types", "amounts", "expected_calls"),
         [
-            (SUPPORTABILITY_67, [1, 4], 11),
+            (SUPPORTABILITY_71, [1, 4], 11),
             (WATCH_81, [1, 4], 13),
-            (SUPPORTABILITY_67, [1], 6),
-            (SUPPORTABILITY_67, [1, 2, 4, 8], 21),
+            (SUPPORTABILITY_71, [1], 6),
+            (SUPPORTABILITY_71, [1, 2, 4, 8], 21),
         ],
-        ids=["67-two-amounts", "81-two-amounts", "67-one-amount", "67-four-amounts"],
+        ids=["71-two-amounts", "81-two-amounts", "71-one-amount", "71-four-amounts"],
     )
     def test_config_shaped_plan_call_counts(
         self, collector, monkeypatch, instance_types, amounts, expected_calls
@@ -1187,8 +1187,20 @@ class TestRound2Residuals:
         assert result["status"] == "complete"
         assert result["planned_calls"] == expected_calls
 
-    def test_67_one_four_completes_every_thirty_minutes(self, collector, monkeypatch):
-        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(SUPPORTABILITY_67))
+    def test_default_complete_run_writes_297_items(self, collector, monkeypatch):
+        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(SUPPORTABILITY_71))
+        monkeypatch.setenv("AMOUNTS", "1,4")
+        table = FakeDynamoTable()
+        client = FakeEc2(az_ids=[f"use1-az{i}" for i in range(6)])
+        result = _run(collector, table, client)
+        assert result["status"] == "complete"
+        assert result["planned_calls"] == 11
+        # 284 data writes (2 * 71 types * 2 amounts) + 13 metadata writes
+        # (11 ledger entries, the lock and the final status/pointer).
+        assert len(table.puts) == 297
+
+    def test_71_one_four_completes_every_thirty_minutes(self, collector, monkeypatch):
+        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(SUPPORTABILITY_71))
         monkeypatch.setenv("AMOUNTS", "1,4")
         monkeypatch.setenv("MAX_CALLS_PER_HOUR", "40")
         start = datetime(2026, 1, 1, tzinfo=UTC)
@@ -1210,8 +1222,8 @@ class TestRound2Residuals:
         assert status["calls_made"] == 11
         assert status["calls_last_hour"] == 22
 
-    def test_67_single_amount_completes_every_thirty_minutes(self, collector, monkeypatch):
-        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(SUPPORTABILITY_67))
+    def test_71_single_amount_completes_every_thirty_minutes(self, collector, monkeypatch):
+        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(SUPPORTABILITY_71))
         monkeypatch.setenv("AMOUNTS", "1")
         monkeypatch.setenv("MAX_CALLS_PER_HOUR", "40")
         start = datetime(2026, 1, 1, tzinfo=UTC)
@@ -1241,10 +1253,10 @@ class TestRound2Residuals:
             (50, ["complete", "complete", "complete"]),
         ],
     )
-    def test_67_four_amounts_hourly_cap_behavior(
+    def test_71_four_amounts_hourly_cap_behavior(
         self, collector, monkeypatch, cap, expected_statuses
     ):
-        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(SUPPORTABILITY_67))
+        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(SUPPORTABILITY_71))
         monkeypatch.setenv("AMOUNTS", "1,2,4,8")
         monkeypatch.setenv("MAX_CALLS_PER_HOUR", str(cap))
         start = datetime(2026, 1, 1, tzinfo=UTC)
