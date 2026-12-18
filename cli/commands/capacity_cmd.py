@@ -505,7 +505,8 @@ def _ranked_region_line(backend: str, entry: dict[str, Any]) -> str:
     default=None,
     help=(
         "Specific instance type for workload-aware scoring; with --backend hyperpod, "
-        "the instance group type a Region must have"
+        "the instance group type a Region must have; with --backend pcs, the type a "
+        "compute node group must launch for its headroom to count"
     ),
 )
 @click.option("--gpu-count", default=0, help="Number of GPUs required")
@@ -517,7 +518,8 @@ def _ranked_region_line(backend: str, entry: dict[str, Any]) -> str:
     help=(
         "Capacity pool to place on: eks (the Region's EKS cluster), hyperpod (only Regions "
         "running SageMaker HyperPod, ranked on the cluster's health and GPU pool), pcs (only "
-        "Regions running AWS PCS, ranked on node-group headroom and the Slurm queue)"
+        "Regions running AWS PCS, ranked on the ACTIVE node groups' headroom, idle Slurm "
+        "nodes and the Slurm queue)"
     ),
 )
 @pass_config
@@ -540,8 +542,10 @@ def recommend_region(
     pool fits --gpu-count (and has --instance-type, if given), and the
     Region's job queue. --backend pcs considers only Regions running AWS PCS
     and ranks them on the cluster's health, how many more compute nodes its
-    node groups can launch, and Slurm's pending jobs. Either fails when no
-    Region runs the backend instead of falling back to the default Region.
+    ACTIVE node groups can launch, and Slurm's pending jobs; with
+    --instance-type or --gpu-count only the node groups that launch that
+    shape count. Either fails when no Region runs the backend instead of
+    falling back to the default Region.
 
     \b
     Examples:
@@ -551,6 +555,7 @@ def recommend_region(
         gco capacity recommend-region -i p4d.24xlarge --gpu-count 8
         gco capacity recommend-region --backend hyperpod --gpu-count 8
         gco capacity recommend-region --backend pcs
+        gco capacity recommend-region --backend pcs -i p5.48xlarge --gpu-count 16
     """
     from ..capacity import get_multi_region_capacity_checker
 

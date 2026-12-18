@@ -123,8 +123,13 @@ def recommend_region(
             Regions that do not offer the type are left out
             (``ineligible_regions``), and the call fails when none does.
             With ``backend="hyperpod"`` it names the HyperPod instance group type
-            the Region must have (``ml.g5.8xlarge`` or ``g5.8xlarge``).
-        gpu_count: Number of GPUs required for the workload.
+            the Region must have (``ml.g5.8xlarge`` or ``g5.8xlarge``). With
+            ``backend="pcs"`` only the compute node groups that launch the type
+            count toward headroom, and a Region with none is left out.
+        gpu_count: Number of GPUs required for the workload. With ``backend="pcs"``
+            any value above 0 counts only the node groups with a GPU instance type
+            and needs enough instances for the GPUs; a Region with only CPU node
+            groups is left out.
         backend: Capacity pool to place on. ``eks`` (default) is the Region's EKS
             cluster. ``hyperpod`` considers only Regions running SageMaker
             HyperPod, ranked on the cluster's health, whether its GPU pool fits
