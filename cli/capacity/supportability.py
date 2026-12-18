@@ -32,15 +32,9 @@ from boto3.dynamodb.conditions import Key
 
 SUPPORTED_MARKET = "on-demand"
 SUPPORTED_UNIT = "instances"
-DEFAULT_AMOUNTS: tuple[int, ...] = (1, 4)
-DEFAULT_POLL_INTERVAL_MINUTES = 60
-DEFAULT_MAX_CALLS_PER_HOUR = 40
-DEFAULT_RETENTION_DAYS = 7
 KNOWN_SCORES = frozenset({"high", "medium", "low", "unsupported"})
 
 STATUS_PK = "_supportability-status"
-LEDGER_PK = "_supportability-ledger"
-LOCK_PK = "_supportability-lock"
 SNAPSHOT_PREFIX = "_supportability"
 OBSERVATION_PREFIX = "_supportability-obs"
 
@@ -49,6 +43,49 @@ ADVISORY_NOTE = (
     "type, Availability Zone ID, market, unit, and amount. It is not a "
     "reservation or a launch guarantee."
 )
+
+
+#: Collector statuses that are operational conditions.  They outrank snapshot
+#: freshness in the reader (A8) and are never reported as capacity.
+OPERATIONAL_STATES = frozenset(
+    {
+        "not_enabled",
+        "sdk_too_old",
+        "iam_access_denied",
+        "denied_or_not_entitled",
+        "throttled",
+        "over_budget",
+        "scope_exceeds_budget",
+        "duplicate_delivery",
+        "failed",
+    }
+)
+
+REMEDIATION: dict[str, str] = {
+    "not_enabled": (
+        "Enable EC2 Capacity Manager in the configured home Region; no scoring call was made."
+    ),
+    "sdk_too_old": (
+        "The collector runtime's botocore lacks the Capacity Manager supportability "
+        "methods; rebuild the collector package with a newer botocore."
+    ),
+    "iam_access_denied": "Grant the collector role the Capacity Manager read actions.",
+    "denied_or_not_entitled": (
+        "EC2 refused the request; check Capacity Manager entitlement for the account. "
+        "The collector retries after its dormancy window."
+    ),
+    "throttled": "The shared Capacity Manager quota was throttled; the next run retries.",
+    "over_budget": (
+        "The trailing-hour call cap was reached mid-run; no snapshot was advanced. "
+        "Raise historical.supportability.max_calls_per_hour or narrow the scope."
+    ),
+    "scope_exceeds_budget": (
+        "The planned calls exceed the remaining trailing-hour budget; no call was made. "
+        "Narrow amounts, Regions or instance types, or raise max_calls_per_hour."
+    ),
+    "duplicate_delivery": "Another collector run held the lock; no call was made.",
+    "failed": "The collector raised an error; see its logs and dead-letter queue.",
+}
 
 
 def _utc_now() -> datetime:
@@ -279,9 +316,10 @@ class CapacitySupportabilityStore:
         *,
         market: str = SUPPORTED_MARKET,
         hours_back: int = 168,
+        now: datetime | None = None,
     ) -> list[dict[str, Any]]:
         """Read successful observations for explicit history output."""
-        cutoff = (_utc_now() - timedelta(hours=hours_back)).isoformat()
+        cutoff = ((now or self._now or _utc_now()) - timedelta(hours=hours_back)).isoformat()
         return self._query(
             KeyConditionExpression=(
                 Key("pk").eq(observation_pk(market, instance_type, region))
@@ -297,10 +335,11 @@ class CapacitySupportabilityStore:
         *,
         market: str = SUPPORTED_MARKET,
         hours_back: int = 168,
+        now: datetime | None = None,
     ) -> dict[str, Any]:
         """Count observations and score transitions; never assert repeatability."""
         observations = self.get_observations(
-            instance_type, region, market=market, hours_back=hours_back
+            instance_type, region, market=market, hours_back=hours_back, now=now
         )
         counts: Counter[str] = Counter()
         transitions: list[dict[str, Any]] = []
@@ -343,51 +382,59 @@ class CapacitySupportabilityStore:
         *,
         market: str = SUPPORTED_MARKET,
         now: datetime | None = None,
+        enabled: bool | None = None,
     ) -> dict[str, Any]:
-        """Build the stable A9 document for one exact-amount query."""
+        """Build the stable A9 document for one exact-amount query.
+
+        Top-level ``state`` follows the A8 reader precedence: disabled,
+        collector status, exact amount availability, snapshot pointer, then
+        per-pair freshness.  ``enabled`` is the deployment's configured switch
+        (``None`` when unknown); ``False`` answers ``disabled`` without
+        reading the table.
+        """
         now = now or self._now or _utc_now()
+        if enabled is False:
+            return disabled_document(instance_type, region, amount, market=market)
+
         status = self.get_status()
-        collector = {
-            "status": (status or {}).get("status", "not_collected"),
-            "reason": (status or {}).get("reason"),
-            "last_attempt_at": (status or {}).get("last_attempt_at"),
-            "last_success_at": (status or {}).get("last_success_at"),
-            "home_region": (status or {}).get("home_region"),
-            "organizations_access": (status or {}).get("organizations_access"),
-            "botocore_version": (status or {}).get("botocore_version"),
-        }
-        document: dict[str, Any] = {
-            "enabled": True,
-            "market": market,
-            "unit": SUPPORTED_UNIT,
-            "amount": amount,
-            "instance_type": instance_type,
-            "region": region,
-            "collector": collector,
-            "snapshot_id": (status or {}).get("latest_complete_snapshot_id"),
-            "scores": {},
-            "coverage": {
-                "eligible_az_ids": [],
-                "observed_az_ids": [],
-                "fresh_az_ids": [],
-                "best_observed_az": None,
-                "best_observed_score": None,
-                "counts_by_state": {},
-                "complete_snapshot_at": (status or {}).get("latest_complete_at"),
-            },
-            "note": ADVISORY_NOTE,
-        }
+        collector = _collector_view(status)
+        document = base_document(
+            instance_type,
+            region,
+            amount,
+            market=market,
+            collector=collector,
+            snapshot_id=(status or {}).get("latest_complete_snapshot_id"),
+            complete_snapshot_at=(status or {}).get("latest_complete_at"),
+        )
         pointer = (status or {}).get("latest_complete_snapshot_id")
+        collector_state = collector["status"]
+        operational = collector_state in OPERATIONAL_STATES
+
+        if operational:
+            document["state"] = collector_state
+            document["remediation"] = REMEDIATION[collector_state]
         if not pointer:
-            document["state"] = "not_collected"
+            if not operational:
+                document["state"] = "not_collected"
             return document
 
         snapshot = self.get_snapshot(
             instance_type, region, amount, market=market, snapshot_id=str(pointer)
         )
         if snapshot is None:
+            if operational:
+                return document
+            collected = self.get_snapshot_amounts(
+                instance_type, region, market=market, snapshot_id=str(pointer)
+            )
+            if not collected:
+                document["state"] = "not_collected"
+                return document
             document["state"] = "amount_not_collected"
-            document["configured_amounts"] = (status or {}).get("amounts", [])
+            document["configured_amounts"] = sorted(
+                {int(item["amount"]) for item in collected if "amount" in item}
+            )
             document["remediation"] = (
                 "Query a collected amount or add the exact amount to "
                 "historical.supportability.amounts; no nearest-amount answer is made."
@@ -415,7 +462,6 @@ class CapacitySupportabilityStore:
                 "observed_at": snapshot.get("observed_at"),
                 "valid_until": snapshot.get("valid_until"),
                 "stale": stale,
-                "state": "stale" if stale else "observed",
                 "coverage": {
                     "eligible_az_ids": sorted(states),
                     "observed_az_ids": observed_az_ids,
@@ -427,7 +473,102 @@ class CapacitySupportabilityStore:
                 },
             }
         )
+        if not operational:
+            document["state"] = "stale" if stale else "observed"
         return document
+
+
+_COLLECTOR_KEYS = (
+    "reason",
+    "last_attempt_at",
+    "last_success_at",
+    "home_region",
+    "organizations_access",
+    "botocore_version",
+    "planned_calls",
+    "calls_made",
+    "calls_last_hour",
+    "max_calls_per_hour",
+    "dormant_until",
+)
+
+
+def _collector_view(status: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Collector status plus the operational counts a refusal needs to show."""
+    status = status or {}
+    return {
+        "status": status.get("status", "not_collected"),
+        **{key: status.get(key) for key in _COLLECTOR_KEYS},
+    }
+
+
+def base_document(
+    instance_type: str,
+    region: str,
+    amount: int,
+    *,
+    market: str = SUPPORTED_MARKET,
+    collector: Mapping[str, Any] | None = None,
+    snapshot_id: Any = None,
+    complete_snapshot_at: Any = None,
+) -> dict[str, Any]:
+    """The stable key set every supportability document carries."""
+    return {
+        "enabled": True,
+        "market": market,
+        "unit": SUPPORTED_UNIT,
+        "amount": amount,
+        "instance_type": instance_type,
+        "region": region,
+        "collector": dict(collector) if collector is not None else _collector_view(None),
+        "snapshot_id": snapshot_id,
+        "scores": {},
+        "coverage": {
+            "eligible_az_ids": [],
+            "observed_az_ids": [],
+            "fresh_az_ids": [],
+            "best_observed_az": None,
+            "best_observed_score": None,
+            "counts_by_state": {},
+            "complete_snapshot_at": complete_snapshot_at,
+        },
+        "note": ADVISORY_NOTE,
+    }
+
+
+def disabled_document(
+    instance_type: str,
+    region: str,
+    amount: int,
+    *,
+    market: str = SUPPORTED_MARKET,
+    message: str | None = None,
+) -> dict[str, Any]:
+    """Stable-shape answer when the collector is disabled or its table is absent."""
+    document = base_document(instance_type, region, amount, market=market)
+    document["enabled"] = False
+    document["state"] = "disabled"
+    if message:
+        document["message"] = message
+    return document
+
+
+def unavailable_document(
+    instance_type: str,
+    region: str,
+    amount: int,
+    *,
+    market: str = SUPPORTED_MARKET,
+) -> dict[str, Any]:
+    """Stable-shape answer for a transient read failure.
+
+    The feature is not claimed disabled and no exception text is included, so
+    nothing from the failing call reaches an MCP host.
+    """
+    document = base_document(instance_type, region, amount, market=market)
+    document["state"] = "read_unavailable"
+    document["message"] = "The supportability read failed; retry later."
+    return document
 
 
 def _parse_iso(value: str) -> datetime | None:

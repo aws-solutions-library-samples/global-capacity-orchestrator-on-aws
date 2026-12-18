@@ -220,16 +220,6 @@ DEPRECATED_BLOCK_KEYS: dict[str, str] = {
 #: (gco/argocd_config.py, gco/slurm_config.py).
 _SIMPLE_HELM_CHARTS = HELM_CHART_CONFIG_KEYS - {"argocd", "slurm"}
 
-#: Every key each cdk.json block may hold, for the blocks whose own validator
-#: does not reject unknown keys already (``fsx_lustre``, ``valkey``,
-#: ``aurora_pgvector``, ``tracing``, ``gateway_health_check``,
-#: ``inference_proxy``, ``vpc_endpoints``, ``eks_capabilities``, ``pcs``,
-#: ``hyperpod``, ``helm.argocd``, ``helm.slurm`` and
-#: ``job_validation_policy.manifest_security_policy`` do). A dotted path is a
-#: sub-block, listed after its parent. Each block must be an object when
-#: present, a key outside its set fails validation with the full path, and
-#: ``_comment*`` keys are always allowed. ``inference_monitor`` is read by
-#: the inference monitor's own manifest and is not listed.
 #: Defaults and allowed keys for the nested ``historical.supportability``
 #: block.  The feature is off unless both ``historical.enabled`` and
 #: ``historical.supportability.enabled`` are true.
@@ -244,6 +234,21 @@ SUPPORTABILITY_DEFAULTS: dict[str, Any] = {
 SUPPORTABILITY_KEYS = frozenset(SUPPORTABILITY_DEFAULTS)
 
 
+def _supportability_defaults() -> dict[str, Any]:
+    """A fresh nested-defaults copy (the amounts list is never shared)."""
+    return {**SUPPORTABILITY_DEFAULTS, "amounts": list(SUPPORTABILITY_DEFAULTS["amounts"])}
+
+
+#: Every key each cdk.json block may hold, for the blocks whose own validator
+#: does not reject unknown keys already (``fsx_lustre``, ``valkey``,
+#: ``aurora_pgvector``, ``tracing``, ``gateway_health_check``,
+#: ``inference_proxy``, ``vpc_endpoints``, ``eks_capabilities``, ``pcs``,
+#: ``hyperpod``, ``helm.argocd``, ``helm.slurm`` and
+#: ``job_validation_policy.manifest_security_policy`` do). A dotted path is a
+#: sub-block, listed after its parent. Each block must be an object when
+#: present, a key outside its set fails validation with the full path, and
+#: ``_comment*`` keys are always allowed. ``inference_monitor`` is read by
+#: the inference monitor's own manifest and is not listed.
 BLOCK_KEYS: dict[str, frozenset[str]] = {
     "deployment_regions": frozenset({"global", "api_gateway", "monitoring", "regional"}),
     "bedrock": frozenset(
@@ -2812,9 +2817,9 @@ class ConfigLoader:
         Unknown subkeys are warned about and ignored, matching the loader's
         existing convention; they must not change collector behavior.
         """
-        supportability = historical_ctx.get("supportability")
-        if supportability is None:
+        if "supportability" not in historical_ctx:
             return
+        supportability = historical_ctx["supportability"]
         if not isinstance(supportability, dict):
             raise ConfigValidationError(
                 "historical.supportability must be an object, got "
@@ -4583,7 +4588,7 @@ class ConfigLoader:
             "additional_regions": [],
             "capacity_block_alerts": {"enabled": False, "instance_types": []},
             "launch_outcomes": True,
-            "supportability": dict(SUPPORTABILITY_DEFAULTS),
+            "supportability": _supportability_defaults(),
         }
         historical_ctx = self.app.node.try_get_context("historical")
         historical_config = historical_ctx if isinstance(historical_ctx, dict) else {}
@@ -4599,7 +4604,7 @@ class ConfigLoader:
         supplied_supportability = historical_config.get("supportability")
         if isinstance(supplied_supportability, dict):
             merged["supportability"] = {
-                **SUPPORTABILITY_DEFAULTS,
+                **_supportability_defaults(),
                 **{
                     key: value
                     for key, value in supplied_supportability.items()
@@ -4607,7 +4612,7 @@ class ConfigLoader:
                 },
             }
         else:
-            merged["supportability"] = dict(SUPPORTABILITY_DEFAULTS)
+            merged["supportability"] = _supportability_defaults()
         return merged
 
     def get_capacity_history_enabled(self) -> bool:

@@ -5,10 +5,18 @@ from __future__ import annotations
 import json
 from unittest.mock import MagicMock, patch
 
+import pytest
 from click.testing import CliRunner
 
 from cli.main import cli
 from tests._aws import client_error
+
+
+@pytest.fixture(autouse=True)
+def config_switch():
+    """cdk.json's shipped block is disabled; most tests exercise the table read."""
+    with patch("cli.config.load_cdk_supportability_enabled", return_value=None) as loaded:
+        yield loaded
 
 
 def _document(**overrides):
@@ -105,7 +113,7 @@ def test_supportability_disabled_table_is_a_normal_zero_exit(mock_get_store):
     )
 
     assert result.exit_code == 0, result.output
-    assert "not enabled" in result.stderr
+    assert result.stderr.count("not enabled") == 1
 
 
 @patch("cli.capacity.supportability.get_capacity_supportability_store")
@@ -123,7 +131,7 @@ def test_supportability_disabled_json_is_one_document(mock_get_store):
     document = json.loads(result.stdout)
     assert document["enabled"] is False
     assert document["state"] == "disabled"
-    assert "not enabled" in result.stderr
+    assert result.stderr.count("not enabled") == 1
 
 
 @patch("cli.capacity.supportability.get_capacity_supportability_store")
@@ -209,10 +217,11 @@ def test_supportability_unavailable_is_a_valid_document(mock_get_store):
 
     assert result.exit_code == 0, result.output
     document = json.loads(result.stdout)
-    assert document["enabled"] is False
-    assert document["state"] == "unavailable"
-    assert "boom" in document["message"]
-    assert "Supportability read unavailable" in result.stderr
+    assert document["enabled"] is True
+    assert document["state"] == "read_unavailable"
+    assert "boom" not in result.stdout
+    assert "boom" not in result.stderr
+    assert {"market", "unit", "amount", "scores", "coverage", "collector", "note"} <= set(document)
 
 
 @patch("cli.capacity.supportability.get_capacity_supportability_store")
@@ -253,7 +262,7 @@ def test_check_enrich_supportability_table_branches(mock_get_store):
             ],
         )
     assert result.exit_code == 0, result.output
-    assert "Supportability (amount 4): not_collected" in result.output
+    assert "Supportability state: not_collected" in result.output
 
 
 @patch("cli.capacity.supportability.get_capacity_supportability_store")
@@ -321,7 +330,7 @@ def test_check_enrich_supportability_table_disabled_returns_quietly(mock_get_sto
         )
 
     assert result.exit_code == 0, result.output
-    assert "not enabled" in result.stderr
+    assert result.stderr.count("not enabled") == 1
     assert "Supportability" not in result.stdout
 
 
@@ -341,4 +350,167 @@ def test_check_without_enrichment_has_no_supportability_key(mock_get_store):
     assert json.loads(result.stdout) == [
         {"instance_type": "g5.xlarge", "region": "us-east-1", "capacity_type": "spot"}
     ]
+    mock_get_store.assert_not_called()
+
+
+_STABLE_KEYS = {
+    "enabled",
+    "market",
+    "unit",
+    "amount",
+    "instance_type",
+    "region",
+    "collector",
+    "snapshot_id",
+    "scores",
+    "coverage",
+    "note",
+    "state",
+}
+
+
+@patch("cli.capacity.supportability.get_capacity_supportability_store")
+def test_disabled_config_with_an_existing_table_is_disabled(mock_get_store, config_switch):
+    config_switch.return_value = False
+    result = CliRunner().invoke(
+        cli,
+        ["-o", "json", "capacity", "supportability", "-i", "g5.xlarge", "-r", "us-east-1"],
+    )
+
+    assert result.exit_code == 0, result.output
+    document = json.loads(result.stdout)
+    assert document["enabled"] is False
+    assert document["state"] == "disabled"
+    assert set(document) >= _STABLE_KEYS
+    assert result.stderr.count("not enabled") == 1
+    mock_get_store.assert_not_called()
+
+
+@patch("cli.capacity.supportability.get_capacity_supportability_store")
+def test_enabled_config_before_first_collection_is_not_collected(mock_get_store, config_switch):
+    config_switch.return_value = True
+    store = MagicMock()
+    store.current_document.return_value = _document(scores={}, state="not_collected", coverage={})
+    mock_get_store.return_value = store
+
+    result = CliRunner().invoke(
+        cli,
+        ["-o", "json", "capacity", "supportability", "-i", "g5.xlarge", "-r", "us-east-1"],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["state"] == "not_collected"
+    assert store.current_document.call_args.kwargs["enabled"] is True
+    assert "not enabled" not in result.stderr
+
+
+@patch("cli.capacity.supportability.get_capacity_supportability_store")
+def test_disabled_config_in_check_json_warns_once(mock_get_store, config_switch):
+    config_switch.return_value = False
+    checker = MagicMock()
+    checker.estimate_capacity.return_value = []
+    with patch("cli.commands.capacity_cmd.get_capacity_checker", return_value=checker):
+        result = CliRunner().invoke(
+            cli,
+            [
+                "-o",
+                "json",
+                "capacity",
+                "check",
+                "-i",
+                "g5.xlarge",
+                "-r",
+                "us-east-1",
+                "--enrich-supportability",
+            ],
+        )
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["supportability"]["state"] == "disabled"
+    assert result.stderr.count("not enabled") == 1
+
+
+@patch("cli.capacity.supportability.get_capacity_supportability_store")
+def test_store_construction_failure_is_read_unavailable(mock_get_store):
+    mock_get_store.side_effect = RuntimeError("no credentials: secret-detail")
+    result = CliRunner().invoke(
+        cli,
+        ["-o", "json", "capacity", "supportability", "-i", "g5.xlarge", "-r", "us-east-1"],
+    )
+    assert result.exit_code == 0, result.output
+    document = json.loads(result.stdout)
+    assert document["state"] == "read_unavailable"
+    assert set(document) >= _STABLE_KEYS
+    assert "secret-detail" not in result.output
+
+
+@patch("cli.capacity.supportability.get_capacity_supportability_store")
+def test_history_failure_leaves_the_current_document_intact(mock_get_store):
+    store = MagicMock()
+    store.current_document.return_value = _document()
+    store.history_summary.side_effect = RuntimeError("history down")
+    mock_get_store.return_value = store
+
+    result = CliRunner().invoke(
+        cli,
+        [
+            "-o",
+            "json",
+            "capacity",
+            "supportability",
+            "-i",
+            "g5.xlarge",
+            "-r",
+            "us-east-1",
+            "--history",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    document = json.loads(result.stdout)
+    assert document["state"] == "observed"
+    assert document["history"] is None
+    assert "history down" not in result.output
+
+
+@patch("cli.capacity.supportability.get_capacity_supportability_store")
+def test_table_shows_collector_reason_counts_and_remediation(mock_get_store):
+    store = MagicMock()
+    store.current_document.return_value = _document(
+        scores={},
+        state="scope_exceeds_budget",
+        coverage={},
+        collector={
+            "status": "scope_exceeds_budget",
+            "reason": "scope_exceeds_budget",
+            "planned_calls": 9,
+            "max_calls_per_hour": 8,
+            "calls_last_hour": 5,
+        },
+        remediation="Narrow amounts.",
+        configured_amounts=[1, 4],
+    )
+    mock_get_store.return_value = store
+    result = CliRunner().invoke(
+        cli, ["capacity", "supportability", "-i", "g5.xlarge", "-r", "us-east-1"]
+    )
+    assert result.exit_code == 0, result.output
+    assert "Supportability state: scope_exceeds_budget" in result.output
+    assert "Collector reason: scope_exceeds_budget" in result.output
+    assert "planned 9, cap 8 per hour, trailing-hour ledger 5" in result.output
+    assert "Collected amounts: [1, 4]" in result.output
+    assert "Narrow amounts." in result.output
+
+
+@patch("cli.capacity.supportability.get_capacity_supportability_store")
+def test_check_without_enrichment_table_output_is_unchanged(mock_get_store):
+    from cli.output import format_capacity_table
+
+    estimates = [{"instance_type": "g5.xlarge", "region": "us-east-1", "capacity_type": "spot"}]
+    checker = MagicMock()
+    checker.estimate_capacity.return_value = estimates
+    with patch("cli.commands.capacity_cmd.get_capacity_checker", return_value=checker):
+        result = CliRunner().invoke(
+            cli, ["capacity", "check", "-i", "g5.xlarge", "-r", "us-east-1"]
+        )
+    assert result.exit_code == 0, result.output
+    assert result.stdout == format_capacity_table(estimates) + "\n"
     mock_get_store.assert_not_called()

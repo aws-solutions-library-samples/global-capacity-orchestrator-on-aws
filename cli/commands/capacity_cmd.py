@@ -1,10 +1,12 @@
 """Capacity checking commands."""
 
 import json
+import logging
 import re
 import shlex
 import sys
 import textwrap
+from collections.abc import Mapping
 from typing import Any
 
 import click
@@ -30,6 +32,8 @@ from ..capacity.stay_or_move import AFTER_JOB_CHOICES, AFTER_JOB_KEEP
 from ..config import GCOConfig
 from ..errors import GCOError
 from ..output import confirm, format_capacity_table, get_output_formatter, interactive_echo
+
+logger = logging.getLogger(__name__)
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
 
@@ -173,9 +177,10 @@ def check_capacity(
             if enrich_historical:
                 document["historical"] = _historical_statistics(formatter, instance_type, region)
             if enrich_supportability:
-                document["supportability"] = _supportability_document(
-                    formatter, instance_type, region
-                )
+                document["supportability"] = _supportability_document(instance_type, region)
+                notice = _supportability_notice(document["supportability"])
+                if notice:
+                    formatter.print_warning(notice)
             formatter.print(document)
         else:
             formatter.print(estimates)
@@ -2895,17 +2900,7 @@ def _supportability_disabled_hint() -> str:
     )
 
 
-def _supportability_disabled_document() -> dict[str, Any]:
-    """Stable JSON/YAML answer when the supportability table is absent."""
-    return {
-        "enabled": False,
-        "state": "disabled",
-        "message": _supportability_disabled_hint(),
-    }
-
-
 def _supportability_document(
-    formatter: Any,
     instance_type: str,
     region: str,
     *,
@@ -2914,47 +2909,105 @@ def _supportability_document(
     history: bool = False,
     hours: int = 168,
 ) -> dict[str, Any]:
-    """Read one supportability document without ever failing the caller."""
-    from ..capacity.supportability import get_capacity_supportability_store
+    """Read one supportability document without ever failing the caller.
 
+    Never prints: callers warn once through :func:`_supportability_notice`.
+    The deployment's ``historical.supportability.enabled`` setting wins over
+    the table's existence; a missing table is the fallback for a CLI that has
+    no cdk.json.  A failed read returns the stable ``read_unavailable``
+    document, with no exception text in it.
+    """
+    from ..capacity.supportability import (
+        disabled_document,
+        get_capacity_supportability_store,
+        unavailable_document,
+    )
+    from ..config import load_cdk_supportability_enabled
+
+    enabled = load_cdk_supportability_enabled()
+    if enabled is False:
+        return disabled_document(
+            instance_type, region, amount, market=market, message=_supportability_disabled_hint()
+        )
     try:
         store = get_capacity_supportability_store()
-        document = store.current_document(instance_type, region, amount, market=market)
-        if history:
+    except Exception as e:  # supplementary read: never fail `capacity check`
+        logger.debug("Supportability store unavailable: %s", e)
+        return unavailable_document(instance_type, region, amount, market=market)
+    try:
+        document = store.current_document(
+            instance_type, region, amount, market=market, enabled=enabled
+        )
+    except Exception as e:
+        if _history_disabled(e):
+            return disabled_document(
+                instance_type,
+                region,
+                amount,
+                market=market,
+                message=_supportability_disabled_hint(),
+            )
+        logger.debug("Supportability read failed: %s", e)
+        return unavailable_document(instance_type, region, amount, market=market)
+    if history:
+        # Independent of the current document: a failure here leaves it intact.
+        try:
             document["history"] = store.history_summary(
                 instance_type, region, market=market, hours_back=hours
             )
-        return document
-    except Exception as e:  # supplementary read: never fail `capacity check`
-        if _history_disabled(e):
-            formatter.print_warning(_supportability_disabled_hint())
-            return _supportability_disabled_document()
-        formatter.print_warning(f"Supportability read unavailable: {e}")
-        return {
-            "enabled": False,
-            "state": "unavailable",
-            "message": f"Supportability read unavailable: {e}",
-        }
+        except Exception as e:
+            logger.debug("Supportability history read failed: %s", e)
+            document["history"] = None
+    return document
+
+
+def _supportability_notice(document: Mapping[str, Any]) -> str | None:
+    """The one stderr warning a disabled or unreadable document warrants."""
+    if document.get("state") in {"disabled", "read_unavailable"}:
+        return str(document.get("message") or _supportability_disabled_hint())
+    return None
+
+
+def _supportability_state_lines(document: Mapping[str, Any]) -> list[str]:
+    """Plain-text reason lines for any state other than a fresh observation."""
+    state = document.get("state", "not_collected")
+    if state == "observed":
+        return []
+    collector = document.get("collector") or {}
+    lines = [f"Supportability state: {state}"]
+    if collector.get("reason"):
+        lines.append(f"Collector reason: {collector['reason']}")
+    if collector.get("planned_calls") is not None:
+        lines.append(
+            "Calls: planned "
+            f"{collector['planned_calls']}, cap {collector.get('max_calls_per_hour')} per hour, "
+            f"trailing-hour ledger {collector.get('calls_last_hour')}"
+        )
+    if document.get("configured_amounts"):
+        lines.append(f"Collected amounts: {document['configured_amounts']}")
+    if document.get("remediation"):
+        lines.append(str(document["remediation"]))
+    return lines
 
 
 def _print_supportability_enrichment(formatter: Any, instance_type: str, region: str) -> None:
     """Append a compact supportability summary to table output."""
-    document = _supportability_document(formatter, instance_type, region)
-    if not document.get("enabled"):
+    document = _supportability_document(instance_type, region)
+    notice = _supportability_notice(document)
+    if notice:
+        formatter.print_warning(notice)
         return
     coverage = document.get("coverage", {})
     best = coverage.get("best_observed_az")
-    if best:
+    if document.get("state") == "observed" and best:
         formatter.print_info(
             f"Supportability (amount {document['amount']}): best observed AZ "
             f"{best} = {coverage.get('best_observed_score')} "
             f"(snapshot {document.get('snapshot_id')}, stale={document.get('stale', False)})"
         )
     else:
-        formatter.print_info(
-            f"Supportability (amount {document['amount']}): "
-            f"{document.get('state', document.get('collector', {}).get('status'))}"
-        )
+        for line in _supportability_state_lines(document):
+            formatter.print_info(line)
 
 
 @capacity.command("supportability")
@@ -3006,7 +3059,6 @@ def supportability(
     """
     formatter = get_output_formatter(config)
     document = _supportability_document(
-        formatter,
         instance_type,
         region,
         amount=amount,
@@ -3014,16 +3066,12 @@ def supportability(
         history=history,
         hours=hours,
     )
+    notice = _supportability_notice(document)
+    if notice:
+        _print_no_result(config, formatter, notice, document)
+        return
     if config.output_format != "table":
         formatter.print(document)
-        return
-    if not document.get("enabled"):
-        _print_no_result(
-            config,
-            formatter,
-            document.get("message", _supportability_disabled_hint()),
-            document,
-        )
         return
 
     rows = []
@@ -3045,10 +3093,10 @@ def supportability(
                 columns=["az_id", "state", "score", "amount", "observed_at", "stale"],
             )
         )
-    else:
-        formatter.print_info(f"Supportability state: {document.get('state', 'not_collected')}")
-    if history and "history" in document:
-        summary = document["history"]
+    for line in _supportability_state_lines(document):
+        formatter.print_info(line)
+    summary = document.get("history")
+    if history and summary:
         formatter.print_info(
             f"{summary['observation_count']} observations in the last {hours}h; "
             f"{len(summary['transitions'])} transitions"

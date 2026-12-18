@@ -403,6 +403,15 @@ class TestSupportability:
                 {"enabled": True, "supportability": supportability},
             )
 
+    def test_explicit_null_supportability_raises(self, valid_cdk_context):
+        # jsii drops None keys from an in-process cdk.App context, so exercise
+        # the validator directly with the null a cdk.json file can carry.
+        loader = _loader(valid_cdk_context)
+        with pytest.raises(ConfigValidationError, match="must be an object"):
+            loader._validate_supportability_config(
+                {"enabled": True, "supportability": None}, {}, "us-east-2"
+            )
+
     def test_enabled_requires_the_parent_block(self, valid_cdk_context):
         with pytest.raises(ConfigValidationError, match=r"requires historical\.enabled"):
             _loader(

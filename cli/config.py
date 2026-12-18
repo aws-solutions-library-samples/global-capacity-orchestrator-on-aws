@@ -119,6 +119,31 @@ def _load_cdk_project_name() -> str | None:
     return None
 
 
+def load_cdk_supportability_enabled() -> bool | None:
+    """Return ``historical.supportability.enabled`` from cdk.json, or ``None``.
+
+    ``None`` means the deployment's setting is unknown (no readable cdk.json or
+    no ``historical`` block), so callers fall back to probing the table. When a
+    ``historical`` block is present the collector is on only if both
+    ``historical.enabled`` and ``historical.supportability.enabled`` are true,
+    matching the shipped defaults (off unless explicitly enabled).
+    """
+    cdk_json_path = project_cdk_json()
+    if not cdk_json_path.exists():
+        return None
+    try:
+        with open(cdk_json_path, encoding="utf-8") as f:
+            historical = json.load(f).get("context", {}).get("historical")
+    except Exception as e:
+        logger.debug("Failed to load historical from cdk.json: %s", e)
+        return None
+    if not isinstance(historical, dict):
+        return None
+    block = historical.get("supportability")
+    supportability_on = isinstance(block, dict) and block.get("enabled") is True
+    return historical.get("enabled") is True and supportability_on
+
+
 def _load_cdk_tags() -> dict[str, Any]:
     """Load ``context.tags`` from cdk.json if present.
 

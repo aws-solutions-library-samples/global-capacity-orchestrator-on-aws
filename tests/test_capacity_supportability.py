@@ -9,15 +9,19 @@ import pytest
 
 from cli.capacity.supportability import (
     ADVISORY_NOTE,
+    OPERATIONAL_STATES,
+    REMEDIATION,
     CapacitySupportabilityStore,
     build_supportability_plan,
     canonical_request,
     config_id_for,
+    disabled_document,
     observation_pk,
     observation_sk,
     score_state,
     snapshot_pk,
     snapshot_sk,
+    unavailable_document,
 )
 
 
@@ -153,6 +157,12 @@ def _snapshot(**overrides: Any) -> dict[str, Any]:
     return item
 
 
+def _history_lower_bound(query: dict[str, Any]) -> str:
+    """The sort-key lower bound of a history Query's key condition."""
+    sort_key_condition = query["KeyConditionExpression"].get_expression()["values"][1]
+    return str(sort_key_condition.get_expression()["values"][1])
+
+
 class TestStore:
     def test_current_document_is_exact_and_query_only(self):
         table = FakeTable([[_status()], [_snapshot()]])
@@ -203,7 +213,8 @@ class TestStore:
         assert document["scores"]["use1-az1"]["score"] == "high"
 
     def test_exact_amount_miss_has_no_nearest_amount(self):
-        table = FakeTable([[_status()], []])
+        # status, then the exact-amount lookup (miss), then the pair's amounts.
+        table = FakeTable([[_status()], [], [_snapshot()]])
         store = CapacitySupportabilityStore(table_name="t", region="us-east-1")
         store._table = table
         document = store.current_document(
@@ -213,17 +224,114 @@ class TestStore:
             now=datetime(2026, 1, 1, 1, tzinfo=UTC),
         )
         assert document["state"] == "amount_not_collected"
+        assert document["configured_amounts"] == [1]
         assert document["scores"] == {}
         assert "nearest-amount" in document["remediation"]
         assert "amount" not in document["coverage"]
 
-    def test_no_pointer_is_not_collected(self):
-        table = FakeTable([[{"status": "scope_exceeds_budget"}]])
+    def test_uncollected_pair_is_not_collected_not_an_amount_miss(self):
+        table = FakeTable([[_status()], [], []])
         store = CapacitySupportabilityStore(table_name="t", region="us-east-1")
         store._table = table
+        document = store.current_document("g5.xlarge", "eu-west-1", 1)
+        assert document["state"] == "not_collected"
+        assert "configured_amounts" not in document
+        assert "remediation" not in document
+
+    def test_no_pointer_without_collector_status_is_not_collected(self):
+        store = CapacitySupportabilityStore(table_name="t", region="us-east-1")
+        store._table = FakeTable([[]])
         document = store.current_document("g5.xlarge", "us-east-1", 1)
         assert document["state"] == "not_collected"
-        assert document["collector"]["status"] == "scope_exceeds_budget"
+        assert document["collector"]["status"] == "not_collected"
+
+    @pytest.mark.parametrize("state", sorted(OPERATIONAL_STATES))
+    def test_operational_states_stay_distinct_without_a_pointer(self, state):
+        status = {
+            "status": state,
+            "reason": "SomeCode",
+            "planned_calls": 9,
+            "calls_last_hour": 38,
+            "max_calls_per_hour": 40,
+        }
+        store = CapacitySupportabilityStore(table_name="t", region="us-east-1")
+        store._table = FakeTable([[status]])
+        document = store.current_document("g5.xlarge", "us-east-1", 1)
+        assert document["state"] == state
+        assert document["enabled"] is True
+        assert document["remediation"] == REMEDIATION[state]
+        collector = document["collector"]
+        assert collector["status"] == state
+        assert collector["reason"] == "SomeCode"
+        assert (collector["planned_calls"], collector["max_calls_per_hour"]) == (9, 40)
+        assert collector["calls_last_hour"] == 38
+
+    def test_operational_state_outranks_a_prior_snapshot_but_keeps_it(self):
+        table = FakeTable([[_status(status="throttled", reason="Throttling")], [_snapshot()]])
+        store = CapacitySupportabilityStore(table_name="t", region="us-east-1")
+        store._table = table
+        document = store.current_document(
+            "g5.xlarge", "us-east-1", 1, now=datetime(2026, 1, 1, 1, tzinfo=UTC)
+        )
+        assert document["state"] == "throttled"
+        assert document["stale"] is False
+        assert document["scores"]["use1-az1"]["score"] == "high"
+        assert document["coverage"]["best_observed_az"] == "use1-az1"
+
+    def test_operational_state_with_pointer_and_no_candidate_stays_operational(self):
+        table = FakeTable([[_status(status="denied_or_not_entitled")], []])
+        store = CapacitySupportabilityStore(table_name="t", region="us-east-1")
+        store._table = table
+        document = store.current_document("g5.xlarge", "us-east-1", 4)
+        assert document["state"] == "denied_or_not_entitled"
+        assert len(table.queries) == 2  # no amount probing while the collector is refused
+
+    def test_disabled_flag_answers_without_reading_the_table(self):
+        table = FakeTable([])
+        store = CapacitySupportabilityStore(table_name="t", region="us-east-1")
+        store._table = table
+        document = store.current_document("g5.xlarge", "us-east-1", 1, enabled=False)
+        assert document["enabled"] is False
+        assert document["state"] == "disabled"
+        assert table.queries == []
+
+    def test_disabled_and_unavailable_documents_have_the_stable_keys(self):
+        full = {
+            "enabled",
+            "market",
+            "unit",
+            "amount",
+            "instance_type",
+            "region",
+            "collector",
+            "snapshot_id",
+            "scores",
+            "coverage",
+            "note",
+            "state",
+        }
+        disabled = disabled_document("g5.xlarge", "us-east-1", 4, message="hint")
+        unavailable = unavailable_document("g5.xlarge", "us-east-1", 4)
+        assert full <= set(disabled)
+        assert full <= set(unavailable)
+        assert disabled["enabled"] is False and disabled["message"] == "hint"
+        # A transient read failure does not claim the feature is disabled.
+        assert unavailable["enabled"] is True
+        assert unavailable["state"] == "read_unavailable"
+        assert "message" in unavailable
+
+    def test_history_uses_the_injected_now(self):
+        table = FakeTable([[]])
+        store = CapacitySupportabilityStore(
+            table_name="t", region="us-east-1", now=datetime(2026, 1, 2, tzinfo=UTC)
+        )
+        store._table = table
+        store.history_summary("g5.xlarge", "us-east-1", hours_back=24)
+        assert _history_lower_bound(table.queries[0]) == "at#2026-01-01T00:00:00+00:00"
+        store.history_summary(
+            "g5.xlarge", "us-east-1", hours_back=24, now=datetime(2026, 1, 5, tzinfo=UTC)
+        )
+        assert _history_lower_bound(table.queries[1]) == "at#2026-01-04T00:00:00+00:00"
 
     def test_history_counts_and_transitions(self):
         observations = [

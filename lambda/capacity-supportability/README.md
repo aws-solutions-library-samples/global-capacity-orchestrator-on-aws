@@ -91,8 +91,13 @@ job. Amount 1 is not represented as a normal multi-instance launch answer.
 The collector writes an attempted-call timestamp before every Capacity Manager
 call, including attributes. It refuses a plan whose calls would exceed the
 trailing-hour cap before making any call, including attributes. There is no SDK,
-EventBridge target, or Lambda async retry. A duplicate invocation sees the
-conditional active-run lock and exits without calls.
+EventBridge target, or Lambda async retry. Each ledger entry carries the time of
+its own call, so attempts expire individually after one hour. A duplicate
+invocation sees the conditional active-run lock, exits without calls, and
+records only a separate `duplicate_delivery` item; it never rewrites the
+winner's status, complete-snapshot pointer, or dormancy. All
+`GetCapacityManagerSupportabilityScores` calls go to the home-Region endpoint;
+regional clients are used only for Region and AZ discovery.
 
 At 81 watched types x 6 AZs = 486 pairs and 6 scoring calls per amount:
 
@@ -144,6 +149,16 @@ display only. It is not a Region capacity promise.
 `scope_exceeds_budget`, `duplicate_delivery`, and `failed` are distinct. No
 state becomes a numeric ranking value, zero, or an availability replacement.
 
+The reader reports one top-level state by this precedence: `disabled`, the
+collector status above, exact amount availability, the snapshot pointer, then
+freshness. A collector refusal shows its reason, planned calls, cap and
+trailing-hour count and keeps any prior snapshot's scores readable. `partial`
+has no stored status of its own: response omissions are the per-pair
+`missing_from_response` markers plus `response_partial_count`, and a failed
+call or write leaves the prior complete snapshot in place under the failing
+status. `read_unavailable` is the reader's own state for a failed read; it
+does not claim the feature is disabled and carries no exception text.
+
 - `not_enabled`, durable denial, and `sdk_too_old` set a 24-hour dormant period.
   The daily recovery probe is attributes-only for `not_enabled`, local-only for
   `sdk_too_old`, and attributes plus one scores DryRun for durable denial.
@@ -161,12 +176,12 @@ per month, and $1.25 per million DynamoDB writes:
 
 | Amounts | Data writes/run | Metadata writes/run | Total writes/month | Approx. write cost/month |
 |---|---:|---:|---:|---:|
-| `[1]` | 162 | 10 | 123,840 | $0.155 |
-| `[1,4]` | 324 | 16 | 244,800 | $0.306 |
+| `[1]` | 162 | 9 | 123,120 | $0.154 |
+| `[1,4]` | 324 | 15 | 244,080 | $0.305 |
 
 Data writes are 81 candidate + 81 observation items per amount. Metadata is one
-lock write, one ledger write per Capacity Manager call, and two status/pointer
-writes. Seven-day candidate + observation retention is 27,216 items at `[1]`
+lock write, one ledger write per Capacity Manager call, and one status/pointer
+write. Seven-day candidate + observation retention is 27,216 items at `[1]`
 and 54,432 at `[1,4]`; status/ledger/lock items are additional. Lambda,
 EventBridge, SQS DLQ, and log request costs are expected to be negligible. The
 meaningful costs are DynamoDB writes and the shared account query quota, which

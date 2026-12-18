@@ -690,6 +690,20 @@ def test_enable_flag_set_matches_the_mcp_servers_own_registry() -> None:
         assert resolve_mcp_flags((short,)) == {flag: "true"}
 
 
+def test_supportability_and_quota_flags_are_both_registered() -> None:
+    """The MCP flag list carries both opt-in flags, in the server's order."""
+    from cli.autopilot import known_gco_mcp_flags, resolve_mcp_flags
+
+    flags = known_gco_mcp_flags()
+    assert "GCO_ENABLE_SUPPORTABILITY" in flags
+    assert "GCO_ENABLE_QUOTA_REQUESTS" in flags
+    assert flags.index("GCO_ENABLE_SUPPORTABILITY") < flags.index("GCO_ENABLE_QUOTA_REQUESTS")
+    assert resolve_mcp_flags(("supportability", "quota-requests")) == {
+        "GCO_ENABLE_SUPPORTABILITY": "true",
+        "GCO_ENABLE_QUOTA_REQUESTS": "true",
+    }
+
+
 def test_mcp_env_sets_arbitrary_server_environment(runner: CliRunner) -> None:
     result = _invoke(runner, ["--mcp-env", "GCO_MCP_TOOL_SEARCH=bm25", "--print-config"])
 

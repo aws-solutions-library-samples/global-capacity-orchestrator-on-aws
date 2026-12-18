@@ -661,3 +661,257 @@ class TestCollector:
         monkeypatch.setattr(collector, "run", failing_run)
         with pytest.raises(RuntimeError, match="boom"):
             collector.lambda_handler({}, None)
+
+
+class _Stepper:
+    """Clock that advances one second per reading, like real attempt timing."""
+
+    def __init__(self, start: datetime, step: timedelta = timedelta(seconds=1)):
+        self.current = start
+        self.step = step
+
+    def __call__(self) -> datetime:
+        value = self.current
+        self.current += self.step
+        return value
+
+
+def _ledger(table) -> list[datetime]:
+    raw = table.items[("_supportability-ledger", "current")]["attempts"]
+    return [datetime.fromisoformat(value) for value in raw]
+
+
+class TestReviewFixes:
+    def test_all_score_calls_use_the_home_region_client(self, collector, monkeypatch):
+        monkeypatch.setenv("COLLECTION_REGIONS", "us-east-1,us-west-2")
+        clients: dict[str, FakeEc2] = {}
+
+        def factory(region: str) -> FakeEc2:
+            return clients.setdefault(region, FakeEc2())
+
+        table = FakeDynamoTable()
+        result = collector.run(
+            {}, table=table, ec2_factory=factory, now=datetime(2026, 1, 1, tzinfo=UTC)
+        )
+        assert result["status"] == "complete"
+        assert set(clients) == {"us-east-2", "us-east-1", "us-west-2"}
+        for region, client in clients.items():
+            kinds = {kind for kind, _ in client.calls}
+            if region == "us-east-2":
+                assert kinds == {"attributes", "scores"}
+                assert len([c for c in client.calls if c[0] == "scores"]) == 4
+            else:
+                assert kinds == set()
+        scored_regions = {item["region"] for item in _items(table, "_supportability#")}
+        assert scored_regions == {"us-east-1", "us-west-2"}
+
+    def test_ledger_stamps_each_attempt_with_its_own_time(self, collector):
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+        table = FakeDynamoTable()
+        stepper = _Stepper(start, timedelta(minutes=1))
+        result = collector.run(
+            {}, table=table, ec2_factory=lambda r: FakeEc2(), now=start, clock=stepper
+        )
+        assert result["status"] == "complete"
+        stamps = _ledger(table)
+        assert len(stamps) == 3
+        assert len(set(stamps)) == 3
+        assert stamps == sorted(stamps)
+        assert stamps[-1] - stamps[0] >= timedelta(minutes=2)
+
+    def test_consecutive_runs_alternate_run_and_refuse(self, collector, monkeypatch):
+        monkeypatch.setenv("AMOUNTS", "1,2,3,4")
+        monkeypatch.setenv("MAX_CALLS_PER_HOUR", "8")  # plan is 5 calls
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+        table = FakeDynamoTable()
+        outcomes = []
+        for minutes in (0, 30, 61, 91, 122):
+            at = start + timedelta(minutes=minutes)
+            # Lock from the previous run has expired by the next cadence.
+            result = collector.run(
+                {},
+                table=table,
+                ec2_factory=lambda r: FakeEc2(),
+                now=at,
+                clock=_Stepper(at),
+            )
+            outcomes.append(result["status"])
+        assert outcomes == [
+            "complete",
+            "scope_exceeds_budget",
+            "complete",
+            "scope_exceeds_budget",
+            "complete",
+        ]
+
+    def test_attempts_expire_per_attempt_not_per_run(self, collector, monkeypatch):
+        monkeypatch.setenv("AMOUNTS", "1,2,3,4")
+        monkeypatch.setenv("MAX_CALLS_PER_HOUR", "8")
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+        table = FakeDynamoTable()
+        collector.run(
+            {}, table=table, ec2_factory=lambda r: FakeEc2(), now=start, clock=_Stepper(start)
+        )
+        # One hour and one second later only the first attempt (stamped one
+        # second after the start) has aged out, so four of the five stay in the
+        # window and the plan of five is refused.
+        at = start + timedelta(minutes=60, seconds=1)
+        result = collector.run(
+            {}, table=table, ec2_factory=lambda r: FakeEc2(), now=at, clock=_Stepper(at)
+        )
+        assert result["status"] == "scope_exceeds_budget"
+        assert result["calls_last_hour"] == 4
+
+    @pytest.mark.parametrize(
+        ("age_minutes", "expected"), [(60, "complete"), (59, "scope_exceeds_budget")]
+    )
+    def test_ledger_boundary_is_strictly_older_than_one_hour(
+        self, collector, monkeypatch, age_minutes, expected
+    ):
+        monkeypatch.setenv("MAX_CALLS_PER_HOUR", "3")
+        now = datetime(2026, 1, 1, tzinfo=UTC)
+        stamp = (now - timedelta(minutes=age_minutes)).isoformat()
+        table = FakeDynamoTable(
+            [{"pk": "_supportability-ledger", "sk": "current", "attempts": [stamp]}]
+        )
+        assert _run(collector, table, FakeEc2(), now)["status"] == expected
+
+    def test_calls_made_counts_this_run_and_last_hour_the_trailing_total(self, collector):
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+        table = FakeDynamoTable()
+        for minutes in (0, 10):
+            at = start + timedelta(minutes=minutes)
+            collector.run(
+                {},
+                table=table,
+                ec2_factory=lambda r: FakeEc2(),
+                now=at + timedelta(minutes=minutes),
+                clock=_Stepper(at),
+            )
+            # A later run needs the lock released; expire it between runs.
+            table.items.pop(("_supportability-lock", "active"), None)
+        status = table.items[("_supportability-status", "latest")]
+        assert status["calls_made"] == 3
+        assert status["calls_last_hour"] == 6
+
+    def test_lock_loser_leaves_status_pointer_and_dormancy_alone(self, collector):
+        now = datetime(2026, 1, 1, tzinfo=UTC)
+        dormant = (now + timedelta(hours=5)).isoformat()
+        winner_status = {
+            "pk": "_supportability-status",
+            "sk": "latest",
+            "status": "complete",
+            "latest_complete_snapshot_id": "snap-1",
+            "dormant_until": dormant,
+        }
+        table = FakeDynamoTable(
+            [
+                dict(winner_status),
+                {
+                    "pk": "_supportability-lock",
+                    "sk": "active",
+                    "owner": "other",
+                    "expires_at": (now + timedelta(minutes=5)).isoformat(),
+                },
+            ]
+        )
+        client = FakeEc2()
+        result = _run(collector, table, client, now)
+        assert result["status"] == "duplicate_delivery"
+        assert client.calls == []
+        assert table.items[("_supportability-status", "latest")] == winner_status
+        note = table.items[("_supportability-status", "duplicate_delivery")]
+        assert note["last_duplicate_delivery_at"] == now.isoformat()
+
+    @pytest.mark.parametrize(
+        ("code", "status", "dormant"),
+        [
+            ("Throttling", "throttled", False),
+            ("AccessDenied", "iam_access_denied", True),
+            ("SomethingElse", "denied_or_not_entitled", True),
+        ],
+    )
+    def test_recovery_failures_use_the_run_classification(self, collector, code, status, dormant):
+        now = datetime(2026, 1, 2, tzinfo=UTC)
+        table = FakeDynamoTable(
+            [
+                {
+                    "pk": "_supportability-status",
+                    "sk": "latest",
+                    "status": "denied_or_not_entitled",
+                    "dormant_until": (now + timedelta(hours=1)).isoformat(),
+                }
+            ]
+        )
+        client = FakeEc2(fail_code=code)
+        result = _run(collector, table, client, now)
+        assert result["status"] == status
+        item = table.items[("_supportability-status", "latest")]
+        assert item["status"] == status
+        assert ("dormant_until" in item) is dormant
+
+    def test_recovery_probe_pair_comes_from_home_region_and_plan(self, collector):
+        now = datetime(2026, 1, 2, tzinfo=UTC)
+        table = FakeDynamoTable(
+            [
+                {
+                    "pk": "_supportability-status",
+                    "sk": "latest",
+                    "status": "denied_or_not_entitled",
+                    "dormant_until": (now + timedelta(hours=1)).isoformat(),
+                }
+            ]
+        )
+        client = FakeEc2(az_ids=["use2-az9", "use2-az3"])
+        seen: list[dict[str, Any]] = []
+        original = client.get_capacity_manager_supportability_scores
+
+        def probe(**request):
+            seen.append(request)
+            return original(**request)
+
+        client.get_capacity_manager_supportability_scores = probe
+        result = _run(collector, table, client, now)
+        assert result["status"] == "recovered"
+        assert seen[0]["CapacityAvailabilityZoneIds"] == ["use2-az3"]
+        assert seen[0]["InstanceTypes"] == ["g5.xlarge"]
+        assert seen[0]["CapacityAmount"] == 1
+        assert seen[0]["DryRun"] is True
+        assert len(_ledger(table)) == 2
+
+    def test_recovery_without_az_or_types_probes_attributes_only(self, collector, monkeypatch):
+        monkeypatch.setenv("WATCH_INSTANCE_TYPES", "")
+        now = datetime(2026, 1, 2, tzinfo=UTC)
+        table = FakeDynamoTable(
+            [
+                {
+                    "pk": "_supportability-status",
+                    "sk": "latest",
+                    "status": "failed",
+                    "dormant_until": (now + timedelta(hours=1)).isoformat(),
+                }
+            ]
+        )
+        client = FakeEc2()
+        assert _run(collector, table, client, now)["status"] == "recovered"
+        assert [kind for kind, _ in client.calls] == ["attributes"]
+
+    def test_recovery_az_discovery_error_is_classified(self, collector):
+        now = datetime(2026, 1, 2, tzinfo=UTC)
+        table = FakeDynamoTable(
+            [
+                {
+                    "pk": "_supportability-status",
+                    "sk": "latest",
+                    "status": "failed",
+                    "dormant_until": (now + timedelta(hours=1)).isoformat(),
+                }
+            ]
+        )
+        client = FakeEc2()
+
+        def boom(**kwargs):
+            raise ClientError({"Error": {"Code": "Throttling", "Message": "x"}}, "Describe")
+
+        client.describe_availability_zones = boom
+        assert _run(collector, table, client, now)["status"] == "throttled"
