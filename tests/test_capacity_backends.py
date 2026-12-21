@@ -774,6 +774,41 @@ def test_manifest_placement_reads_the_node_selector_and_weights_trainjob_nodes()
     assert hints.gpu_count == 33
 
 
+def _gpu_job(gpus: int, labels: dict[str, str] | None = None) -> dict[str, Any]:
+    return _job(
+        labels, containers=[{"name": "t", "resources": {"limits": {"nvidia.com/gpu": str(gpus)}}}]
+    )
+
+
+def test_pipeline_placement_of_no_steps_is_the_eks_default() -> None:
+    assert placement.pipeline_placement([]) == placement.PlacementHints(
+        backend=BACKEND_EKS, gpu_count=0, routing=None
+    )
+
+
+def test_pipeline_placement_asks_for_the_largest_step_not_the_sum() -> None:
+    """Steps run one at a time in one Region, so the Region has to fit the largest."""
+    steps = [[_job()], [_gpu_job(2), _gpu_job(1)], [_gpu_job(8)], iter([_gpu_job(4)])]
+    assert placement.pipeline_placement(steps) == placement.PlacementHints(
+        backend=BACKEND_EKS, gpu_count=8, routing=None
+    )
+
+
+def test_pipeline_placement_follows_a_hyperpod_step_and_sizes_the_pool_for_it() -> None:
+    """One HyperPod step limits the Region to HyperPod ones; only such steps size the pool."""
+    queue = {"kueue.x-k8s.io/queue-name": "gco-hyperpod"}
+    selector = _job(
+        containers=[{"name": "a", "resources": {"limits": {"nvidia.com/gpu": "2"}}}],
+        nodeSelector={"gco.aws/capacity-provider": "hyperpod"},
+    )
+    steps = [[_gpu_job(16)], [selector], [_gpu_job(4, queue)], [_job()]]
+    # The 16-GPU step runs on the Region's EKS NodePools, so the HyperPod pool
+    # is sized for the 4-GPU step; the first routed step names the routing.
+    assert placement.pipeline_placement(steps) == placement.PlacementHints(
+        backend=BACKEND_HYPERPOD, gpu_count=4, routing="selector"
+    )
+
+
 # ---------------------------------------------------------------------------
 # The checker: reading the backend per Region
 # ---------------------------------------------------------------------------

@@ -9,6 +9,7 @@ import click
 from ..config import GCOConfig
 from ..errors import GCOError
 from ..output import get_output_formatter
+from .capacity_cmd import check_auto_region_data, data_option, data_size_option, dataset_option
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
 
@@ -57,7 +58,26 @@ def dag(config: Any) -> None:
 
 @dag.command("run")
 @click.argument("dag_file", type=click.Path(exists=True))
-@click.option("--region", "-r", help="Region to run in (default: from DAG file or first deployed)")
+@click.option(
+    "--region",
+    "-r",
+    help=(
+        "Region to run every step in (default: the DAG file's region, else the first deployed "
+        "Region; --auto-region picks one by capacity)"
+    ),
+)
+@click.option(
+    "--auto-region",
+    is_flag=True,
+    help=(
+        "Run in the deployed Region that ranks highest on capacity for the DAG's steps, in "
+        "place of the DAG file's region (a step routed to SageMaker HyperPod limits the "
+        "ranking to the Regions where HyperPod is deployed); ignored with --region"
+    ),
+)
+@data_option
+@dataset_option
+@data_size_option
 @click.option(
     "--timeout", "-t", default=3600, type=int, help="Timeout per step in seconds (default: 3600)"
 )
@@ -67,26 +87,47 @@ def dag(config: Any) -> None:
     help="Validate the DAG and show its execution order without running it",
 )
 @pass_config
-def dag_run(config: Any, dag_file: Any, region: Any, timeout: Any, dry_run: Any) -> None:
+def dag_run(
+    config: Any,
+    dag_file: Any,
+    region: Any,
+    auto_region: Any,
+    data_uris: tuple[str, ...],
+    dataset_names: tuple[str, ...],
+    data_size_gb: float | None,
+    timeout: Any,
+    dry_run: Any,
+) -> None:
     """Run a DAG pipeline from a YAML definition.
 
     The DAG file defines steps with dependencies. Steps run in order,
     and downstream steps are skipped if a dependency fails. With -o
-    json/yaml the command prints one document: the steps with their final
-    status and a top-level status of succeeded or failed (exit 1 when a step
-    failed), or for --dry-run and an invalid DAG the same document as
-    `gco dag validate`.
+    json/yaml the command prints one document: the Region the steps ran in,
+    the steps with their final status and a top-level status of succeeded or
+    failed (exit 1 when a step failed), or for --dry-run and an invalid DAG
+    the same document as `gco dag validate`.
+
+    Every step runs in one Region: --region, else the DAG file's region, else
+    the first deployed Region. --auto-region ranks the deployed Regions on
+    capacity instead, for the pipeline's largest step, as gco jobs submit-sqs
+    --auto-region does for one manifest; with it, --data (an S3 URI) and
+    --dataset (a gco datasets dataset) name the input the steps read, and the
+    ranking weighs what each Region would have to move of it. A dry run
+    chooses no Region.
 
     \b
     Examples:
         gco dag run pipeline.yaml
         gco dag run pipeline.yaml -r us-east-1
+        gco dag run pipeline.yaml --auto-region
+        gco dag run pipeline.yaml --auto-region --dataset imagenet
         gco dag run pipeline.yaml --dry-run
     """
     from ..dag import get_dag_runner, load_dag
 
     formatter = get_output_formatter(config)
     machine = config.output_format != "table"
+    check_auto_region_data(auto_region, data_uris, dataset_names, data_size_gb)
 
     try:
         dag_def = load_dag(dag_file)
@@ -112,6 +153,30 @@ def dag_run(config: Any, dag_file: Any, region: Any, timeout: Any, dry_run: Any)
             return
 
         runner = get_dag_runner(config)
+
+        if auto_region and not region:
+            from ..capacity import pipeline_placement
+            from .jobs_cmd import select_region_by_capacity
+
+            if dag_def.region:
+                formatter.print_info(
+                    f"--auto-region replaces the DAG file's region ({dag_def.region})"
+                )
+            # Every step runs in the Region chosen, so the ranking reads all
+            # of them: a step routed to SageMaker HyperPod limits it to the
+            # Regions where HyperPod is deployed.
+            hints = pipeline_placement(
+                runner.job_manager.load_manifests(step.manifest) for step in dag_def.steps
+            )
+            region = select_region_by_capacity(
+                config,
+                formatter,
+                hints,
+                data_uris=data_uris,
+                dataset_names=dataset_names,
+                data_size_gb=data_size_gb,
+                subject="A step of the DAG",
+            )
 
         def on_progress(step_name: str, status: str, msg: str) -> None:
             if status == "started":

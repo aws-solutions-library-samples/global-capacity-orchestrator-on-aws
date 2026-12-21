@@ -10,11 +10,11 @@ from typing import TYPE_CHECKING
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse, Response
 
+from gco.job_templates import apply_template_parameters, template_parameters
 from gco.models import ManifestSubmissionRequest
 from gco.services.api_shared import (
     JobFromTemplateRequest,
     JobTemplateRequest,
-    _apply_template_parameters,
     _check_namespace,
     _check_processor,
     internal_server_error,
@@ -131,10 +131,13 @@ async def create_job_from_template(name: str, request: JobFromTemplateRequest) -
     _check_namespace(request.namespace, processor)
 
     try:
-        parameters = {**template.get("parameters", {}), **(request.parameters or {})}
-        parameters["name"] = request.name
+        # The CLI renders with the same two functions before it ranks Regions
+        # for `gco templates run --auto-region` (gco/job_templates.py).
+        parameters = template_parameters(
+            template.get("parameters"), request.parameters, request.name
+        )
 
-        manifest = _apply_template_parameters(template["manifest"], parameters)
+        manifest = apply_template_parameters(template["manifest"], parameters)
 
         if "metadata" not in manifest:
             manifest["metadata"] = {}

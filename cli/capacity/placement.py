@@ -8,6 +8,10 @@ facts the picker needs: whether the manifest is routed to SageMaker HyperPod
 the manifest processor and the admission checks) and how many GPUs its pod
 specs request (the count the manifest caps use: every pod spec weighted by its
 replicas, ``nvidia.com/gpu`` limits or else requests).
+
+``gco templates run --auto-region`` reads the same two facts from the rendered
+template, and ``gco dag run --auto-region`` from every step of the pipeline
+(:func:`pipeline_placement`).
 """
 
 from __future__ import annotations
@@ -20,7 +24,7 @@ from gco.job_admission import hyperpod_routing, weighted_pod_specs
 
 from .backends import BACKEND_EKS, BACKEND_HYPERPOD
 
-__all__ = ["PlacementHints", "manifest_placement"]
+__all__ = ["PlacementHints", "manifest_placement", "pipeline_placement"]
 
 _GPU_RESOURCE = "nvidia.com/gpu"
 
@@ -76,3 +80,29 @@ def manifest_placement(manifests: Iterable[Any]) -> PlacementHints:
             backend = BACKEND_HYPERPOD
         gpu_count += sum(multiplier * _pod_spec_gpus(spec) for spec, multiplier in pairs)
     return PlacementHints(backend=backend, gpu_count=gpu_count, routing=routing)
+
+
+def pipeline_placement(steps: Iterable[Iterable[Any]]) -> PlacementHints:
+    """What a pipeline asks of the one Region all its steps run in, one step at a time.
+
+    ``steps`` holds each step's manifest documents. A step routed to
+    SageMaker HyperPod routes the pipeline there, since every step runs in the
+    Region chosen, and the GPU count is then that of the largest
+    HyperPod-routed step: the HyperPod pool has to fit it, and the other steps
+    run on the Region's EKS NodePools. Otherwise the count is the largest
+    step's, since no two steps run at once.
+    """
+    routing: str | None = None
+    largest = 0
+    largest_on_hyperpod = 0
+    for manifests in steps:
+        hints = manifest_placement(manifests)
+        largest = max(largest, hints.gpu_count)
+        if hints.routing is not None:
+            largest_on_hyperpod = max(largest_on_hyperpod, hints.gpu_count)
+            routing = routing or hints.routing
+    if routing is not None:
+        return PlacementHints(
+            backend=BACKEND_HYPERPOD, gpu_count=largest_on_hyperpod, routing=routing
+        )
+    return PlacementHints(backend=BACKEND_EKS, gpu_count=largest)

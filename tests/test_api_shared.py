@@ -4,9 +4,9 @@ Tests for shared API helpers in gco/services/api_shared.py.
 Covers the processor readiness guard (503 when unset) and namespace
 allowlist check (403 on deny), the Kubernetes-to-dict converters for
 Jobs, Pods, and Events — including computed_status derivation across
-pending/running/succeeded/failed states and container state mapping —
-and the lightweight {{ var }} template parameter substitution used by
-the manifest submission path.
+pending/running/succeeded/failed states and container state mapping.
+The {{ var }} template parameter substitution moved to gco/job_templates.py
+and is tested in tests/test_job_templates.py.
 """
 
 import json
@@ -18,7 +18,6 @@ from fastapi import HTTPException
 from kubernetes.client import V1Pod
 
 from gco.services.api_shared import (
-    _apply_template_parameters,
     _check_namespace,
     _check_processor,
     _parse_event_to_dict,
@@ -758,79 +757,3 @@ class TestParseEventToDict:
 
         event.event_time = datetime(2026, 11, 15, 9, 0, 0, tzinfo=UTC)
         assert _parse_event_to_dict(event)["eventTime"] == "2026-11-15T09:00:00+00:00"
-
-
-# ---------------------------------------------------------------------------
-# _apply_template_parameters
-# ---------------------------------------------------------------------------
-
-
-class TestApplyTemplateParameters:
-    """Tests for _apply_template_parameters helper."""
-
-    def test_basic_substitution(self):
-        manifest = {"metadata": {"name": "{{ job_name }}"}}
-        result = _apply_template_parameters(manifest, {"job_name": "my-job"})
-        assert result["metadata"]["name"] == "my-job"
-
-    def test_multiple_parameters(self):
-        manifest = {
-            "metadata": {"name": "{{ name }}", "namespace": "{{ ns }}"},
-            "spec": {"image": "{{ image }}"},
-        }
-        params = {"name": "my-job", "ns": "gco-jobs", "image": "nginx:latest"}
-        result = _apply_template_parameters(manifest, params)
-        assert result["metadata"]["name"] == "my-job"
-        assert result["metadata"]["namespace"] == "gco-jobs"
-        assert result["spec"]["image"] == "nginx:latest"
-
-    def test_no_match_leaves_template(self):
-        manifest = {"metadata": {"name": "{{ job_name }}"}}
-        result = _apply_template_parameters(manifest, {"other_key": "value"})
-        assert result["metadata"]["name"] == "{{ job_name }}"
-
-    def test_whitespace_variants(self):
-        manifest = {"a": "{{key}}", "b": "{{  key  }}"}
-        result = _apply_template_parameters(manifest, {"key": "val"})
-        assert result["a"] == "val"
-        assert result["b"] == "val"
-
-    def test_numeric_value(self):
-        manifest = {"spec": {"replicas": "{{ count }}"}}
-        result = _apply_template_parameters(manifest, {"count": 3})
-        assert result["spec"]["replicas"] == "3"
-
-    def test_empty_parameters(self):
-        manifest = {"metadata": {"name": "static"}}
-        result = _apply_template_parameters(manifest, {})
-        assert result["metadata"]["name"] == "static"
-        assert result is not manifest
-
-    @pytest.mark.parametrize(
-        "value",
-        ['say "hi"', "C:\\path\\to", "\\1 and \\g<0>", "line\nbreak"],
-        ids=["quotes", "backslashes", "regex-group-syntax", "newline"],
-    )
-    def test_a_value_is_inserted_verbatim(self, value):
-        """Substitution used to run re.sub over the manifest's JSON text, so a
-        quote broke the JSON and a backslash broke the regex replacement (a
-        500 from create-job-from-template either way)."""
-        manifest = {"spec": {"args": ["--message={{ msg }}"]}}
-        result = _apply_template_parameters(manifest, {"msg": value})
-        assert result["spec"]["args"] == [f"--message={value}"]
-
-    def test_a_value_cannot_add_structure_to_the_manifest(self):
-        """A parameter is text inside its string, never JSON spliced into the manifest."""
-        manifest = {"spec": {"containers": [{"name": "main", "image": "{{ image }}"}]}}
-        injected = 'busybox", "securityContext": {"privileged": true}, "x": "'
-        result = _apply_template_parameters(manifest, {"image": injected})
-        assert result["spec"]["containers"] == [{"name": "main", "image": injected}]
-
-    def test_placeholders_in_keys_are_substituted_and_values_are_not_re_expanded(self):
-        manifest = {"metadata": {"labels": {"{{ key }}": "{{ first }}"}}, "spec": {"replicas": 2}}
-        result = _apply_template_parameters(
-            manifest, {"key": "team", "first": "{{ second }}", "second": "never"}
-        )
-        assert result == {"metadata": {"labels": {"team": "{{ second }}"}}, "spec": {"replicas": 2}}
-        # The template itself is left as it was.
-        assert manifest["metadata"]["labels"] == {"{{ key }}": "{{ first }}"}

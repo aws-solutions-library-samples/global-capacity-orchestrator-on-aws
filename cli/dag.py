@@ -175,7 +175,8 @@ class DagRunner:
             progress_callback: Optional callable(step_name, status, message)
 
         Returns:
-            The DAG with updated step statuses
+            The DAG with updated step statuses and, as ``region``, the Region
+            its steps ran in
         """
         target_region = region or dag.region
         if not target_region:
@@ -184,12 +185,20 @@ class DagRunner:
             if not regions:
                 raise ValueError("No deployed regions found")
             target_region = regions[0]
+        # The returned definition names the Region the steps ran in, which is
+        # not the DAG file's when ``region`` overrides it (--region,
+        # --auto-region) or the file names none.
+        dag.region = target_region
 
         def _notify(step_name: str, status: str, msg: str) -> None:
             if progress_callback:
                 progress_callback(step_name, status, msg)
 
-        _notify(dag.name, "started", f"Running DAG '{dag.name}' with {len(dag.steps)} steps")
+        _notify(
+            dag.name,
+            "started",
+            f"Running DAG '{dag.name}' with {len(dag.steps)} steps in {target_region}",
+        )
 
         while not dag.is_complete():
             ready = dag.get_ready_steps()
