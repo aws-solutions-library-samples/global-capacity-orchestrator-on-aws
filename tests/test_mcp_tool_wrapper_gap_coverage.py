@@ -102,13 +102,15 @@ def _isolated_tool_module(
     stage_upload_path = Mock()
     load_cdk_json = Mock(return_value={"regional": []})
 
-    # The path checks are pinned in test_mcp_path_arguments.py; here they
-    # accept every value so the argv matrices stay about argv shape.
+    # The path checks are pinned in test_mcp_path_arguments.py and the Region
+    # check of the submission tools in test_mcp_server.py; here they accept
+    # every value so the argv matrices stay about argv shape.
     cli_runner = _stub_module(
         f"{package}.cli_runner",
         _run_cli=run_cli,
         _run_cli_async=run_cli_async,
         TRANSFER_TIMEOUT_SECONDS=3600,
+        reject_missing_region=Mock(return_value=None),
         reject_paths_outside_project_root=Mock(return_value=None),
         reject_traversal_segments=Mock(return_value=None),
     )

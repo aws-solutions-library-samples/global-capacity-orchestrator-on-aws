@@ -16,9 +16,11 @@ without mocking the FastMCP server itself.
 
 import asyncio
 import importlib
+import inspect
 import json
 import logging
 import os
+import typing
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -188,7 +190,7 @@ class TestToolRegistration:
         # GCO_ENABLE_ALL_TOOLS) is on. The counts the docs quote are rewritten
         # by `python scripts/generate_doc_indexes.py --write mcp-counts` and
         # checked by tests/test_mcp_tool_count_docs.py.
-        base_count = 158
+        base_count = 159
         tool_names = [t.name for t in tools]
         expected = base_count
         if "reserve_capacity" in tool_names:
@@ -262,6 +264,7 @@ class TestToolRegistration:
             "recommend_capacity",
             "capacity_status",
             "recommend_region",
+            "stay_or_move",
             "spot_prices",
             "ai_recommend",
             "list_reservations",
@@ -683,6 +686,42 @@ class TestJobTools:
             assert "--priority" in cmd
             assert "50" in cmd
 
+    def test_submit_job_sqs_auto_region_lets_the_cli_rank_the_regions(self):
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
+            mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
+            run_mcp.submit_job_sqs("job.yaml", auto_region=True, priority=5)
+            cmd = mock.call_args[0][0]
+            assert cmd[cmd.index("jobs") :] == [
+                "jobs",
+                "submit-sqs",
+                "job.yaml",
+                "--auto-region",
+                "--priority",
+                "5",
+            ]
+
+    def test_submit_job_sqs_a_local_zone_names_its_region(self):
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
+            mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
+            run_mcp.submit_job_sqs("job.yaml", local_zone="us-west-2-lax-1a")
+            cmd = mock.call_args[0][0]
+            assert cmd[cmd.index("jobs") :] == [
+                "jobs",
+                "submit-sqs",
+                "job.yaml",
+                "--local-zone",
+                "us-west-2-lax-1a",
+            ]
+
+    def test_submit_job_sqs_needs_a_region_or_auto_region(self):
+        """The CLI would use its default Region; an agent has to choose."""
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
+            result = run_mcp.submit_job_sqs("job.yaml", namespace="ml")
+        document = json.loads(result)
+        assert document["code"] == "region_required"
+        assert document["parameter"] == "region"
+        mock.assert_not_called()
+
     def test_submit_job_api(self):
         with patch("gco_mcp.cli_runner.subprocess.run") as mock:
             mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
@@ -701,6 +740,22 @@ class TestJobTools:
             assert "job.yaml" in cmd
             assert "-n" not in cmd
             assert "--sandbox" not in cmd
+            # No Region named: the request stays on the global API.
+            assert "-r" not in cmd
+
+    def test_submit_job_api_pins_the_job_to_a_named_region(self):
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
+            mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
+            run_mcp.submit_job_api("job.yaml", region="eu-central-1", namespace="ml")
+            cmd = mock.call_args[0][0]
+            assert cmd[cmd.index("submit") :] == [
+                "submit",
+                "job.yaml",
+                "-r",
+                "eu-central-1",
+                "-n",
+                "ml",
+            ]
 
     @pytest.mark.parametrize("tool", ["submit_job_api", "submit_job_sqs"])
     def test_submit_tools_pass_the_nitro_sandbox_mode(self, tool):
@@ -969,6 +1024,112 @@ class TestCapacityTools:
             run_mcp.recommend_region(instance_type="p4d.24xlarge")
             cmd = mock.call_args[0][0]
             assert "p4d.24xlarge" in cmd
+
+    def test_stay_or_move_with_only_the_data_leaves_the_cli_defaults(self):
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
+            mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
+            run_mcp.stay_or_move(data="s3://my-training-data/tokens/")
+            cmd = mock.call_args[0][0]
+            assert cmd[cmd.index("capacity") :] == [
+                "capacity",
+                "stay-or-move",
+                "--data",
+                "s3://my-training-data/tokens/",
+            ]
+
+    def test_stay_or_move_passes_the_job_and_a_known_wait(self):
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
+            mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
+            run_mcp.stay_or_move(
+                # A key may hold a comma or a space, so URIs are never split.
+                data=["s3://bucket-a/train/", "s3://bucket-b/eval, v2/"],
+                datasets="imagenet, coco",
+                data_size_gb=150000,
+                instance_type="p5.48xlarge",
+                instance_count=8,
+                hours=72,
+                regions=["us-east-1", "eu-west-1"],
+                # 0 days is a wait (capacity is there now), not a missing one.
+                wait_days=0,
+                delay_cost_per_day=500,
+                copy_days=1.5,
+                after_job="archive",
+            )
+            cmd = mock.call_args[0][0]
+            assert cmd[cmd.index("capacity") :] == [
+                "capacity",
+                "stay-or-move",
+                "--data",
+                "s3://bucket-a/train/",
+                "--data",
+                "s3://bucket-b/eval, v2/",
+                "--dataset",
+                "imagenet",
+                "--dataset",
+                "coco",
+                "--data-size-gb",
+                "150000",
+                "-i",
+                "p5.48xlarge",
+                "--instance-count",
+                "8",
+                "--hours",
+                "72",
+                "-r",
+                "us-east-1",
+                "-r",
+                "eu-west-1",
+                "--wait-days",
+                "0",
+                "--delay-cost-per-day",
+                "500",
+                "--copy-days",
+                "1.5",
+                "--after-job",
+                "archive",
+            ]
+
+    def test_stay_or_move_reads_the_waits_from_capacity_blocks(self):
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
+            mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
+            run_mcp.stay_or_move(
+                datasets=["imagenet"],
+                instance_type="p5",
+                regions="us-east-1 us-west-2",
+                capacity_blocks=True,
+            )
+            cmd = mock.call_args[0][0]
+            assert cmd[cmd.index("capacity") :] == [
+                "capacity",
+                "stay-or-move",
+                "--dataset",
+                "imagenet",
+                "-i",
+                "p5",
+                "-r",
+                "us-east-1",
+                "-r",
+                "us-west-2",
+                "--capacity-blocks",
+            ]
+
+    def test_stay_or_move_offers_the_after_job_choices_of_the_cli(self):
+        from cli.capacity.stay_or_move import AFTER_JOB_CHOICES
+
+        tool = getattr(run_mcp.stay_or_move, "fn", run_mcp.stay_or_move)
+        hints = typing.get_type_hints(inspect.unwrap(tool))
+        assert typing.get_args(hints["after_job"]) == AFTER_JOB_CHOICES
+
+    def test_stay_or_move_defaults_are_the_cli_defaults(self):
+        # The tool leaves an option out when its value is the default, so a
+        # default that drifted from the CLI's would price a different job.
+        from cli.commands.capacity_cmd import stay_or_move as command
+
+        cli_defaults = {option.name: option.default for option in command.params}
+        tool = getattr(run_mcp.stay_or_move, "fn", run_mcp.stay_or_move)
+        parameters = inspect.signature(inspect.unwrap(tool)).parameters
+        for name in ("instance_count", "hours", "delay_cost_per_day", "copy_days", "after_job"):
+            assert parameters[name].default == cli_defaults[name], name
 
     def test_spot_prices(self):
         with patch("gco_mcp.cli_runner.subprocess.run") as mock:
@@ -2671,6 +2832,39 @@ class TestTemplatesTools:
             assert cmd[cmd.index("-p") : cmd.index("-p") + 2] == ["-p", "image=custom:v1"]
             assert "--priority" not in cmd
 
+    @pytest.mark.asyncio
+    async def test_templates_run_auto_region_lets_the_cli_rank_the_regions(self):
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
+            mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
+            await run_mcp.templates_run(
+                template_name="t1", job_name="j1", auto_region=True, params=["gpus=4"]
+            )
+            cmd = mock.call_args[0][0]
+            assert cmd[cmd.index("templates") :] == [
+                "templates",
+                "run",
+                "t1",
+                "--name",
+                "j1",
+                "--auto-region",
+                "-p",
+                "gpus=4",
+            ]
+
+    @pytest.mark.asyncio
+    async def test_templates_run_needs_a_region_or_auto_region(self):
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
+            result = await run_mcp.templates_run(template_name="t1", job_name="j1")
+        assert json.loads(result) == {
+            "error": (
+                "Name the Region to run in with region, or set auto_region=True to have "
+                "GCO pick the deployed Region that ranks highest on capacity"
+            ),
+            "code": "region_required",
+            "parameter": "region",
+        }
+        mock.assert_not_called()
+
 
 class TestWebhooksTools:
     """Argv translation for the read-only webhooks tools."""
@@ -2821,6 +3015,63 @@ class TestDagTools:
             assert "run" in cmd
             assert "dag.yaml" in cmd
             assert "--dry-run" in cmd
+
+    @pytest.mark.asyncio
+    async def test_dag_run_auto_region_lets_the_cli_rank_the_regions(self):
+        long_task = AsyncMock(return_value='{"status": "ok", "task_id": "dag_run-2"}')
+        with patch("gco_mcp.tools.dag._run_long_task", long_task):
+            await run_mcp.dag_run(
+                manifest_path="dag.yaml", auto_region=True, ctx=None, progress=None
+            )
+        long_task.assert_awaited_once_with(
+            ["gco", "dag", "run", "dag.yaml", "--auto-region"],
+            ctx=None,
+            progress=None,
+            is_stack_op=False,
+        )
+
+    @pytest.mark.asyncio
+    async def test_dag_run_passes_a_region_and_auto_region_for_the_cli_to_settle(self):
+        """The CLI ignores --auto-region with --region; the tool does not decide that twice."""
+        long_task = AsyncMock(return_value='{"status": "ok", "task_id": "dag_run-3"}')
+        with patch("gco_mcp.tools.dag._run_long_task", long_task):
+            await run_mcp.dag_run(
+                manifest_path="dag.yaml",
+                region="us-east-1",
+                auto_region=True,
+                ctx=None,
+                progress=None,
+            )
+        assert long_task.await_args.args[0] == [
+            "gco",
+            "dag",
+            "run",
+            "dag.yaml",
+            "-r",
+            "us-east-1",
+            "--auto-region",
+        ]
+
+    @pytest.mark.asyncio
+    async def test_dag_run_needs_a_region_or_auto_region(self):
+        """A run never falls back to the DAG file's region or the first deployed one."""
+        long_task = AsyncMock()
+        with (
+            patch("gco_mcp.tools.dag._run_long_task", long_task),
+            patch("gco_mcp.cli_runner.subprocess.run") as run,
+        ):
+            result = await run_mcp.dag_run(manifest_path="dag.yaml", ctx=None, progress=None)
+        assert json.loads(result)["code"] == "region_required"
+        long_task.assert_not_awaited()
+        run.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_dag_run_dry_run_needs_no_region(self):
+        with patch("gco_mcp.cli_runner.subprocess.run") as mock:
+            mock.return_value = MagicMock(returncode=0, stdout="{}", stderr="")
+            await run_mcp.dag_run(manifest_path="dag.yaml", dry_run=True)
+            cmd = mock.call_args[0][0]
+            assert cmd[cmd.index("dag") :] == ["dag", "run", "dag.yaml", "--dry-run"]
 
 
 class TestNodepoolsTools:

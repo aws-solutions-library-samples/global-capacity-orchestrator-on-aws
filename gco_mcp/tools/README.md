@@ -13,8 +13,8 @@ MCP tool definitions — one file per domain. Each module registers tools agains
 
 Counts are tools registered per module; tools gated behind a feature flag only
 appear when that flag (or the umbrella `GCO_ENABLE_ALL_TOOLS`) is set. At
-default registration the server exposes 158 tools; with every flag enabled the
-ceiling is 220. See [Feature Flags](../README.md#feature-flags) for the
+default registration the server exposes 159 tools; with every flag enabled the
+ceiling is 221. See [Feature Flags](../README.md#feature-flags) for the
 flag-to-tool mapping. These numbers, the Tools column below and the counts the
 top-level README, the quick start and the server README quote are written by
 `python scripts/generate_doc_indexes.py --write mcp-counts`; the rest of the
@@ -23,7 +23,7 @@ table is hand-written.
 | File | Tools | Description |
 |------|-------|-------------|
 | `analytics.py` | 8 | `analytics_doctor`, `analytics_status`, `analytics_login_url`, `analytics_users_list`, `enable_analytics`, `disable_analytics`, `analytics_user_add`, `analytics_user_remove` (gated) |
-| `capacity.py` | 21 | `check_capacity`, `instance_info`, `recommend_capacity`, `capacity_status`, `recommend_region`, `spot_prices`, `ai_recommend`, `list_reservations`, `reservation_check`, `find_capacity_blocks`, `find_capacity_reservations`, `find_training_plans`, `list_training_plans`, `capacity_history_show`, `capacity_history_stats`, `capacity_history_patterns`, `capacity_predict`, `reserve_capacity` (gated), `create_reservation` (gated), `cancel_reservation` (gated), `runai_capacity` (gated) |
+| `capacity.py` | 22 | `check_capacity`, `instance_info`, `recommend_capacity`, `capacity_status`, `recommend_region`, `stay_or_move`, `spot_prices`, `ai_recommend`, `list_reservations`, `reservation_check`, `find_capacity_blocks`, `find_capacity_reservations`, `find_training_plans`, `list_training_plans`, `capacity_history_show`, `capacity_history_stats`, `capacity_history_patterns`, `capacity_predict`, `reserve_capacity` (gated), `create_reservation` (gated), `cancel_reservation` (gated), `runai_capacity` (gated) |
 | `cluster.py` | 1 | `cluster_tunnel_command` |
 | `config.py` | 1 | `config_get` |
 | `costs.py` | 14 | `cost_summary`, `cost_by_region`, `cost_trend`, `cost_forecast`, `cost_workloads`, `cost_allocation_status`, `cost_allocation_activate`, `cost_k8s_namespaces`, `cost_k8s_regions`, `cost_k8s_trend`, `cost_k8s_top`, `cost_report_status`, `cost_report_list`, `cost_report_generate` |
@@ -97,6 +97,7 @@ Tools marked `(gated)` in the [Files](#files) table register only when their fea
 | `reserve_capacity` | Purchase a Capacity Block offering by its ID. |
 | `runai_capacity` | Read GPU capacity from the NVIDIA Run:ai control plane configured on the MCP host (read-only, outside the AWS Region ranking; gated by `GCO_ENABLE_RUNAI_CAPACITY`, no URL or credential argument). |
 | `spot_prices` | Get current spot prices and their history for an instance type, per zone. |
+| `stay_or_move` | `gco capacity stay-or-move` — compare waiting for capacity where a job's data is with moving the data: each Region's moving, compute and waiting cost, the break-even wait, and `stay` or `move` when the wait is known; read-only. |
 
 ### `cluster.py`
 
@@ -139,7 +140,7 @@ Tools marked `(gated)` in the [Files](#files) table register only when their fea
 
 | Tool | Description |
 |------|-------------|
-| `dag_run` | `gco dag run` — execute a DAG manifest end-to-end. long-running: the CLI waits for each step, so a run goes through `_run_long_task` (progress, task status, `task_tail`, background-task mode) and returns the task status; `dry_run` returns the CLI's validation document. |
+| `dag_run` | `gco dag run` — execute a DAG manifest end-to-end. long-running: the CLI waits for each step, so a run goes through `_run_long_task` (progress, task status, `task_tail`, background-task mode) and returns the task status; `dry_run` returns the CLI's validation document. Every step runs in `region`, or with `auto_region` in the deployed Region that ranks highest on capacity for the steps; a run with neither answers `region_required`. |
 | `dag_validate` | `gco dag validate` — statically validate a DAG manifest. |
 
 ### `deps.py`
@@ -235,8 +236,8 @@ Tools marked `(gated)` in the [Files](#files) table register only when their fea
 | `list_jobs` | List jobs across GCO clusters. |
 | `queue_status` | View [SQS](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html) queue status (pending, in-flight, DLQ counts). |
 | `retry_job` | Retry a failed job by creating a new Job while preserving the original. |
-| `submit_job_api` | Submit a job via the authenticated [API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html) ([SigV4](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv.html)). |
-| `submit_job_sqs` | Submit a job via SQS queue (recommended for production). |
+| `submit_job_api` | Submit a job via the authenticated [API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html) ([SigV4](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv.html)); `region` names the Region that runs it, and without one the global API sends it to the nearest healthy Region. |
+| `submit_job_sqs` | Submit a job via SQS queue (recommended for production), in `region` or, with `auto_region`, the deployed Region that ranks highest on capacity for the manifest. |
 
 ### `metrics.py`
 
@@ -418,7 +419,7 @@ Tools marked `(gated)` in the [Files](#files) table register only when their fea
 | `templates_create` | `gco templates create` — register a new job template from a manifest. |
 | `templates_get` | `gco templates get` — fetch a single job template by name. |
 | `templates_list` | `gco templates list` — list job templates. |
-| `templates_run` | `gco templates run` — instantiate a job from a stored template. |
+| `templates_run` | `gco templates run` — instantiate a job from a stored template, in `region` or, with `auto_region`, the deployed Region that ranks highest on capacity for the rendered template. |
 
 ### `webhooks.py`
 

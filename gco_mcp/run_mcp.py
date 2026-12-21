@@ -162,6 +162,7 @@ from gco_mcp.tools.capacity import (  # noqa: E402, F401
     recommend_region,
     reservation_check,
     spot_prices,
+    stay_or_move,
 )
 from gco_mcp.tools.cluster import cluster_tunnel_command  # noqa: E402, F401
 from gco_mcp.tools.config import config_get  # noqa: E402, F401
@@ -889,6 +890,7 @@ _PUBLIC_EXPORTS = [
     "stack_status",
     "stack_synth",
     "start_inference",
+    "stay_or_move",
     "stop_inference",
     "submit_job_api",
     "submit_job_sqs",

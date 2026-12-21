@@ -98,8 +98,9 @@ UNSCOPED_READ_ACTIONS: tuple[str, ...] = (
     "ec2:DescribeRegions",
     "ec2:DescribeAvailabilityZones",
     # Capacity tools (check, recommend, spot prices, reservations, blocks,
-    # instance info), nodepools create-odcr / create-capacity-block, PCS
-    # node counts behind recommend_region.
+    # instance info, stay_or_move's prices and Capacity Blocks), nodepools
+    # create-odcr / create-capacity-block, PCS node counts behind
+    # recommend_region.
     "ec2:DescribeInstanceTypes",
     "ec2:DescribeInstanceTypeOfferings",
     "ec2:DescribeSpotPriceHistory",

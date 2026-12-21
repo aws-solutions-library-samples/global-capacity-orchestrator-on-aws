@@ -79,11 +79,16 @@ async def templates_create(
 async def templates_run(
     template_name: str,
     job_name: str,
-    region: str,
+    region: str | None = None,
     namespace: str | None = None,
     params: list[str] | None = None,
+    auto_region: bool = False,
 ) -> str:
     """`gco templates run` — instantiate and run a job from a stored template.
+
+    The job runs in ``region``, and the result's ``region`` names it. The tool
+    never falls back to a default Region: without ``region`` or
+    ``auto_region`` it returns ``code: region_required``.
 
     Args:
         template_name: Name of the stored template to instantiate.
@@ -91,11 +96,24 @@ async def templates_run(
         region: Region in which to run the job.
         namespace: Override the Kubernetes namespace (default: gco-jobs).
         params: Parameter overrides as ``key=value`` strings (one ``-p`` each).
+        auto_region: Have GCO pick the Region instead: it renders the template
+            with its default parameters and ``params``, as the API will, and
+            ranks the deployed Regions on capacity for the GPUs the result
+            requests; a template routed to SageMaker HyperPod is ranked only
+            among the Regions running HyperPod (the call fails when none
+            does). Ignored with ``region``.
     """
     rejected = cli_runner.reject_traversal_segments(template_name=template_name)
     if rejected is not None:
         return rejected
-    args = ["templates", "run", template_name, "--name", job_name, "-r", region]
+    rejected = cli_runner.reject_missing_region(region, auto_region)
+    if rejected is not None:
+        return rejected
+    args = ["templates", "run", template_name, "--name", job_name]
+    if region:
+        args += ["-r", region]
+    if auto_region:
+        args.append("--auto-region")
     if namespace:
         args += ["--namespace", namespace]
     for param in params or []:

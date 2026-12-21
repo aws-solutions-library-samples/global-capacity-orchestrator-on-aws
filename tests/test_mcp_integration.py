@@ -513,13 +513,17 @@ class TestMCPProtocolToolSchemas:
 
     @pytest.mark.asyncio
     async def test_submit_job_sqs_has_required_params(self):
-        """submit_job_sqs should require manifest_path and region."""
+        """submit_job_sqs requires manifest_path and offers the two ways to choose a Region.
+
+        The schema cannot say "region or auto_region", so neither is required
+        there; the tool refuses a call with neither (``region_required``,
+        tests/test_mcp_server.py) instead of falling back to a default Region.
+        """
         tools = await run_mcp.mcp._list_tools()
         submit = next(t for t in tools if t.name == "submit_job_sqs")
         schema = getattr(submit, "parameters", None) or getattr(submit, "inputSchema", {})
-        required = schema.get("required", [])
-        assert "manifest_path" in required
-        assert "region" in required
+        assert schema.get("required", []) == ["manifest_path"]
+        assert {"region", "auto_region"} <= set(schema.get("properties", {}))
 
     @pytest.mark.asyncio
     async def test_check_capacity_has_required_params(self):

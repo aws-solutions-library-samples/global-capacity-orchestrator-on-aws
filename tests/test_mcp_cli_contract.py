@@ -128,6 +128,8 @@ _VALUES = {
     "set_codex_reasoning_effort.reasoning_effort": "high",
     "set_deployment_region.role": "global",
     "set_eks_endpoint_access.mode": "private",
+    # stay-or-move --data refuses anything but an S3 URI, as recommend-region does.
+    "stay_or_move.data": ["s3://example-bucket/train/"],
     "webhooks_create.events": ["job.completed"],
 }
 
@@ -136,6 +138,11 @@ _VALUES = {
 _MINIMAL = {
     "configure_mooncake_store": {"enabled": True},
     "metrics_from_job_logs": {"json_key": "loss"},
+    # A submission names its Region or sets auto_region; with neither the tool
+    # answers region_required without calling the CLI.
+    "dag_run": {"region": "us-east-1"},
+    "submit_job_sqs": {"region": "us-east-1"},
+    "templates_run": {"region": "us-east-1"},
 }
 
 def _literal(annotation):
