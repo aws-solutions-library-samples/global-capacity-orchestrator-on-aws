@@ -2879,7 +2879,7 @@ Since v9.12.1.
 
 ### `gco dag run` and `gco templates run` take `--auto-region`
 
-Since the release after v9.12.3.
+Since v9.13.0.
 
 - **What happened.** Only `gco jobs submit-sqs` and `gco slurm submit` could place work by capacity.
   A pipeline ran in the Region its command or its DAG file named, else in the first deployed Region, and a template run needed `--region`.
@@ -2895,7 +2895,7 @@ Since the release after v9.12.3.
 
 ### The MCP submission tools take a Region or `auto_region`, and `stay_or_move` is new
 
-Since the release after v9.12.3.
+Since v9.13.0.
 
 - **What happened.** An agent could not price waiting for capacity against moving a job's data, since `gco capacity stay-or-move` had no tool; `submit_job_api` could not name the Region its job runs in; and no submission tool could ask for placement by capacity.
 - **What changed.** `stay_or_move` is a new default tool and read-only.
