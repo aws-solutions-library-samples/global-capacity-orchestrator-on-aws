@@ -1,8 +1,9 @@
 # How it works
 
 GCO is one CDK application that deploys a **global control plane** plus **one
-regional stack per target region**, all in a single AWS partition. This page
-is the high-level story; the authoritative deep dive is
+regional stack per target region**, all in a single AWS partition. You list
+the regions, one or many, and workloads run only in them. This page is the
+high-level story; the authoritative deep dive is
 [docs/ARCHITECTURE.md](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/docs/ARCHITECTURE.md),
 with the conceptual model in
 [docs/CONCEPTS.md](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/docs/CONCEPTS.md).
@@ -20,8 +21,9 @@ only — a Global Accelerator that gives workload traffic a single anycast
 entry point with health-based cross-region routing and automatic failover.
 API Gateway enforces IAM (SigV4) authentication on every exposed method, and
 Lambda proxies wrap workload requests in a short-lived HMAC envelope before
-they travel to a region. Other partitions (`aws-cn`, `aws-us-gov`) skip the
-accelerator and route through IAM-authenticated regional APIs instead.
+they travel to a region. Other partitions (`aws-cn`, `aws-us-gov`,
+`aws-eusc`) skip the accelerator and route through IAM-authenticated
+regional APIs instead.
 
 ## Inside a region
 
@@ -59,10 +61,14 @@ node, the job runs, and outputs can persist to EFS or FSx after the pod
 terminates. The step-by-step walk-through lives in
 [Core Concepts — How Components Work Together](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/docs/CONCEPTS.md#how-components-work-together).
 
-Capacity decisions stay explicit: `gco capacity` exposes spot placement
-scores, spot price history, capacity reservations, and Capacity Blocks, and
-auto-region workflows use those signals to pick a target region. Routing is
-transparent; placement is deliberate.
+The region is yours to choose: every submission path takes `--region`, and
+the job runs and stays there. Capacity decisions stay explicit too:
+`gco capacity` exposes spot placement scores, spot price history, capacity
+reservations, and Capacity Blocks, and `--auto-region` uses those signals to
+pick one of your regions when you ask it to, printing which and why. Routing
+is transparent; placement is deliberate.
+[Choosing Where Work Runs](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/docs/CONCEPTS.md#choosing-where-work-runs)
+lists how each path arrives at its region.
 
 ## The security posture
 

@@ -12,6 +12,7 @@ This guide explains the fundamental concepts behind Global Capacity Orchestrator
   - [Nodepools](#nodepools)
   - [Manifest Submission](#manifest-submission)
   - [Global Routing](#global-routing)
+  - [Choosing Where Work Runs](#choosing-where-work-runs)
 - [Inference Serving](#inference-serving)
   - [How Inference Works](#how-inference-works)
   - [Supported Frameworks](#supported-frameworks)
@@ -27,18 +28,19 @@ This guide explains the fundamental concepts behind Global Capacity Orchestrator
 
 ## What is GCO?
 
-GCO is a **multi-region Kubernetes platform** built on AWS EKS Auto Mode, designed specifically for AI/ML workloads that need GPU compute. It provides:
+GCO is a **Kubernetes platform for one AWS Region or many**, built on AWS EKS Auto Mode and designed specifically for AI/ML workloads that need GPU compute.
+You choose the Regions it deploys to and the Region each workload runs in ([Choosing Where Work Runs](#choosing-where-work-runs)). It provides:
 
 - In commercial `aws`, one IAM-authenticated workload API with health-based regional failover; in other partitions, IAM-authenticated regional workload APIs
-- Capacity-aware CLI and queue workflows for selecting a target region
+- Capacity-aware CLI and queue workflows that select a target region when you ask them to (`--auto-region`)
 - Automatic GPU node provisioning through EKS Auto Mode and purpose-built NodePools
-- Inference endpoint management across regions with a single command
+- Inference endpoint management in the regions you name with a single command
 - Shared storage for job outputs that persists after pods terminate
 - Slurm through [Slinky](SLURM_OPERATOR.md) on the cluster or a managed [AWS PCS](PCS.md) cluster, and [SageMaker HyperPod](HYPERPOD.md) instance groups as self-healing GPU nodes, all behind the same API
 - Production-ready security with IAM authentication
 
 Think of it as a GPU workload platform: you submit a Kubernetes manifest, and GCO validates it, provisions matching nodes, runs it, and can persist outputs when the workload mounts shared storage.
-Capacity-aware CLI/queue workflows can choose a Region.
+You name the Region, or capacity-aware CLI/queue workflows choose one when asked.
 In commercial `aws`, the global workload API routes by network health and latency rather than inspecting GPU inventory; other partitions use explicitly selected regional workload APIs.
 For inference, GCO reconciles long-running endpoints across selected Regions and, in `aws`, provides health-based global failover.
 
@@ -155,9 +157,64 @@ This routing is transparent to the client, but it is not a GPU-capacity schedule
 Use `gco capacity` and auto-region queue/CLI workflows when placement must consider available accelerator capacity: `gco jobs submit-sqs --auto-region` places a manifest routed to [SageMaker HyperPod](HYPERPOD.md#how-work-reaches-hyperpod-nodes) only in a Region running HyperPod,
 ranked on that cluster's health and GPU pool, and `gco slurm submit --auto-region` picks among the Regions running [AWS PCS](PCS.md#using-the-cluster) on node-group headroom, the Slurm queue and,
 where no Slurm node is idle, how likely EC2 is to launch the nodes, read from the Spot placement score or the On-Demand estimate by how each node group buys its instances (`gco capacity recommend-region --backend hyperpod|pcs` shows either ranking).
-Placement can also weigh where the job's input data is: with `--data s3://BUCKET/PREFIX` or `--dataset NAME`, `gco capacity recommend-region` and `gco jobs submit-sqs --auto-region` add to each Region's score what pulling the data into it would cost, so the EKS ranking prefers a Region that holds the data unless another has clearly more capacity ([CLI.md → recommend-region](CLI.md#gco-capacity-recommend-region)).
+Placement can also weigh where the job's input data is: with `--data s3://BUCKET/PREFIX` or `--dataset NAME`, `gco capacity recommend-region` and `--auto-region` (on `gco jobs submit-sqs`, `gco dag run` and `gco templates run`) add to each Region's score what pulling the data into it would cost.
+The EKS ranking then prefers a Region that holds the data unless another has clearly more capacity ([CLI.md → recommend-region](CLI.md#gco-capacity-recommend-region)).
 The Global Accelerator path itself knows nothing of either backend.
 Outside `aws`, these accelerator resources and workload routes are omitted; clients call an authorized regional bridge and choose failover explicitly.
+
+### Choosing Where Work Runs
+
+You choose the Regions, and GCO runs workloads only in them.
+`deployment_regions.regional` in `cdk.json` lists the Regions that get a cluster, one or many, and a job or an inference endpoint runs only in a Region that has one.
+Within those Regions, this is how each way of submitting work arrives at its Region:
+
+| You run | The work runs in |
+|---------|------------------|
+| `gco jobs submit-sqs job.yaml --region R` | Region `R` |
+| `gco jobs submit-sqs job.yaml` | The default Region: `gco -r`, `GCO_DEFAULT_REGION` or the config file, else the first Region listed in `cdk.json` |
+| `gco jobs submit-sqs job.yaml --auto-region` | The deployed Region that ranks highest on capacity for the manifest, and on where the input data is with `--data` or `--dataset` |
+| `gco queue submit job.yaml --region R` (also `gco jobs submit-queue`) | Region `R`; the option is required |
+| `gco jobs submit-direct job.yaml --region R` | Region `R`; the option is required |
+| `gco jobs submit job.yaml --region R` | Region `R`, through that Region's API |
+| `gco jobs submit job.yaml` | In `aws`, the Region [Global Accelerator](#global-routing) sends the request to: the nearest healthy one, by network health and proximity and not by capacity. In [regional API mode](#regional-api-bridge-and-direct-access), the default Region. Other partitions have no global route for it, so name the Region or use that mode |
+| `gco dag run dag.yaml --region R` | Region `R` for every step; without it the `region` of the DAG file, else the first deployed Region; `--auto-region` ranks the Regions for the steps instead |
+| `gco templates run NAME -n JOB --region R` | Region `R`; `--region` or `--auto-region`, which ranks the Regions for the rendered template, is required |
+| `gco slurm submit job.sbatch --region R` | Region `R`'s Slurm cluster, the default Region's without `--region`; `--auto-region` ranks the Regions running AWS PCS |
+| `gco inference deploy NAME -r R1 -r R2 ...` | The Regions named; every deployed Region when none is named |
+
+A named Region always wins: `--region` is never overridden, and `--auto-region` is ignored beside it.
+`--local-zone ZONE` pins the pods to one AWS Local Zone and so names its Region.
+`--auto-region` is opt-in on every command that has it.
+On `gco jobs submit-sqs`, `gco templates run` and `gco dag run` it reads the work first (the manifest, the rendered template, every step of the DAG), so work routed to [SageMaker HyperPod](HYPERPOD.md#how-work-reaches-hyperpod-nodes) is ranked only among the Regions running HyperPod and fails when none does; when no Region's capacity can be read it falls back to the default Region and says so.
+Each command reports where the work went: with `--auto-region` it prints the Region and the ranking's reason before it submits, and every command's output names the Region.
+
+Once submitted, work stays put.
+GCO does not move a queued or running job to another Region, and an inference endpoint runs in its target Regions until you change them with `gco inference add-region` or `gco inference remove-region`.
+What [Global Accelerator](#global-routing) chooses a Region for is a request that names none: the unpinned REST submission above, and a call to an inference endpoint through the global API.
+
+#### Workloads That Must Stay in One Region
+
+Data that may not leave a Region, a Capacity Block or a reservation bought in one, a dataset too large to move: GCO does not need a second Region to be useful.
+The API, the queues, the schedulers, the NodePools, shared storage and inference serving are the same on one Region as on nine.
+
+- **Deploy only that Region.**
+  With one entry in `deployment_regions.regional`, every row of the table above runs there, the unpinned and the `--auto-region` ones included, because there is nowhere else to run.
+  To keep the control plane beside the work (the API Gateway, the DynamoDB tables for the job queue and the inference endpoints, the model bucket, monitoring), set `global`, `api_gateway` and `monitoring` to the same Region ([Deployment Regions](CUSTOMIZATION.md#deployment-regions)).
+- **Give Region-bound work its own deployment.**
+  A team that also runs a multi-Region fleet can keep the two apart: a second deployment under another `project_name` lists only the one Region and has its own API, queues and clusters ([Running Multiple Deployments](CUSTOMIZATION.md#running-multiple-deployments-in-one-account-and-region)).
+  That separation holds whatever a caller types.
+- **On a shared multi-Region deployment, name the Region.**
+  `--region` on a job and `-r` on an endpoint keep the work there.
+  `gco --regional-api`, or `GCO_REGIONAL_API=true`, sends every API call to the Region you name, or to the default Region when you name none, and never uses the global route; it calls each Region's own regional API endpoint, where the global API in `aws` is edge-optimized.
+  This is a convention each caller follows, not a boundary: the global job queue accepts a job for any target Region through any Region's API.
+- **Reserve capacity where the work is.**
+  `gco capacity find-blocks -r R` finds a Capacity Block in the Region, `gco capacity reserve` buys it, and `gco nodepools create-capacity-block` generates the NodePool that launches into it ([Nodepools Commands](CLI.md#nodepools-commands)).
+- **Price a move before you make it.**
+  When capacity is short where the data is, `gco capacity stay-or-move` compares waiting there with copying the data to a Region that has capacity now, and gives the break-even wait ([CLI.md](CLI.md#gco-capacity-stay-or-move)).
+
+Two parts of a deployment are not confined to the workload Region.
+In `aws`, the global API is edge-optimized and Global Accelerator is a global service, so a request on the global route enters AWS at an edge location before it reaches your Region; regional API mode is the path that avoids both.
+The optional Bedrock-backed features (the capacity advisor, Autopilot, Mission) call the model profile in `cdk.json`, a global cross-Region inference profile by default; choose a geography-scoped profile where a residency boundary applies ([Bedrock Model Selection](CUSTOMIZATION.md#bedrock-model-selection)).
 
 ## Inference Serving
 
@@ -452,10 +509,10 @@ Here's what happens when you submit a job:
 # Check what regions are available
 gco capacity status
 
-# Submit to a specific region
+# Submit to the region you choose
 gco jobs submit-sqs my-job.yaml --region us-east-1
 
-# Or let GCO pick the best region
+# Or ask GCO to pick the deployed region that ranks highest on capacity
 gco jobs submit-sqs my-job.yaml --auto-region
 
 # Check job status

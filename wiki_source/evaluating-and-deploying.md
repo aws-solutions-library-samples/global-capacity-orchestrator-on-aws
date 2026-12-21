@@ -21,17 +21,32 @@ while you evaluate.
   [host-install section](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/QUICKSTART.md#installing-on-your-host-instead-advanced)
   covers the clean-virtualenv route and its known caveats.
 - **An AWS account you can create infrastructure in.** One deployment is one
-  AWS partition (`aws`, `aws-cn`, or `aws-us-gov`); any number of Regions
-  inside it.
+  AWS partition (`aws`, `aws-cn`, `aws-us-gov`, or `aws-eusc`); one Region or
+  any number of them inside it.
+
+## One Region or many
+
+You choose the Regions. The shipped `cdk.json` deploys one workload Region
+(`us-east-1`) with the control plane in `us-east-2`; list more under
+`deployment_regions.regional` when you want them, or point the control plane
+at the workload Region to keep everything in one. GCO runs work only in the
+Regions you deploy, a job runs in the Region its submission names, and
+placement by capacity (`--auto-region`) happens only when you ask for it.
+Work that has to stay in one Region — its data, a Capacity Block or
+reservation, a residency rule — runs on a one-Region deployment with the same
+API, schedulers and inference serving.
+[Choosing Where Work Runs](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/docs/CONCEPTS.md#choosing-where-work-runs)
+has the table of how each submission path arrives at its Region, and what to
+set for Region-bound work.
 
 ## The lifecycle
 
 | Phase | What happens | Command |
 | --- | --- | --- |
 | **Deploy** | One CDK app stands up the global control plane and every Region in `cdk.json`; CDK bootstrap is automatic. *Billable resources exist from here.* Helm charts converge asynchronously afterwards (10–30+ minutes) and never roll back the cluster. | `gco stacks deploy-all -y` |
-| **Operate** | Submit jobs by SQS, REST API, or the global queue; deploy inference endpoints; watch the fleet. | `gco jobs …`, `gco inference …`, `gco status` |
+| **Operate** | Submit jobs by SQS, REST API, or the global queue to the Region you name (or `--auto-region`, to have GCO pick one by capacity); deploy inference endpoints; watch the fleet. | `gco jobs …`, `gco inference …`, `gco status` |
 | **Grow or shrink** | Add or remove workload Regions in `cdk.json` and redeploy — down to zero Regions, which leaves only the control plane running. | `gco stacks regions add <region>` |
-| **Upgrade** | Move the checkout, the local install, the CLI image, and every deployed stack to the latest tagged release in one pass. The regional stacks are recreated, so the procedure starts with staging regional data in each Region's persistent bucket or the cluster-shared bucket — read [docs/UPGRADING.md](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/docs/UPGRADING.md) first. | `gco upgrade` |
+| **Upgrade** | Move the checkout, the local install, the CLI image, and every deployed stack to the latest tagged release in one pass. The regional stacks are recreated, so the procedure starts with staging regional data in each Region's persistent bucket or the cluster-shared bucket — read [docs/UPGRADING.md](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/docs/UPGRADING.md) first. `gco upgrade --in-place` (opt-in) updates the stacks through change sets instead and stops before one that would delete or replace a stateful resource. | `gco upgrade` |
 | **Tear down** | Destroy every stack in dependency order with best-effort cleanup of the resources CloudFormation leaves behind. | `gco stacks destroy-all -y` |
 
 Prefer to let an agent drive? `gco autopilot` launches Claude Code by
@@ -65,8 +80,8 @@ rather than here.
 Deployment configuration is a single file: `cdk.json` defines the regions,
 features, and thresholds. The
 [Customization Guide](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/docs/CUSTOMIZATION.md)
-is the reference for all of it — deployment regions (any SDK-known region in
-one partition, no count limit), endpoint access modes, GPU NodePool instance
+is the reference for all of it — deployment regions (one or many: any
+SDK-known region in one partition, no count limit), endpoint access modes, GPU NodePool instance
 types and spot preferences, security policy toggles, Helm chart
 configuration, and the optional storage and data services. Most optional
 features follow the same pattern: off by default, enabled with one toggle,

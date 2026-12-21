@@ -716,7 +716,7 @@ class StorageManager:
             return None
 
     def _partition_for(self, region: str) -> str:
-        """ARN partition for a region (aws, aws-cn, aws-us-gov)."""
+        """ARN partition for a region (aws, aws-cn, aws-us-gov, aws-eusc)."""
         try:
             return str(boto3.Session().get_partition_for_region(region))
         except Exception:  # commercial is the right default

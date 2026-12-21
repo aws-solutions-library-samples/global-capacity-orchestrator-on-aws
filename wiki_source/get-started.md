@@ -97,6 +97,8 @@ gco jobs logs hello-gco -n gco-jobs -r us-east-1                  # read its out
 gco jobs delete hello-gco -n gco-jobs -r us-east-1 -y             # clean up
 ```
 
+Every path takes `--region`, and the job runs there; `--auto-region` in its
+place asks GCO to pick the Region of yours that ranks highest on capacity.
 The same manifest also goes through the IAM-authenticated REST API
 (`gco jobs submit`) or the global DynamoDB queue (`gco queue submit`);
 [Core Concepts](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/docs/CONCEPTS.md#manifest-submission)

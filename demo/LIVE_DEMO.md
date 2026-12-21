@@ -1,6 +1,6 @@
 # Live Demo Script
 
-Automated feature demonstration for **Global Capacity Orchestrator (GCO)** — *One API. Every Accelerator. Any Region.*
+Automated feature demonstration for **Global Capacity Orchestrator (GCO)** — *One API. Every Accelerator. Any Region You Choose.*
 Run `live_demo.py` in a terminal during presentations to showcase the platform's capabilities in real time.
 
 ---

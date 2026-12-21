@@ -21,7 +21,10 @@ st.set_page_config(
     menu_items={
         "Get help": "https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/docs/DASHBOARD.md",
         "Report a bug": "https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/issues",
-        "About": "Global Capacity Orchestrator on AWS: one API, every accelerator, any Region.",
+        "About": (
+            "Global Capacity Orchestrator on AWS: one API, every accelerator, "
+            "any Region you choose."
+        ),
     },
 )
 

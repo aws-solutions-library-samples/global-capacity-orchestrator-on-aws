@@ -30,13 +30,13 @@
 
 ## North Star
 
-**One API. Every Accelerator. Any Region.**
+**One API. Every Accelerator. Any Region You Choose.**
 
 GCO exists so a workload owner can express intent once and use accelerated
-compute across AWS Regions without becoming an expert in every regional cluster,
-capacity signal, or infrastructure lifecycle. The platform should make the safe
-path easy while preserving the operator's ability to see, understand, and
-control what actually happens.
+compute in one AWS Region or across many without becoming an expert in every
+regional cluster, capacity signal, or infrastructure lifecycle. The platform
+should make the safe path easy while preserving the operator's ability to see,
+understand, and control what actually happens.
 
 The promise is intentionally ambitious, but each word has a precise boundary:
 
@@ -47,9 +47,14 @@ The promise is intentionally ambitious, but each word has a precise boundary:
   observes, and reasons about the accelerator catalog. It does not mean every
   device is automatically approved for new scheduling. Lifecycle, architecture,
   workload fit, networking, availability, and support policy still govern use.
-- **Any Region** means the design is partition-aware and avoids arbitrary
-  Region allowlists. It does not promise that every AWS service, accelerator,
-  quota, or unit of capacity exists in every Region at every moment.
+- **Any Region You Choose** means Region choice stays with the people running
+  GCO. The operator decides which Regions it deploys to, one or many, and the
+  workload owner decides where each workload runs: in a named Region, or in
+  the deployed Region GCO ranks highest on capacity when asked to. The design
+  is partition-aware and avoids arbitrary Region allowlists. It does not mean
+  GCO runs work outside the deployed Regions or moves it between them unasked,
+  and it does not promise that every AWS service, accelerator, quota, or unit
+  of capacity exists in every Region at every moment.
 
 The north star is therefore not “hide complexity at any cost.” It is to absorb
 repetitive complexity, expose material constraints, and help users place useful
@@ -161,6 +166,9 @@ systems underneath it.
 - Preserve Region in live-resource identity, authorization, status, logs, and
   failure reports. Never rely on an ambient kubectl context for a regional read
   or mutation.
+- Keep Region choice with the caller. Every path that places work accepts a
+  named Region, selects one from capacity or routing only when the caller asks
+  for that or names none, and reports the Region the work went to.
 - Global aggregation and routing are coordination mechanisms, not proof of
   compute capacity. Network health cannot answer whether a requested
   accelerator can be provisioned.
@@ -174,7 +182,8 @@ systems underneath it.
   recovery decisions.
 
 The coherent experience is a stable contract over visible regional truth, not a
-promise that all Regions are identical.
+promise that all Regions are identical. “Any Region You Choose” is a commitment
+that the choice is the caller's, on one Region as much as on many.
 
 ### 5. Treat Accelerator Capacity as Dynamic, Scarce, and Policy-Governed
 

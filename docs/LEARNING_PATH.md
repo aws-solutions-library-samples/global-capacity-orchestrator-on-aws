@@ -1,6 +1,6 @@
 # Learning Path
 
-A hands-on route from a fresh clone to GPU jobs, shared storage and inference with **Global Capacity Orchestrator (GCO)**: *One API. Every Accelerator. Any Region.*
+A hands-on route from a fresh clone to GPU jobs, shared storage and inference with **Global Capacity Orchestrator (GCO)**: *One API. Every Accelerator. Any Region You Choose.*
 Each level adds one idea, says what it costs, and ends with a check that tells you it worked.
 Level 0 is free.
 Billing starts at Level 1, and [Clean up](#clean-up) stops it.
@@ -327,8 +327,9 @@ gco jobs submit-sqs examples/simple-job.yaml --auto-region                 # GCO
   A step runs only after its dependencies succeed, and a failed step skips the steps that depend on it.
 - **Templates.** A stored manifest can contain `{{parameter}}` placeholders with defaults (`gco templates create ... -p epochs=3`) that each run overrides (`gco templates run ... -p epochs=10`).
 - **Region choice.**
-  `--auto-region` places the job from capacity and queue signals.
-  With more than one workload Region, add one with `gco stacks regions add us-west-2` and `gco stacks deploy-all -y`, and the same command starts choosing between them.
+  The first three commands name their Region with `-r`, and the work runs there.
+  `--auto-region` places it from capacity and queue signals instead, on `gco jobs submit-sqs`, `gco dag run` and `gco templates run` alike, and prints the Region it picked and why.
+  With one workload Region there is nothing to choose between; add a second with `gco stacks regions add us-west-2` and `gco stacks deploy-all -y`, and the same command starts choosing ([Choosing Where Work Runs](CONCEPTS.md#choosing-where-work-runs)).
 - **Notifications.** `gco webhooks create -u <your-https-endpoint> -e job.failed` posts job events to an endpoint you run, signed with HMAC when you pass `-s`.
 
 **Done when:** `gco dag run` reports both steps completed, and `gco jobs list --all-regions` shows `hello-from-template`.

@@ -2,17 +2,19 @@
 
 [**Guidance for EKS AutoMode Clusters with Global Capacity Orchestrator on AWS** · Official AWS Solutions Guidance](https://docs.aws.amazon.com/solutions/eks-automode-clusters-with-global-capacity-orchestrator-on-aws/)
 
-*One API. Every Accelerator. Any Region.*
+*One API. Every Accelerator. Any Region You Choose.*
 
-**GCO** turns a fleet of EKS Auto Mode clusters into one accelerated-compute
-platform. You hand it a Kubernetes manifest; it validates the manifest,
-finds a Region with capacity, provisions matching NVIDIA GPU, AWS Trainium,
-AWS Inferentia, or CPU (amd64 and arm64/Graviton) nodes, runs the workload,
-and keeps the outputs after the pods are gone. A Region can also attach an
-AWS PCS Slurm cluster or SageMaker HyperPod instance groups behind the same
-API. Inference endpoints deploy to every configured Region with one command,
-and an AI agent can drive all of it for you through the project's own MCP
-server.
+**GCO** is an open-source platform for AI and HPC workloads that you deploy
+in your own AWS account, on EKS Auto Mode clusters in the Regions you choose:
+one Region or many, behind one API. You hand it a Kubernetes manifest and
+name the Region, or ask it to pick whichever of your Regions ranks highest on
+capacity; it validates the manifest, provisions matching NVIDIA GPU, AWS
+Trainium, AWS Inferentia, or CPU (amd64 and arm64/Graviton) nodes, runs the
+workload, and keeps the outputs after the pods are gone. A Region can also
+attach an AWS PCS Slurm cluster or SageMaker HyperPod instance groups behind
+the same API. Inference endpoints deploy to the Regions you name with one
+command, and an AI agent can drive all of it for you through the project's
+own MCP server. Run it as it ships, or build your own platform on its API.
 
 ## Try it
 
@@ -48,22 +50,32 @@ endpoints and costs
 GCO fits teams running accelerated workloads — LLM training and inference,
 batch ML, HPC, and everyday CPU jobs — who want:
 
-- **Capacity-aware placement** instead of checking each Region by hand: spot
-  placement scores, spot price history, capacity reservations, and Capacity
-  Blocks behind `gco capacity`, with auto-Region submission built on them.
+- **Region choice that stays yours.** GCO runs work only in the Regions you
+  deploy, one or many, and every way to submit work takes `--region`. Work
+  tied to one Region by its data, a reservation or a residency rule runs on a
+  one-Region deployment with the same API, schedulers and inference serving
+  ([Choosing Where Work Runs](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/docs/CONCEPTS.md#choosing-where-work-runs)).
+- **Capacity-aware placement when you ask for it**, instead of checking each
+  Region by hand: spot placement scores, spot price history, capacity
+  reservations, and Capacity Blocks behind `gco capacity`, with `--auto-region`
+  on job, pipeline and template submission built on them.
 - **One IAM-authenticated API for every Region**, with health-based failover
   through Global Accelerator in the commercial `aws` partition and
-  IAM-authenticated regional APIs in `aws-cn` and `aws-us-gov`. No kubeconfig
-  distribution.
-- **Inference endpoints in every Region from one command** — vLLM, SGLang,
-  Triton — with rolling updates, scaling, canaries, and model weights synced
-  from a central S3 bucket.
+  IAM-authenticated regional APIs in `aws-cn`, `aws-us-gov` and `aws-eusc`.
+  No kubeconfig distribution.
+- **Inference endpoints in the Regions you name from one command** — vLLM,
+  SGLang, Triton — with rolling updates, scaling, canaries, and model weights
+  synced from a central S3 bucket.
 - **Outputs that outlive the pod**: shared EFS by default, FSx for Lustre and
   per-Region S3 buckets when you need them.
 - **An agent-first front door**: `gco autopilot` launches Claude Code on
   Amazon Bedrock (`gco autopilot --engine codex` launches OpenAI Codex and
   `gco autopilot --engine opencode` launches OpenCode), grounded by the GCO
   MCP server and recommended companion MCPs.
+- **A base to build on**: the job, queue, template and inference operations
+  are an IAM-authenticated REST API, documented in the
+  [API reference](api/README.md), and Manifold Bio built its own scheduler
+  on it (below).
 
 The README's
 [Why GCO?](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/README.md#why-gco)

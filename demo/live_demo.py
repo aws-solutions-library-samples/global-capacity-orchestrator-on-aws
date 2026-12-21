@@ -353,7 +353,7 @@ class LiveDemo:
     def feature_summary(self) -> None:
         """Tell the audience which features to expect."""
         lib_demo.spacer()
-        out(f"  {STYLE.bold}One API. Every Accelerator. Any Region.{STYLE.reset}")
+        out(f"  {STYLE.bold}One API. Every Accelerator. Any Region You Choose.{STYLE.reset}")
         lib_demo.spacer()
         lib_demo.narrate("This live demonstration walks through GCO's core capabilities.")
         lib_demo.narrate("The script auto-detects which features are enabled in your deployment.")
