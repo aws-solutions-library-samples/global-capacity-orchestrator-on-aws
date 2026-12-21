@@ -104,6 +104,8 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [`gco upgrade --in-place` updates the stacks without a teardown](#gco-upgrade---in-place-updates-the-stacks-without-a-teardown)
   - [`gco upgrade --in-place` no longer stops at custom resources whose provider updates in place](#gco-upgrade---in-place-no-longer-stops-at-custom-resources-whose-provider-updates-in-place)
   - [`gco -o json upgrade` prints only its document on stdout](#gco--o-json-upgrade-prints-only-its-document-on-stdout)
+  - [`gco dag run` and `gco templates run` take `--auto-region`](#gco-dag-run-and-gco-templates-run-take---auto-region)
+  - [The MCP submission tools take a Region or `auto_region`, and `stay_or_move` is new](#the-mcp-submission-tools-take-a-region-or-auto_region-and-stay_or_move-is-new)
   - [`gco stacks synth --no-quiet`](#gco-stacks-synth---no-quiet)
   - [`gco tasks`, `gco mission` and `gco swarm` error lines](#gco-tasks-gco-mission-and-gco-swarm-error-lines)
   - [AWS calls that give up sooner on an unreachable endpoint](#aws-calls-that-give-up-sooner-on-an-unreachable-endpoint)
@@ -2874,6 +2876,35 @@ Since v9.12.1.
   Table mode is unchanged.
 - **What to do.** Nothing, unless a script read the report out of the `output` string: read the document's keys (`plan`, `steps`, `in_place`) directly.
   The change is in the CLI that runs the upgrade.
+
+### `gco dag run` and `gco templates run` take `--auto-region`
+
+Since the release after v9.12.3.
+
+- **What happened.** Only `gco jobs submit-sqs` and `gco slurm submit` could place work by capacity.
+  A pipeline ran in the Region its command or its DAG file named, else in the first deployed Region, and a template run needed `--region`.
+  The `gco dag run` document also reported the DAG file's `region`, which is not where the steps ran when `--region` replaced it or the file named none.
+- **What changed.** `gco dag run --auto-region` and `gco templates run --auto-region` rank the deployed Regions on capacity, as `gco jobs submit-sqs --auto-region` does, and take `--data`, `--dataset` and `--data-size-gb` beside it.
+  A DAG is ranked for the step that requests the most GPUs, since its steps run one at a time, and a template for the manifest it renders to with its default parameters and the `--param` overrides; work routed to SageMaker HyperPod is ranked only among the Regions running HyperPod.
+  `--region` wins over `--auto-region`, which replaces the DAG file's `region` and says so.
+  `gco templates run` now needs `--region` or `--auto-region`, where `--region` was required.
+  `gco dag run` names the Region in its first line, and the `region` of its `-o json` document is the Region the steps ran in ([CLI.md → `gco dag run`](CLI.md#gco-dag-run), [`gco templates run`](CLI.md#gco-templates-run)).
+- **What to do.** Nothing: both flags are opt-in, and a command that names its Region does what it did.
+  A script that read `region` from the `gco -o json dag run` document as the DAG file's value now reads the Region the run used; `gco -o json dag validate` still reports the file's.
+  The change is in the CLI, so no deployed component behaves differently.
+
+### The MCP submission tools take a Region or `auto_region`, and `stay_or_move` is new
+
+Since the release after v9.12.3.
+
+- **What happened.** An agent could not price waiting for capacity against moving a job's data, since `gco capacity stay-or-move` had no tool; `submit_job_api` could not name the Region its job runs in; and no submission tool could ask for placement by capacity.
+- **What changed.** `stay_or_move` is a new default tool and read-only.
+  `submit_job_api` takes `region`; without one the request still goes to the global API, where Global Accelerator picks the nearest healthy Region.
+  `submit_job_sqs`, `dag_run` and `templates_run` take `auto_region`, which has the CLI rank the deployed Regions as `--auto-region` does.
+  Their schemas no longer require `region`: a call with neither `region` nor `auto_region` (nor, for `submit_job_sqs`, a `local_zone`, which names its Region) returns `code: region_required` without calling the CLI, and `dag_run` with `dry_run` needs neither ([gco_mcp/README.md → Available Tools](../gco_mcp/README.md#available-tools)).
+- **What to do.** Nothing for a client that passes `region`.
+  The MCP server role's permissions are unchanged.
+  Under `GCO_MCP_ROLE_ARN`, give `stay_or_move` its `data` with `data_size_gb`: the role lists no data bucket and reads no dataset manifest, so a size or a dataset it would have to read is reported as unknown.
 
 ### `gco stacks synth --no-quiet`
 

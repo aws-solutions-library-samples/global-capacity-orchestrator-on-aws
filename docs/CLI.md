@@ -1104,6 +1104,7 @@ A price that cannot be read leaves unknown every total and break-even that needs
 In JSON, each entry of `options` holds `transfer_usd`, `copy_storage_usd`, `moving_usd`, `compute_basis` and `compute_usd`, `wait_basis` and `wait_days`, `start_days`, `waiting_usd`, `total_usd`, `break_even` (`days`, `any_wait`, `never` or `unknown`) with `break_even_days`, and the `capacity_block` it used.
 The document also holds `waiting_cost_per_day_usd`, `stay_region`, `recommendation` (`stay` or `move`) and `recommended_region`.
 The calls are read-only: `pricing:GetProducts`, `s3:ListBucket` for a size, and for `--capacity-blocks` `ec2:DescribeCapacityBlockOfferings` and `ec2:DescribeInstanceTypes`.
+The MCP server's `stay_or_move` tool runs the same comparison for an agent and returns this document.
 
 **Example:**
 
@@ -3068,7 +3069,11 @@ gco dag run [OPTIONS] DAG_FILE
 
 | Option | Short | Description |
 | --- | --- | --- |
-| `--region` | `-r` | Region to run in (default: from DAG file or first deployed). |
+| `--region` | `-r` | Region to run every step in (default: the DAG file's region, else the first deployed Region; --auto-region picks one by capacity). |
+| `--auto-region` |  | Run in the deployed Region that ranks highest on capacity for the DAG's steps, in place of the DAG file's region (a step routed to SageMaker HyperPod limits the ranking to the Regions where HyperPod is deployed); ignored with --region. |
+| `--data` |  | Input data the job reads, as s3://BUCKET/PREFIX (repeatable): the EKS ranking prefers Regions that would move less of it, priced with the AWS Price List. Value: `S3_URI`. |
+| `--dataset` |  | A gco datasets dataset the job reads (repeatable): every Region with a complete copy holds it. Value: `NAME`. |
+| `--data-size-gb` |  | Total size in GB of the --data and --dataset inputs, split evenly between them; skips listing the objects and reading the dataset manifests. Range: `x>0`. |
 | `--timeout` | `-t` | Timeout per step in seconds (default: 3600). |
 | `--dry-run` |  | Validate the DAG and show its execution order without running it. |
 
@@ -3080,15 +3085,26 @@ gco dag run [OPTIONS] DAG_FILE
 # Run a pipeline
 gco dag run pipeline.yaml -r us-east-1
 
+# Run it in the Region that ranks highest on capacity
+gco dag run pipeline.yaml --auto-region
+
 # Preview execution order
 gco dag run pipeline.yaml --dry-run
 ```
 
+Every step of a DAG runs in one Region: `--region`, else the `region` of the DAG file, else the first deployed Region.
+`--auto-region` ranks the deployed Regions on capacity instead and replaces the DAG file's `region`, saying so; `--region` wins over both.
+It reads every step's manifest first, as [`gco jobs submit-sqs --auto-region`](#gco-jobs-submit-sqs) reads one: the steps run one at a time, so the ranking is sized for the step that requests the most GPUs, and a step routed to [SageMaker HyperPod](HYPERPOD.md#how-work-reaches-hyperpod-nodes) limits it to the Regions running HyperPod, sized for the largest such step.
+The command prints the Region and the ranking's reason before the first step is submitted; a DAG with a HyperPod step fails without submitting anything when no Region runs HyperPod.
+`--data`, `--dataset` and `--data-size-gb` name the input the steps read and are weighed as [`gco capacity recommend-region`](#gco-capacity-recommend-region) describes; without `--auto-region` they are refused.
+A dry run chooses no Region.
+
 With `-o json` or `-o yaml`, `dag run` prints one document: the DAG's `name`,
-`region`, `namespace`, every step with its final `status`, `job_name`, times and
-`error`, and a top-level `status` of `succeeded` or `failed` (the command exits 1
-when a step failed). `--dry-run`, and a DAG that fails validation, print the
-`gco dag validate` document instead.
+the `region` its steps ran in, `namespace`, every step with its final `status`,
+`job_name`, times and `error`, and a top-level `status` of `succeeded` or
+`failed` (the command exits 1 when a step failed). `--dry-run`, and a DAG that
+fails validation, print the `gco dag validate` document instead, whose `region`
+is the DAG file's.
 
 #### `gco dag validate`
 
@@ -5227,7 +5243,7 @@ gco jobs submit [OPTIONS] MANIFEST_PATH
 | Option | Short | Description |
 | --- | --- | --- |
 | `--namespace` | `-n` | Fallback namespace for manifests that don't declare their own. |
-| `--region` | `-r` | Target specific region. |
+| `--region` | `-r` | Region to run the job in, through that Region's API. Without it the request goes to the global API, where Global Accelerator picks the nearest healthy Region by network health and proximity, not capacity (the result names it); in regional API mode, to the default Region. |
 | `--dry-run` |  | Validate without applying. |
 | `--check-policy` |  | Before submitting, check the manifests against the policy the target region actually enforces and report anything that would be rejected. Advisory: findings are printed and submission continues (on stderr with -o json or -o yaml, so stdout stays the submission document). |
 | `--label` | `-l` | Add labels (key=value). Repeatable. |
@@ -5243,6 +5259,13 @@ gco jobs submit [OPTIONS] MANIFEST_PATH
 **Arguments:**
 
 - `MANIFEST_PATH` - Path to YAML manifest file
+
+`--region` names the Region that runs the job: the request is signed for that Region's API and the job runs there.
+Without it, the request goes to the global API, and in the commercial `aws` partition Global Accelerator sends it to the nearest healthy Region.
+That choice goes by network health and proximity, never by accelerator capacity, and the `region` of the result names the Region that took the job.
+On a deployment with one workload Region it is always that Region.
+In [regional API mode](#regional-api-mode) a request that names no Region goes to the default Region; the other partitions' global API carries no workload route, so name the Region there or use that mode.
+For work that must stay in one Region pass `--region`, and to place a job by capacity use [`gco jobs submit-sqs --auto-region`](#gco-jobs-submit-sqs); [Choosing Where Work Runs](CONCEPTS.md#choosing-where-work-runs) compares every path.
 
 `--wait` follows the first batch Job the submission created or, when there is
 none, the first Kubeflow TrainJob (finished when its `Complete` or `Failed`
@@ -5263,6 +5286,7 @@ warning that there is nothing to wait for and exits 0 once submitted.
 
 ```bash
 gco jobs submit examples/simple-job.yaml -n gco-jobs
+gco jobs submit examples/simple-job.yaml --region us-east-1
 gco jobs submit job.yaml --dry-run
 gco jobs submit job.yaml -l team=ml -l priority=high
 gco jobs submit examples/simple-job.yaml --sandbox isolated
@@ -10667,7 +10691,11 @@ gco templates run [OPTIONS] TEMPLATE_NAME
 | `--name` | `-n` | Job name. Required. |
 | `--namespace` |  | Kubernetes namespace. Default: `gco-jobs`. |
 | `--param` | `-p` | Parameter override (key=value). Repeatable. |
-| `--region` | `-r` | Region to run the job. Required. |
+| `--region` | `-r` | Region to run the job in (required unless --auto-region picks one by capacity). |
+| `--auto-region` |  | Run the job in the deployed Region that ranks highest on capacity for the rendered template (one routed to SageMaker HyperPod is placed only where HyperPod is deployed); ignored with --region. |
+| `--data` |  | Input data the job reads, as s3://BUCKET/PREFIX (repeatable): the EKS ranking prefers Regions that would move less of it, priced with the AWS Price List. Value: `S3_URI`. |
+| `--dataset` |  | A gco datasets dataset the job reads (repeatable): every Region with a complete copy holds it. Value: `NAME`. |
+| `--data-size-gb` |  | Total size in GB of the --data and --dataset inputs, split evenly between them; skips listing the objects and reading the dataset manifests. Range: `x>0`. |
 
 <!-- END CLI REFERENCE: gco templates run -->
 
@@ -10675,11 +10703,18 @@ When the rendered manifest is rejected (an untrusted registry, a namespace
 outside the allowlist, a resource cap), the API answers `400` and the command
 prints each validation error and exits 1.
 
+The job runs in the Region `--region` names; the command refuses to run with neither `--region` nor `--auto-region`.
+`--auto-region` ranks the deployed Regions on capacity instead, as [`gco jobs submit-sqs --auto-region`](#gco-jobs-submit-sqs) does for a manifest file.
+It reads the template, renders it with the template's default parameters, the `--param` overrides and the job name, in the order the API applies them, and ranks the Regions for the GPUs the result requests; a template routed to [SageMaker HyperPod](HYPERPOD.md#how-work-reaches-hyperpod-nodes) is ranked only among the Regions running HyperPod.
+The command prints the Region and the ranking's reason before it creates the job, and the `region` of the result names where the job was created.
+`--data`, `--dataset` and `--data-size-gb` name the input the job reads and are weighed as [`gco capacity recommend-region`](#gco-capacity-recommend-region) describes; without `--auto-region` they are refused.
+
 **Example:**
 
 ```bash
 gco templates run gpu-training --name my-job --region us-east-1
 gco templates run gpu-template -n my-job -r us-east-1 -p image=custom:v1 -p gpus=8
+gco templates run gpu-template -n my-job --auto-region -p gpus=8
 ```
 
 ---

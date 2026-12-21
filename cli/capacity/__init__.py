@@ -61,7 +61,7 @@ from .multi_region import (
     compute_weighted_score,
     get_multi_region_capacity_checker,
 )
-from .placement import PlacementHints, manifest_placement
+from .placement import PlacementHints, manifest_placement, pipeline_placement
 from .traffic_dial import (
     RegionDialStatus,
     TrafficDialError,
@@ -106,4 +106,5 @@ __all__ = [
     "get_traffic_dial_manager",
     "instance_type_info_from_ec2",
     "manifest_placement",
+    "pipeline_placement",
 ]

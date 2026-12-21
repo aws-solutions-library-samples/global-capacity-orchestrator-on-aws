@@ -1762,8 +1762,8 @@ class TestHelperFunctions:
         assert result["message"] == "Created pod"
 
     def test_apply_template_parameters(self):
-        """Test _apply_template_parameters helper function."""
-        from gco.services.api_shared import _apply_template_parameters
+        """Test the apply_template_parameters helper the template route renders with."""
+        from gco.job_templates import apply_template_parameters
 
         manifest = {
             "apiVersion": "batch/v1",
@@ -1776,7 +1776,7 @@ class TestHelperFunctions:
 
         parameters = {"name": "my-job", "image": "pytorch:latest"}
 
-        result = _apply_template_parameters(manifest, parameters)
+        result = apply_template_parameters(manifest, parameters)
 
         assert result["metadata"]["name"] == "my-job"
         assert result["spec"]["template"]["spec"]["containers"][0]["image"] == "pytorch:latest"

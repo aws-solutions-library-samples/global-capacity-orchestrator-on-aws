@@ -229,6 +229,31 @@ def reject_traversal_segments(**values: str | None) -> str | None:
     return None
 
 
+def reject_missing_region(
+    region: str | None, auto_region: bool, local_zone: str | None = None
+) -> str | None:
+    """Return an error envelope when a submission neither names a Region nor asks for one.
+
+    The tools that submit work never fall back to a default Region: the caller
+    names the Region (``region``, or a ``local_zone``, which names its
+    Region), or sets ``auto_region`` to have GCO rank the deployed Regions on
+    capacity for the work. Returns ``None`` when one of them is given,
+    otherwise a JSON error envelope with ``code: region_required``.
+    """
+    if region or auto_region or local_zone:
+        return None
+    return json.dumps(
+        {
+            "error": (
+                "Name the Region to run in with region, or set auto_region=True to have "
+                "GCO pick the deployed Region that ranks highest on capacity"
+            ),
+            "code": "region_required",
+            "parameter": "region",
+        }
+    )
+
+
 def _run_cli(
     *args: str,
     timeout_seconds: int = 120,

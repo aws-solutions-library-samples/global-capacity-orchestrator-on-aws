@@ -174,6 +174,111 @@ def recommend_region(
 
 @mcp.tool(tags={"safe", "capacity"})
 @audit_logged
+def stay_or_move(
+    data: str | list[str] | None = None,
+    datasets: str | list[str] | None = None,
+    data_size_gb: float | None = None,
+    instance_type: str | None = None,
+    instance_count: int = 1,
+    hours: float = 24.0,
+    regions: str | list[str] | None = None,
+    wait_days: float | None = None,
+    capacity_blocks: bool = False,
+    delay_cost_per_day: float = 0.0,
+    copy_days: float = 0.0,
+    after_job: Literal["keep", "archive", "delete"] = "keep",
+) -> str:
+    """Compare waiting for capacity where a job's data is with moving the data.
+
+    ``recommend_region`` with ``data`` weighs moving a job's input among Regions
+    that have capacity now. This prices the other choice too: waiting in the
+    Region holding the data until capacity comes there. Each Region compared
+    gets a total of three parts: moving (the inter-Region transfer plus the
+    copy's S3 Standard storage for the job; nothing where the data is), compute
+    (``instance_count`` x ``hours`` x the On-Demand price of ``instance_type``;
+    left out without one) and waiting (the days until the job can start, times
+    ``delay_cost_per_day`` plus, with ``after_job`` ``archive`` or ``delete``,
+    the storage the wait holds).
+
+    Returns ``stay_region`` (the Region holding the data; null when no Region
+    holds every input), ``recommendation`` (``stay`` or ``move``, the lowest
+    total; null when no wait is known) and ``recommended_region``. Each entry of
+    ``options`` is one Region: ``transfer_usd``, ``copy_storage_usd``,
+    ``moving_usd``, ``compute_usd``, ``waiting_usd`` and ``total_usd``,
+    ``wait_days`` and ``start_days``, and for a Region that does not hold the
+    data ``break_even`` (``days``, ``any_wait``, ``never`` or ``unknown``) with
+    ``break_even_days``: how long capacity where the data is can take before
+    moving costs less. A price that cannot be read leaves what needs it null,
+    and ``notes`` say why. Read-only: it moves no data and reserves nothing.
+
+    The comparison needs every input's Region and size and fails, naming the
+    input, when one is unknown. A bucket's size needs ``s3:ListBucket`` on it
+    and a dataset's copies need read access to the Regions' persistent
+    buckets, neither of which the MCP server role (``GCO_MCP_ROLE_ARN``) has:
+    under the role, give ``data`` with ``data_size_gb``.
+
+    Args:
+        data: S3 URI (``s3://bucket/prefix``), or a list of them, of the input
+            data the job reads. Give ``data`` or ``datasets``.
+        datasets: ``gco datasets`` dataset name(s) the job reads; every Region
+            with a complete copy holds it.
+        data_size_gb: Total size of the inputs in GB, used instead of listing
+            the objects and reading the dataset manifests.
+        instance_type: Instance type the job runs on. Prices its compute
+            On-Demand in each Region, or names the Capacity Blocks
+            ``capacity_blocks`` searches; without it the compute is left out,
+            as if it cost the same everywhere.
+        instance_count: Instances the job runs on (default 1).
+        hours: How long the job runs, in hours (default 24).
+        regions: Region(s) to compare (default: every deployed Region); the
+            Regions holding the data are always compared.
+        wait_days: Days until capacity comes in the Region holding the data,
+            such as when a future-dated On-Demand Capacity Reservation would
+            start; the other Regions are taken to have capacity now. Give it
+            or ``capacity_blocks``, not both.
+        capacity_blocks: Read each Region's wait and compute price from its
+            earliest Capacity Block for the job. Needs ``instance_type`` of a
+            family EC2 sells as Capacity Blocks.
+        delay_cost_per_day: What a day's delay to the job costs, in USD
+            (default 0).
+        copy_days: How long copying the data to another Region takes; a move
+            starts once it ends (default 0).
+        after_job: What happens to the data after the job: ``keep`` (it stays
+            in S3 Standard, so waiting costs no storage), ``archive`` (to S3
+            Glacier Deep Archive) or ``delete``. With ``archive`` or
+            ``delete``, every day of waiting costs the S3 Standard storage it
+            holds.
+    """
+    args = ["capacity", "stay-or-move"]
+    for uri in [data] if isinstance(data, str) else data or []:
+        args += ["--data", uri]
+    for name in _names(datasets):
+        args += ["--dataset", name]
+    if data_size_gb is not None:
+        args += ["--data-size-gb", str(data_size_gb)]
+    if instance_type:
+        args += ["-i", instance_type]
+    if instance_count != 1:
+        args += ["--instance-count", str(instance_count)]
+    if hours != 24.0:
+        args += ["--hours", str(hours)]
+    for region in _names(regions):
+        args += ["-r", region]
+    if wait_days is not None:
+        args += ["--wait-days", str(wait_days)]
+    if capacity_blocks:
+        args.append("--capacity-blocks")
+    if delay_cost_per_day:
+        args += ["--delay-cost-per-day", str(delay_cost_per_day)]
+    if copy_days:
+        args += ["--copy-days", str(copy_days)]
+    if after_job != "keep":
+        args += ["--after-job", after_job]
+    return cli_runner._run_cli(*args)
+
+
+@mcp.tool(tags={"safe", "capacity"})
+@audit_logged
 def spot_prices(instance_type: str, region: str, days: int = 7) -> str:
     """Get current spot prices and their history for an instance type, per zone.
 

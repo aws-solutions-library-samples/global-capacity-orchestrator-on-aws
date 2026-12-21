@@ -7,6 +7,7 @@ import click
 from ..config import GCOConfig
 from ..errors import GCOError
 from ..output import confirm, get_output_formatter
+from .capacity_cmd import check_auto_region_data, data_option, data_size_option, dataset_option
 
 pass_config = click.make_pass_decorator(GCOConfig, ensure=True)
 
@@ -220,22 +221,63 @@ def templates_delete(config: Any, name: Any, region: Any, yes: Any) -> None:
 @click.option("--name", "-n", required=True, help="Job name")
 @click.option("--namespace", default="gco-jobs", help="Kubernetes namespace")
 @click.option("--param", "-p", multiple=True, help="Parameter override (key=value)")
-@click.option("--region", "-r", required=True, help="Region to run the job")
+@click.option(
+    "--region",
+    "-r",
+    help="Region to run the job in (required unless --auto-region picks one by capacity)",
+)
+@click.option(
+    "--auto-region",
+    is_flag=True,
+    help=(
+        "Run the job in the deployed Region that ranks highest on capacity for the rendered "
+        "template (one routed to SageMaker HyperPod is placed only where HyperPod is "
+        "deployed); ignored with --region"
+    ),
+)
+@data_option
+@dataset_option
+@data_size_option
 @pass_config
 def templates_run(
-    config: Any, template_name: Any, name: Any, namespace: Any, param: Any, region: Any
+    config: Any,
+    template_name: Any,
+    name: Any,
+    namespace: Any,
+    param: Any,
+    region: Any,
+    auto_region: Any,
+    data_uris: tuple[str, ...],
+    dataset_names: tuple[str, ...],
+    data_size_gb: float | None,
 ) -> None:
     """Create and run a job from a template.
 
     A rendered manifest the API rejects (untrusted registry, namespace not
     allowed, over a resource cap) exits 1 with each validation error.
 
+    The job runs in the Region --region names. --auto-region ranks the
+    deployed Regions on capacity instead: it reads the template, renders it
+    with its default parameters and the --param overrides as the API will,
+    and ranks the Regions for the GPUs and the SageMaker HyperPod routing of
+    the result, as gco jobs submit-sqs --auto-region does for a manifest.
+    With it, --data (an S3 URI) and --dataset (a gco datasets dataset) name
+    the input the job reads, and the ranking weighs what each Region would
+    have to move of it.
+
     \b
     Examples:
         gco templates run gpu-template --name my-job --region us-east-1
         gco templates run gpu-template -n my-job -r us-east-1 -p image=custom:v1
+        gco templates run gpu-template -n my-job --auto-region -p gpus=4
     """
     formatter = get_output_formatter(config)
+    if not region and not auto_region:
+        raise click.UsageError(
+            "Name the Region to run the job in with --region, or pass --auto-region to pick "
+            "one by capacity"
+        )
+    check_auto_region_data(auto_region, data_uris, dataset_names, data_size_gb)
 
     # Parse parameters
     parameters = {}
@@ -248,6 +290,36 @@ def templates_run(
         from ..aws_client import api_path_segment, get_aws_client
 
         aws_client = get_aws_client(config)
+
+        if auto_region and not region:
+            from gco.job_templates import apply_template_parameters, template_parameters
+
+            from ..capacity import manifest_placement
+            from .jobs_cmd import select_region_by_capacity
+
+            # Rank the Regions for the manifest the API will submit: the
+            # template rendered with the same parameters, in the same order.
+            stored = (
+                aws_client.call_api(
+                    method="GET",
+                    path=f"/api/v1/templates/{api_path_segment(template_name)}",
+                    region=config.default_region if config.use_regional_api else None,
+                ).get("template")
+                or {}
+            )
+            rendered = apply_template_parameters(
+                stored.get("manifest") or {},
+                template_parameters(stored.get("parameters"), parameters, name),
+            )
+            region = select_region_by_capacity(
+                config,
+                formatter,
+                manifest_placement([rendered]),
+                data_uris=data_uris,
+                dataset_names=dataset_names,
+                data_size_gb=data_size_gb,
+                subject="Template",
+            )
 
         result = aws_client.call_api(
             method="POST",

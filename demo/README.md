@@ -1,6 +1,6 @@
 # Demo Starter Kit
 
-Everything you need to demo **Global Capacity Orchestrator (GCO)** — *One API. Every Accelerator. Any Region.*
+Everything you need to demo **Global Capacity Orchestrator (GCO)** — *One API. Every Accelerator. Any Region You Choose.*
 
 <details>
 <summary>🎬 Live demo recording (click to expand)</summary>

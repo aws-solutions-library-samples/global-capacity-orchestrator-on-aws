@@ -590,6 +590,25 @@ def check_data_size(
         )
 
 
+def check_auto_region_data(
+    auto_region: bool,
+    data_uris: tuple[str, ...],
+    dataset_names: tuple[str, ...],
+    data_size_gb: float | None,
+) -> None:
+    """Refuse the data options where nothing would weigh them, or a size without an input.
+
+    ``gco jobs submit-sqs``, ``gco dag run`` and ``gco templates run`` weigh a
+    job's input data only while ``--auto-region`` ranks the Regions.
+    """
+    if (data_uris or dataset_names or data_size_gb is not None) and not auto_region:
+        raise click.UsageError(
+            "--data, --dataset and --data-size-gb are weighed when --auto-region picks the "
+            "Region: add --auto-region"
+        )
+    check_data_size(data_uris, dataset_names, data_size_gb)
+
+
 def data_inputs(
     config: GCOConfig,
     data_uris: tuple[str, ...],

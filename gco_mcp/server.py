@@ -36,9 +36,11 @@ mcp = FastMCP(
     "GCO",
     version=get_project_version(),
     instructions=(
-        "Multi-region EKS Auto Mode platform for AI/ML workload orchestration. "
-        "Submit jobs, manage inference endpoints, check capacity, track costs, "
-        "and manage infrastructure across AWS regions.\n\n"
+        "EKS Auto Mode platform for AI/ML and HPC workloads in the AWS Regions the "
+        "operator deployed, one or many. Submit jobs, manage inference endpoints, "
+        "check capacity, track costs, and manage infrastructure. Work runs in the "
+        "Region you name: every submission tool takes a region, and auto_region or "
+        "recommend_region picks one by capacity only when you ask.\n\n"
         "Resources available:\n"
         "- docs:// — Documentation, architecture guides, and example job/inference manifests\n"
         "- k8s:// — Kubernetes manifests deployed to the cluster (RBAC, deployments, NodePools, etc.)\n"

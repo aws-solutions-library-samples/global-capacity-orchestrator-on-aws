@@ -137,7 +137,10 @@ there. The CLI's Region picker does know HyperPod. `gco jobs submit-sqs
 --auto-region` reads the manifest first: one routed to HyperPod (either form
 above) is placed only in a Region whose regional stack runs a HyperPod
 cluster, and the command fails when no Region does rather than queueing the
-Job where it could never start. `gco capacity recommend-region --backend
+Job where it could never start. `gco templates run --auto-region` reads the
+rendered template the same way, and `gco dag run --auto-region` every step of
+the pipeline, so one step routed to HyperPod limits the whole run to those
+Regions. `gco capacity recommend-region --backend
 hyperpod` (the MCP `recommend_region` tool's `backend`) is the same ranking
 on its own. Those Regions are ranked on what SageMaker reports for the
 cluster the stack's `HyperpodClusterName` output names: a cluster that is

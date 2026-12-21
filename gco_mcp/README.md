@@ -75,7 +75,7 @@ This lets you manage your multi-region [EKS](https://docs.aws.amazon.com/eks/lat
 
 ## Overview
 
-The MCP server exposes 158 tools by default (up to 220 with all flags enabled) across the full lifecycle of accelerated-workload management:
+The MCP server exposes 159 tools by default (up to 221 with all flags enabled) across the full lifecycle of accelerated-workload management:
 
 - Submit and monitor jobs across regions
 - Deploy and manage inference endpoints with canary deployments
@@ -801,8 +801,8 @@ Each table lists the `Risk Tier` and `Gated By` columns alongside the descriptio
 | Tool | Description | Risk Tier | Gated By |
 |------|-------------|-----------|----------|
 | `list_jobs` | List jobs across GCO clusters (all regions or specific) | safe | — |
-| `submit_job_sqs` | Submit a job via [SQS](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html) queue (recommended for production) | low-risk | — |
-| `submit_job_api` | Submit a job via [API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html) with SigV4 auth | low-risk | — |
+| `submit_job_sqs` | Submit a job via [SQS](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html) queue (recommended for production), in the `region` named or, with `auto_region`, the deployed Region that ranks highest on capacity for the manifest; with neither it answers `region_required` | low-risk | — |
+| `submit_job_api` | Submit a job via [API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html) with SigV4 auth; `region` names the Region that runs it, and without one Global Accelerator picks the nearest healthy Region | low-risk | — |
 | `get_job` | Get details of a specific job | safe | — |
 | `get_job_logs` | Get logs from a job | safe | — |
 | `get_job_events` | Get Kubernetes events for a job, its pods (including deleted ones), and their Nodes / NodeClaims | safe | — |
@@ -833,6 +833,7 @@ Each table lists the `Risk Tier` and `Gated By` columns alongside the descriptio
 | `recommend_capacity` | Recommend spot or on-demand capacity from interruption tolerance | safe | — |
 | `capacity_status` | View capacity across all deployed regions | safe | — |
 | `recommend_region` | Get optimal region recommendation (supports instance-type-aware weighted scoring; `backend="hyperpod"` or `"pcs"` ranks only the Regions running that backend on its own capacity; `data`, `datasets` and `data_size_gb` weigh where the job's input data is) | safe | — |
+| `stay_or_move` | Compare waiting for capacity in the Region holding a job's data with moving the data to another Region: each Region's transfer, compute and waiting cost, the break-even wait, and `stay` or `move` when the wait is known (`wait_days` or `capacity_blocks`); under `GCO_MCP_ROLE_ARN` pass `data` with `data_size_gb`, since the role lists no data bucket and reads no dataset manifest | safe | — |
 | `spot_prices` | Get current spot prices and their history for an instance type, per zone | safe | — |
 | `ai_recommend` | Get AI-powered capacity recommendation using Amazon [Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/what-is-bedrock.html), checked against the gathered data (`validation_warnings`); `data_only=True` returns the gathered data without calling Bedrock | safe | — |
 | `list_reservations` | List On-Demand Capacity Reservations (ODCRs) across regions | safe | — |
@@ -1068,7 +1069,7 @@ The three remote-source readers are registered by default; `metrics_from_local_f
 | `templates_list` | List job templates available in the project | safe | — |
 | `templates_get` | Read a single template definition | safe | — |
 | `templates_create` | Create a new job template | low-risk | — |
-| `templates_run` | Render a template into a job manifest and submit it | low-risk | — |
+| `templates_run` | Render a template into a job manifest and submit it, in the `region` named or, with `auto_region`, the deployed Region that ranks highest on capacity for the rendered template | low-risk | — |
 | `delete_template` | Delete a template (irreversible) | destructive | `GCO_ENABLE_DESTRUCTIVE_OPERATIONS` |
 
 ### Webhooks
@@ -1103,7 +1104,7 @@ The interactive `gco slurm shell` and the streaming `gco slurm output --follow` 
 | Tool | Description | Risk Tier | Gated By |
 |------|-------------|-----------|----------|
 | `dag_validate` | Validate a DAG manifest without submitting | safe | — |
-| `dag_run` | Run a DAG pipeline end-to-end (long-running: progress, task status, background-task mode; `dry_run` only validates) | low-risk | — |
+| `dag_run` | Run a DAG pipeline end-to-end in the `region` named or, with `auto_region`, the deployed Region that ranks highest on capacity for its steps (long-running: progress, task status, background-task mode; `dry_run` only validates and needs no Region) | low-risk | — |
 
 ### NodePools
 
@@ -1574,7 +1575,9 @@ Once connected, you can interact naturally:
 - "Deploy a vLLM inference endpoint with 2 GPUs"
 - "What's my cost this month?"
 - "Scale my-llm endpoint to 3 replicas"
+- "Submit examples/simple-job.yaml to us-east-1"
 - "Submit examples/simple-job.yaml to the region with the most capacity"
+- "My 150 TB dataset is in us-east-1 and capacity there is 12 days out: should I wait or move the data?"
 
 ## Recommended Companion MCP Servers
 

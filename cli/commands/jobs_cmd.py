@@ -23,7 +23,7 @@ from ..jobs import (
 from ..kubectl_helpers import kubectl_could_not_connect
 from ..output import confirm, format_job_table, get_output_formatter
 from .capacity_cmd import (
-    check_data_size,
+    check_auto_region_data,
     data_inputs,
     data_option,
     data_size_option,
@@ -151,6 +151,57 @@ def _wait_for_submitted_job(
     formatter.print_success(f"Job completed with status: {final_job.status}")
 
 
+def select_region_by_capacity(
+    config: Any,
+    formatter: Any,
+    hints: Any,
+    *,
+    data_uris: tuple[str, ...] = (),
+    dataset_names: tuple[str, ...] = (),
+    data_size_gb: float | None = None,
+    subject: str = "Manifest",
+) -> str:
+    """The Region ``--auto-region`` picks: the deployed Region ranked highest for ``hints``.
+
+    ``hints`` is what the work asks of a Region
+    (:class:`cli.capacity.PlacementHints`). Work routed to SageMaker HyperPod
+    is ranked only among the Regions where HyperPod is deployed, sized against
+    the GPUs it requests, and the ranking raises when no Region qualifies
+    rather than naming one where the work could never start. ``data_uris``,
+    ``dataset_names`` and ``data_size_gb`` are the ``--data``, ``--dataset``
+    and ``--data-size-gb`` inputs, which the EKS ranking weighs.
+
+    The Region is printed with the ranking's reason, and what could not be
+    read of the data as warnings, so a caller always learns where the work
+    went and why. ``gco jobs submit-sqs``, ``gco dag run`` and ``gco templates
+    run`` share this; ``subject`` names what the hints were read from.
+    """
+    from ..capacity import BACKEND_HYPERPOD, get_capacity_checker
+
+    if hints.backend == BACKEND_HYPERPOD:
+        formatter.print_info(
+            f"{subject} is routed to SageMaker HyperPod (by {hints.routing}); "
+            "ranking the Regions where HyperPod is deployed..."
+        )
+    else:
+        formatter.print_info("Analyzing capacity across regions...")
+
+    inputs = data_inputs(config, data_uris, dataset_names, data_size_gb)
+    weighed: dict[str, Any] = {"data": inputs} if inputs else {}
+    checker = get_capacity_checker(config)
+    recommendation = checker.recommend_region_for_job(
+        gpu_required=hints.gpu_count > 0,
+        gpu_count=hints.gpu_count,
+        backend=hints.backend,
+        **weighed,
+    )
+    region = str(recommendation["region"])
+    formatter.print_info(f"Selected region: {region} ({recommendation['reason']})")
+    for note in recommendation.get("data_locality", {}).get("notes", []):
+        formatter.print_warning(f"Input data: {note}")
+    return region
+
+
 @click.group()
 @pass_config
 def jobs(config: Any) -> None:
@@ -164,7 +215,17 @@ def jobs(config: Any) -> None:
     "-n",
     help="Fallback namespace for manifests that don't declare their own",
 )
-@click.option("--region", "-r", "target_region", help="Target specific region")
+@click.option(
+    "--region",
+    "-r",
+    "target_region",
+    help=(
+        "Region to run the job in, through that Region's API. Without it the request goes to "
+        "the global API, where Global Accelerator picks the nearest healthy Region by network "
+        "health and proximity, not capacity (the result names it); in regional API mode, to "
+        "the default Region"
+    ),
+)
 @click.option("--dry-run", is_flag=True, help="Validate without applying")
 @click.option(
     "--check-policy",
@@ -562,45 +623,26 @@ def submit_job_sqs(
                 param_hint="--label",
             )
         labels[key] = value
-    if (data_uris or dataset_names or data_size_gb is not None) and not auto_region:
-        raise click.UsageError(
-            "--data, --dataset and --data-size-gb are weighed when --auto-region picks the "
-            "Region: add --auto-region"
-        )
-    check_data_size(data_uris, dataset_names, data_size_gb)
+    check_auto_region_data(auto_region, data_uris, dataset_names, data_size_gb)
     # A --local-zone names its Region, so --auto-region has nothing to choose.
     region = resolve_local_zone_region(local_zone, region)
 
     try:
         # Auto-select region if requested
         if auto_region and not region:
-            from ..capacity import BACKEND_HYPERPOD, get_capacity_checker, manifest_placement
+            from ..capacity import manifest_placement
 
             # Read the manifest first: a Job routed to SageMaker HyperPod can
             # only run where HyperPod is deployed, so the ranking is limited
             # to those Regions and sized against the GPUs the Job requests.
-            hints = manifest_placement(job_manager.load_manifests(manifest_path))
-            if hints.backend == BACKEND_HYPERPOD:
-                formatter.print_info(
-                    f"Manifest is routed to SageMaker HyperPod (by {hints.routing}); "
-                    "ranking the Regions where HyperPod is deployed..."
-                )
-            else:
-                formatter.print_info("Analyzing capacity across regions...")
-
-            inputs = data_inputs(config, data_uris, dataset_names, data_size_gb)
-            weighed: dict[str, Any] = {"data": inputs} if inputs else {}
-            checker = get_capacity_checker(config)
-            recommendation = checker.recommend_region_for_job(
-                gpu_required=hints.gpu_count > 0,
-                gpu_count=hints.gpu_count,
-                backend=hints.backend,
-                **weighed,
+            region = select_region_by_capacity(
+                config,
+                formatter,
+                manifest_placement(job_manager.load_manifests(manifest_path)),
+                data_uris=data_uris,
+                dataset_names=dataset_names,
+                data_size_gb=data_size_gb,
             )
-            region = recommendation["region"]
-            formatter.print_info(f"Selected region: {region} ({recommendation['reason']})")
-            for note in recommendation.get("data_locality", {}).get("notes", []):
-                formatter.print_warning(f"Input data: {note}")
         elif not region:
             region = config.default_region
 

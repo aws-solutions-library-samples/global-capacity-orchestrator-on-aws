@@ -45,10 +45,10 @@ the site's navigation order, which lives in the `nav` list of
 
 | File | Published at | What it covers |
 |------|--------------|----------------|
-| [`index.md`](index.md) | `/` (Home) | The one-paragraph pitch — one API, every accelerator, any region — with a two-minute "try it", who GCO is for, GCO in production at Manifold Bio (with the case study's map of its 4,540 GPUs across nine Regions), what it costs, and where to go next. |
+| [`index.md`](index.md) | `/` (Home) | The one-paragraph pitch — one API, every accelerator, any Region you choose — with a two-minute "try it", who GCO is for, GCO in production at Manifold Bio (with the case study's map of its 4,540 GPUs across nine Regions), what it costs, and where to go next. |
 | [`how-it-works.md`](how-it-works.md) | `/how-it-works/` | The architecture story at fly-over altitude: the global control plane and per-region stacks, what lives inside a region, how a job flows through the platform, and the security posture; illustrated with the three reference-architecture diagrams. |
 | [`get-started.md`](get-started.md) | `/get-started/` (For users) | The fast path from a clean machine to a running job in well under an hour — clone and build the CLI container, a first success with no AWS charges, deploy, run a job, optionally deploy an inference endpoint, tear down — with the point where billing starts marked. |
-| [`evaluating-and-deploying.md`](evaluating-and-deploying.md) | `/evaluating-and-deploying/` (For users) | The questions before and after that fast path: what a deployment needs, the deploy/upgrade/destroy lifecycle, what it costs, and what can be customized. |
+| [`evaluating-and-deploying.md`](evaluating-and-deploying.md) | `/evaluating-and-deploying/` (For users) | The questions before and after that fast path: what a deployment needs, choosing one Region or many, the deploy/upgrade/destroy lifecycle, what it costs, and what can be customized. |
 | [`what-you-can-run.md`](what-you-can-run.md) | `/what-you-can-run/` (For users) | The workload surface, one category at a time — schedulers, distributed training, inference serving, observability and cost, optional interactive analytics, and the goal-directed mission loop — each backed by a ready-to-submit example manifest. |
 | [`repo-tour.md`](repo-tour.md) | `/repo-tour/` (For developers) | Which door to open: every top-level directory with a condensed description and a link to its own README, plus a suggested first hour. |
 | [`build-and-test.md`](build-and-test.md) | `/build-and-test/` (For developers) | CI at a glance — the workflows, the 100% coverage gate across Python, Bash and Node.js, the quality signals beyond tests, and how to run the same checks locally. |
@@ -87,7 +87,7 @@ configuration; its header comment explains every constraint. The parts that
 matter most:
 
 - `docs_dir = "build/wiki"` — the staged tree above, never this directory
-  directly. `watch` lists the three real sources (`wiki`, `images`,
+  directly. `watch` lists the three real sources (`wiki_source`, `images`,
   `diagrams/api_specs`) so the preview server rebuilds when one changes.
   `nav` is the only place page order and titles live.
 - `strict = true` — every validation warning is an error. A link to a page that

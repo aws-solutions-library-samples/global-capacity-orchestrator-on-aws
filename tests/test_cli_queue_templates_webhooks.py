@@ -943,6 +943,209 @@ class TestTemplatesCommands:
             assert "failed" in result.output.lower()
 
 
+class TestTemplatesRunAutoRegion:
+    """``gco templates run --auto-region`` ranks the Regions for the rendered template."""
+
+    @staticmethod
+    def _template(gpus="{{ gpus }}", labels=None, parameters=None):
+        return {
+            "template": {
+                "name": "gpu-template",
+                "parameters": {"gpus": "1"} if parameters is None else parameters,
+                "manifest": {
+                    "apiVersion": "batch/v1",
+                    "kind": "Job",
+                    "metadata": {"name": "{{ name }}", "labels": labels or {}},
+                    "spec": {
+                        "template": {
+                            "spec": {
+                                "containers": [
+                                    {
+                                        "name": "trainer",
+                                        "image": "{{ image }}",
+                                        "resources": {"limits": {"nvidia.com/gpu": gpus}},
+                                    }
+                                ]
+                            }
+                        }
+                    },
+                },
+            }
+        }
+
+    @staticmethod
+    def _invoke(args, api_results, recommendation=None, *, inputs=None, root=()):
+        """Run ``gco templates run gpu-template --name my-job`` with stubbed API and checker."""
+        from cli.main import cli
+
+        aws = MagicMock()
+        aws.call_api.side_effect = api_results
+        checker = MagicMock()
+        checker.recommend_region_for_job.return_value = recommendation or {
+            "region": "eu-west-1",
+            "reason": "lowest queue",
+        }
+        with (
+            patch("cli.aws_client.get_aws_client", return_value=aws),
+            patch("cli.capacity.get_capacity_checker", return_value=checker),
+            patch(
+                "cli.commands.capacity_cmd.resolve_data_inputs", return_value=inputs or []
+            ) as resolve,
+        ):
+            result = CliRunner().invoke(
+                cli, [*root, "templates", "run", "gpu-template", "--name", "my-job", *args]
+            )
+        return result, aws, checker, resolve
+
+    def test_the_rendered_template_is_ranked_and_the_job_runs_in_the_pick(self):
+        created = {"success": True, "job_name": "my-job", "region": "eu-west-1"}
+
+        result, aws, checker, resolve = self._invoke(
+            ["--auto-region", "-p", "gpus=4"], [self._template(), created]
+        )
+
+        assert result.exit_code == 0, result.output
+        lookup, run = aws.call_api.call_args_list
+        assert lookup.kwargs == {
+            "method": "GET",
+            "path": "/api/v1/templates/gpu-template",
+            "region": None,
+        }
+        # The override wins over the template's default of 1 GPU, as in the API.
+        checker.recommend_region_for_job.assert_called_once_with(
+            gpu_required=True, gpu_count=4, backend="eks"
+        )
+        resolve.assert_not_called()
+        assert run.kwargs["method"] == "POST"
+        assert run.kwargs["path"] == "/api/v1/jobs/from-template/gpu-template"
+        assert run.kwargs["region"] == "eu-west-1"
+        assert run.kwargs["body"] == {
+            "name": "my-job",
+            "namespace": "gco-jobs",
+            "parameters": {"gpus": "4"},
+        }
+        assert "Selected region: eu-west-1 (lowest queue)" in result.output
+
+    def test_the_templates_default_parameters_size_the_ranking(self):
+        result, _, checker, _ = self._invoke(
+            ["--auto-region"], [self._template(parameters={"gpus": 2}), {"success": True}]
+        )
+
+        assert result.exit_code == 0, result.output
+        checker.recommend_region_for_job.assert_called_once_with(
+            gpu_required=True, gpu_count=2, backend="eks"
+        )
+
+    def test_a_template_routed_to_hyperpod_is_ranked_among_hyperpod_regions(self):
+        template = self._template(gpus="8", labels={"kueue.x-k8s.io/queue-name": "gco-hyperpod"})
+
+        result, aws, checker, _ = self._invoke(
+            ["--auto-region"],
+            [template, {"success": True}],
+            {"region": "us-west-2", "reason": "HyperPod cluster InService, fits the 8 GPUs"},
+        )
+
+        assert result.exit_code == 0, result.output
+        checker.recommend_region_for_job.assert_called_once_with(
+            gpu_required=True, gpu_count=8, backend="hyperpod"
+        )
+        assert aws.call_api.call_args.kwargs["region"] == "us-west-2"
+        assert (
+            "Template is routed to SageMaker HyperPod (by queue); "
+            "ranking the Regions where HyperPod is deployed..."
+        ) in result.output
+
+    @pytest.mark.parametrize("answer", [{}, {"template": None}, {"template": {"name": "bare"}}])
+    def test_a_template_without_a_manifest_is_ranked_as_asking_for_nothing(self, answer):
+        result, aws, checker, _ = self._invoke(["--auto-region"], [answer, {"success": True}])
+
+        assert result.exit_code == 0, result.output
+        checker.recommend_region_for_job.assert_called_once_with(
+            gpu_required=False, gpu_count=0, backend="eks"
+        )
+        assert aws.call_api.call_args.kwargs["region"] == "eu-west-1"
+
+    def test_regional_api_mode_reads_the_template_through_the_default_region(self):
+        result, aws, _, _ = self._invoke(
+            ["--auto-region"],
+            [self._template(), {"success": True}],
+            root=["--regional-api", "--region", "us-west-2"],
+        )
+
+        assert result.exit_code == 0, result.output
+        assert aws.call_api.call_args_list[0].kwargs["region"] == "us-west-2"
+
+    def test_a_named_region_wins_and_the_template_is_not_read(self):
+        result, aws, checker, _ = self._invoke(
+            ["--auto-region", "--region", "ap-southeast-2"], [{"success": True}]
+        )
+
+        assert result.exit_code == 0, result.output
+        checker.recommend_region_for_job.assert_not_called()
+        aws.call_api.assert_called_once()
+        assert aws.call_api.call_args.kwargs["method"] == "POST"
+        assert aws.call_api.call_args.kwargs["region"] == "ap-southeast-2"
+
+    def test_a_region_or_auto_region_is_required(self):
+        result, aws, checker, _ = self._invoke([], [])
+
+        assert result.exit_code == 2, result.output
+        assert "Name the Region to run the job in with --region, or pass --auto-region" in (
+            result.output
+        )
+        aws.call_api.assert_not_called()
+        checker.recommend_region_for_job.assert_not_called()
+
+    def test_a_template_that_cannot_be_read_stops_before_the_job_is_created(self):
+        result, aws, checker, _ = self._invoke(
+            ["--auto-region"], [Exception("Template 'gpu-template' not found")]
+        )
+
+        assert result.exit_code == 1
+        assert "Failed to run template: Template 'gpu-template' not found" in result.output
+        aws.call_api.assert_called_once()
+        checker.recommend_region_for_job.assert_not_called()
+
+    def test_the_input_data_is_weighed_and_what_could_not_be_read_is_reported(self):
+        located = [MagicMock(name="input")]
+
+        result, aws, checker, resolve = self._invoke(
+            ["--auto-region", "--dataset", "imagenet", "--data-size-gb", "150"],
+            [self._template(), {"success": True}],
+            {
+                "region": "us-east-1",
+                "reason": "150 GB of input is in us-east-1",
+                "data_locality": {"notes": ["dataset:imagenet: counted as 150 GB"]},
+            },
+            inputs=located,
+        )
+
+        assert result.exit_code == 0, result.output
+        assert resolve.call_args.args == ((), ("imagenet",))
+        assert resolve.call_args.kwargs["total_size_gb"] == 150
+        checker.recommend_region_for_job.assert_called_once_with(
+            gpu_required=True, gpu_count=1, backend="eks", data=located
+        )
+        assert aws.call_api.call_args.kwargs["region"] == "us-east-1"
+        assert "Input data: dataset:imagenet: counted as 150 GB" in result.output
+
+    @pytest.mark.parametrize(
+        ("args", "message"),
+        [
+            (["--region", "us-east-1", "--data", "s3://train-data"], "add --auto-region"),
+            (["--region", "us-east-1", "--data-size-gb", "5"], "add --auto-region"),
+            (["--auto-region", "--data-size-gb", "5"], "--data-size-gb is the size of"),
+        ],
+    )
+    def test_data_that_would_not_be_weighed_is_refused(self, args, message):
+        result, aws, checker, _ = self._invoke(args, [])
+
+        assert result.exit_code == 2, result.output
+        assert message in result.output
+        aws.call_api.assert_not_called()
+        checker.recommend_region_for_job.assert_not_called()
+
+
 class TestWebhooksCommands:
     """Tests for webhooks CLI commands."""
 

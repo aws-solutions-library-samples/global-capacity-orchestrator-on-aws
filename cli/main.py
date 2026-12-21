@@ -184,7 +184,7 @@ def cli(
     debug_aws: bool,
     regional_api: bool | None,
 ) -> None:
-    """GCO CLI - Manage multi-region EKS clusters for AI/ML workloads."""
+    """GCO CLI - Manage GCO and its AI/ML and HPC workloads in the AWS Regions you choose."""
     # Every command passes here before it runs, and its configuration is built
     # here, so a working directory below a checkout's root is refused first.
     # A help page reads no configuration and answers anywhere: gco --help and

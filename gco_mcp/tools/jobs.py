@@ -60,20 +60,33 @@ def list_jobs(
 @audit_logged
 def submit_job_sqs(
     manifest_path: str,
-    region: str,
+    region: str | None = None,
     namespace: str | None = None,
     priority: int | None = None,
     sandbox: Literal["isolated"] | None = None,
     keep_warm: bool = False,
     local_zone: str | None = None,
     allow_local_zones: bool = False,
+    auto_region: bool = False,
 ) -> str:
     """Submit a job via SQS queue (recommended for production).
+
+    The job is queued in ``region`` and runs there; the result's ``region``
+    names it. The tool never falls back to a default Region: without
+    ``region``, ``auto_region`` or a ``local_zone`` it returns
+    ``code: region_required``.
 
     Args:
         manifest_path: Path to the YAML manifest file, relative to the
             project root (an absolute path must also be inside it).
         region: Target AWS region for the SQS queue.
+        auto_region: Have GCO pick the Region instead: it reads the manifest
+            and ranks the deployed Regions on capacity for the GPUs it
+            requests, and a manifest routed to SageMaker HyperPod is ranked
+            only among the Regions running HyperPod (the call fails when none
+            does). Ignored with ``region`` or ``local_zone``. To weigh where
+            the job's input data is, call recommend_region with ``data`` or
+            ``datasets`` and pass its Region here.
         namespace: Override the namespace in the manifest.
         priority: Job priority (0-100, higher = more important).
         sandbox: "isolated" runs every pod in an AWS Nitro Sandbox (EKS 1.36+,
@@ -89,7 +102,14 @@ def submit_job_sqs(
     rejected = cli_runner.reject_paths_outside_project_root(manifest_path=manifest_path)
     if rejected is not None:
         return rejected
-    args = ["jobs", "submit-sqs", manifest_path, "-r", region]
+    rejected = cli_runner.reject_missing_region(region, auto_region, local_zone)
+    if rejected is not None:
+        return rejected
+    args = ["jobs", "submit-sqs", manifest_path]
+    if region:
+        args += ["-r", region]
+    if auto_region:
+        args.append("--auto-region")
     if namespace:
         args += ["-n", namespace]
     if priority is not None:
@@ -109,6 +129,7 @@ def submit_job_sqs(
 @audit_logged
 def submit_job_api(
     manifest_path: str,
+    region: str | None = None,
     namespace: str | None = None,
     sandbox: Literal["isolated"] | None = None,
     keep_warm: bool = False,
@@ -117,9 +138,16 @@ def submit_job_api(
 ) -> str:
     """Submit a job via the authenticated API Gateway (SigV4).
 
+    The response's ``region`` names the Region that took the job.
+
     Args:
         manifest_path: Path to the YAML manifest file, relative to the
             project root (an absolute path must also be inside it).
+        region: Region to run the job in; the request goes to that Region's
+            API. Without it the request goes to the global API, where Global
+            Accelerator picks the nearest healthy Region by network health
+            and proximity, not accelerator capacity. Name the Region for work
+            that must stay in one, or choose one first with recommend_region.
         namespace: Override the namespace in the manifest.
         sandbox: "isolated" runs every pod in an AWS Nitro Sandbox (EKS 1.36+,
             CPU only; see docs/NITRO_SANDBOXES.md).
@@ -135,6 +163,8 @@ def submit_job_api(
     if rejected is not None:
         return rejected
     args = ["jobs", "submit", manifest_path]
+    if region:
+        args += ["-r", region]
     if namespace:
         args += ["-n", namespace]
     if sandbox:

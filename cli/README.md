@@ -116,7 +116,7 @@ GPU capacity checking, region recommendation, and AI-powered advisory.
 | `launch_outlook.py` | How likely EC2 is to launch each Region's PCS nodes (Spot placement score or On-Demand estimate, by node-group purchase option), scored by the PCS ranking |
 | `models.py` | Data models for capacity responses |
 | `multi_region.py` | Cross-region capacity aggregation and comparison, including the HyperPod- and PCS-only rankings |
-| `placement.py` | What a manifest asks of a Region (HyperPod routing, GPUs requested), read by `gco jobs submit-sqs --auto-region` |
+| `placement.py` | What a manifest, a rendered template or a pipeline asks of a Region (HyperPod routing, GPUs requested), read by `--auto-region` on `gco jobs submit-sqs`, `gco templates run` and `gco dag run` |
 | [`providers/`](capacity/providers/README.md) | Capacity providers, read-only capacity sources behind `gco capacity providers` and `gco capacity provider NAME`: the contract, the registry of built-in and package-registered providers, and the built-in `runai` |
 | `runai.py` | Read-only GPU capacity from an NVIDIA Run:ai control plane (`gco capacity runai`): node pools' free and whole GPUs, GPU models matched to EC2 families, project quota headroom |
 | `stay_or_move.py` | Whether to wait for capacity where a job's data is or move the data (`gco capacity stay-or-move`): each Region's transfer, copy storage, compute and wait priced from the AWS Price List and EC2, and the break-even wait against staying |

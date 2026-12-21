@@ -2,8 +2,8 @@
 
 GCO runs accelerated and CPU workloads of most shapes: batch jobs,
 gang-scheduled distributed training, Ray clusters, Slurm workloads,
-multi-region inference endpoints, and multi-step DAG pipelines. Every
-category below ships with a ready-to-submit manifest in
+inference endpoints in one region or several, and multi-step DAG pipelines.
+Every category below ships with a ready-to-submit manifest in
 [examples/](https://github.com/aws-solutions-library-samples/global-capacity-orchestrator-on-aws/blob/main/examples/README.md)
 — once the platform is [deployed](get-started.md), each one runs as-is; the
 examples README's quick-reference table names the category, whether it needs

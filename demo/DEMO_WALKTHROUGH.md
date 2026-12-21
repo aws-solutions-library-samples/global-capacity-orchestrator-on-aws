@@ -1,6 +1,6 @@
 # Global Capacity Orchestrator (GCO) — Demo Walkthrough
 
-**One API. Every Accelerator. Any Region.**
+**One API. Every Accelerator. Any Region You Choose.**
 
 *Prepared by [Your Name] · [Your Title] · [Your Team]*
 
