@@ -2024,15 +2024,16 @@ controls it:
 | `historical.supportability.home_region` | `null` | Capacity Manager API Region. `null` means `deployment_regions.global`; it must be where Capacity Manager is enabled |
 | `historical.supportability.poll_interval_minutes` | `60` | Integer of at least 30. Minutes between supportability collections |
 | `historical.supportability.amounts` | `[1, 4]` | One to four unique positive integer instance counts. Lookup is exact; misses are explicit |
-| `historical.supportability.instance_types` | 80 types | Literal supportability-only list. The shipped default is the 81-type watch list minus only `p3dn.24xlarge`. An explicit non-empty list replaces the whole default and need not be a subset of `watch_instance_types`; empty, `null`, non-list, non-string, empty-string and duplicate entries are rejected. The complete 81-type opt-in is in the [supportability README](../lambda/capacity-supportability/README.md#full-81-type-opt-in) |
+| `historical.supportability.instance_types` | 77 types | Literal supportability-only list. The shipped default is the 81-type watch list minus only `inf1.24xlarge`, `inf1.2xlarge`, `inf1.6xlarge`, and `inf1.xlarge`. An explicit non-empty list replaces the whole default and need not be a subset of `watch_instance_types`; empty, `null`, non-list, non-string, empty-string and duplicate entries are rejected. The complete 81-type opt-in is in the [supportability README](../lambda/capacity-supportability/README.md#full-81-type-opt-in) |
 | `historical.supportability.max_calls_per_hour` | `40` | Trailing-hour ceiling, 1-100. A plan over the remaining budget is refused with zero Capacity Manager calls |
 | `historical.supportability.retention_days` | `7` | Days until DynamoDB expires candidate and observation items, 1-90 |
 
-Supportability's 80-type default is its own literal list: the 81-type history
-watch list minus only `p3dn.24xlarge`. It does not follow a
+Supportability's 77-type default is its own literal list: the 81-type history
+watch list minus `inf1.24xlarge`, `inf1.2xlarge`, `inf1.6xlarge`, and
+`inf1.xlarge`. `p3dn.24xlarge` remains in the default. It does not follow a
 custom `watch_instance_types`. An existing supportability block without
-`instance_types` moves to those 80 types on upgrade: `p3dn.24xlarge` leaves new
-complete snapshots and reads as `not_collected`, while its old candidate
+`instance_types` moves to those 77 types on upgrade: the four Inf1 types leave
+new complete snapshots and read as `not_collected`, while their old candidate
 items age out under TTL. To keep the old 81-type scope, copy the complete
 opt-in from the supportability README into `historical.supportability`.
 

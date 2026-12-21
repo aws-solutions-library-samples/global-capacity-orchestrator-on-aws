@@ -8,7 +8,7 @@ import pytest
 from gco.config.config_loader import SUPPORTABILITY_DEFAULTS
 from tests._cdk_app_builder import load_context, synthesize_app
 
-SUPPORTABILITY_80 = SUPPORTABILITY_DEFAULTS["instance_types"]
+SUPPORTABILITY_77 = SUPPORTABILITY_DEFAULTS["instance_types"]
 WATCH_81 = load_context()["historical"]["watch_instance_types"]
 
 
@@ -158,7 +158,7 @@ def test_supportability_and_poller_receive_separate_instance_type_lists():
         _poller_function(template)["Properties"]["Environment"]["Variables"]["WATCH_INSTANCE_TYPES"]
     ).split(",")
 
-    assert len(supportability_types) == 80
+    assert len(supportability_types) == 77
     assert supportability_types == SUPPORTABILITY_DEFAULTS["instance_types"]
     assert len(poller_types) == 81
     assert poller_types == WATCH_81
@@ -188,8 +188,8 @@ def test_supportability_explicit_81_type_override():
 
 @pytest.mark.parametrize(
     "instance_types",
-    [SUPPORTABILITY_80, WATCH_81],
-    ids=["80-default", "81-opt-in"],
+    [SUPPORTABILITY_77, WATCH_81],
+    ids=["77-default", "81-opt-in"],
 )
 def test_supportability_environment_fits_lambda_size_limit(instance_types):
     template = _global_template(

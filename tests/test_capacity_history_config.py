@@ -23,7 +23,14 @@ from gco.config.config_loader import (
 )
 from scripts.accelerator_catalog import Catalog
 
-SUPPORTABILITY_EXCLUSIONS = frozenset({"p3dn.24xlarge"})
+SUPPORTABILITY_EXCLUSIONS = frozenset(
+    {
+        "inf1.24xlarge",
+        "inf1.2xlarge",
+        "inf1.6xlarge",
+        "inf1.xlarge",
+    }
+)
 
 
 def _loader(valid_cdk_context, historical=None):
@@ -328,7 +335,7 @@ class TestSupportability:
             "max_calls_per_hour": 40,
             "retention_days": 7,
         }
-        assert len(cfg["instance_types"]) == 80
+        assert len(cfg["instance_types"]) == 77
 
     @pytest.mark.parametrize(
         "block",
@@ -411,7 +418,7 @@ class TestSupportability:
         shipped = context["historical"]["supportability"]["instance_types"]
         watch = context["historical"]["watch_instance_types"]
         assert len(watch) == 81
-        assert len(shipped) == 80
+        assert len(shipped) == 77
         assert len(shipped) == len(set(shipped))
         assert shipped == SUPPORTABILITY_DEFAULTS["instance_types"]
         assert set(shipped) == set(watch) - SUPPORTABILITY_EXCLUSIONS
@@ -422,7 +429,7 @@ class TestSupportability:
         first["amounts"].append(8)
         first["instance_types"].append("future-accelerator.48xlarge")
         assert second["amounts"] == [1, 4]
-        assert len(second["instance_types"]) == 80
+        assert len(second["instance_types"]) == 77
         assert "future-accelerator.48xlarge" not in second["instance_types"]
 
     def test_unknown_subkey_warns_and_is_ignored(self, valid_cdk_context):
