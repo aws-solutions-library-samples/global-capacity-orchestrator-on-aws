@@ -28,6 +28,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
 - [What the command does not do](#what-the-command-does-not-do)
 - [How the upgrade path is tested](#how-the-upgrade-path-is-tested)
 - [Release notes for running deployments](#release-notes-for-running-deployments)
+  - [Unreleased](#unreleased)
   - [v9.14.0](#v9140)
   - [v9.13.0](#v9130)
   - [v9.12.1](#v9121)
@@ -422,6 +423,38 @@ Each note also opens with the release it first shipped in.
 A group can open with a Component updates table: one row for each routine bump of a chart, an EKS add-on, an image or an agent that needs nothing from the operator, saying what the next deploy does and, in a few words, any change that reaches only resources of the operator's own.
 A component gets a note of its own when the operator must act, can lose data or cannot roll back, will see downtime, or when a behavior they rely on changes, such as a database migration, launch flags an image removes, or a changed IAM policy.
 [CONTRIBUTING.md → Release Notes for Running Deployments](../CONTRIBUTING.md#release-notes-for-running-deployments) says how to add a note.
+
+### Unreleased
+
+#### Supportability collection has its own 77-type default
+
+Unreleased.
+
+`historical.supportability.instance_types` is now separate from the history
+poller's `historical.watch_instance_types`. The shipped supportability default
+is a literal 77-type list: the 81-type watch list minus `inf1.24xlarge`,
+`inf1.2xlarge`, `inf1.6xlarge`, and `inf1.xlarge`. `p3dn.24xlarge` remains in
+the default.
+
+A supportability block written by a pre-release installation without
+`instance_types` changes from the old shared watch list to 77 types when you
+deploy this build. This does not describe an upgrade from an upstream release,
+because no upstream release ships supportability yet. The four Inf1 types
+disappear from new complete snapshots and read as `not_collected`, not `low` or
+zero; their old candidate items age out under the configured TTL. The history
+poller keeps all 81 types, its schedule, alerts, statistics and 90-day retention.
+A custom `watch_instance_types` no longer changes supportability collection.
+
+To keep the old 81-type scope, copy the complete array from
+[Full 81-type opt-in](../lambda/capacity-supportability/README.md#full-81-type-opt-in)
+into `historical.supportability`. An explicit list replaces the 77-type
+default and need not be a subset of the watch list. `supportability.retention_days`
+now accepts 1-90 days; the default remains 7.
+
+The supportability README gives the recomputed call, write, retention and
+quota figures for the 77-type default, the 81-type opt-in, a 77-type
+single-amount 30-minute poll, and 77-type four-amount hourly collection at cap
+50.
 
 ### v9.14.0
 
@@ -2165,13 +2198,15 @@ Since v9.4.0.
 
 Since v9.4.0.
 
-The kubectl-applier Lambda package and the helm installer and TLS certificate
-manager images now install their dependencies constrained by
-`requirements-lock.txt`, as the service images do, so their indirect
-dependencies are the locked versions instead of the newest ones PyPI served
-when they were built. The first deploy after upgrading rebuilds all three and
-updates those functions; after that, a change to `requirements-lock.txt`
-rebuilds them. The TLS certificate manager image now builds from the
+The kubectl-applier Lambda package, the capacity-supportability Lambda package,
+and the helm installer and TLS certificate manager images now install their
+dependencies constrained by `requirements-lock.txt`, as the service images do,
+so their indirect dependencies are the locked versions instead of the newest
+ones PyPI served when they were built. The first deploy after upgrading rebuilds
+all four and updates those functions; after that, a change to
+`requirements-lock.txt` rebuilds them. The capacity-supportability package
+bundles boto3/botocore 1.44.15 so the collector does not depend on the Lambda
+runtime's managed SDK. The TLS certificate manager image now builds from the
 repository root (its asset keeps only its own files and the lock). No
 configuration changes.
 

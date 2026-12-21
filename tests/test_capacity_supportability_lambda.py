@@ -488,15 +488,21 @@ class TestCollector:
         result = _run(collector, table, client)
         assert result["status"] == "throttled"
 
-    def test_unknown_attributes_error_is_denied_or_not_entitled(self, collector):
+    def test_unknown_attributes_error_is_transient_failure(self, collector):
         table = FakeDynamoTable()
         client = FakeEc2()
         client.get_capacity_manager_attributes = lambda: (_ for _ in ()).throw(
-            ClientError({"Error": {"Code": "NewError", "Message": "no"}}, "Get")
+            ClientError(
+                {
+                    "Error": {"Code": "InternalError", "Message": "service error"},
+                    "ResponseMetadata": {"HTTPStatusCode": 500},
+                },
+                "Get",
+            )
         )
         result = _run(collector, table, client)
-        assert result["status"] == "denied_or_not_entitled"
-        assert "dormant_until" in table.items[("_supportability-status", "latest")]
+        assert result["status"] == "failed"
+        assert "dormant_until" not in table.items[("_supportability-status", "latest")]
 
     def test_mid_run_budget_stop_does_not_advance_pointer(self, collector, monkeypatch):
         now = datetime(2026, 1, 1, tzinfo=UTC)
@@ -609,7 +615,7 @@ class TestCollector:
         client = FakeEc2()
 
         def denied(**request):
-            raise ClientError({"Error": {"Code": "NewError", "Message": "no"}}, "Scores")
+            raise ClientError({"Error": {"Code": "NotEntitled", "Message": "no"}}, "Scores")
 
         client.get_capacity_manager_supportability_scores = denied
         result = _run(collector, table, client, now)
@@ -828,7 +834,8 @@ class TestReviewFixes:
         [
             ("Throttling", "throttled", False),
             ("AccessDenied", "iam_access_denied", True),
-            ("SomethingElse", "denied_or_not_entitled", True),
+            ("SomethingElse", "failed", False),
+            ("InternalError", "failed", False),
         ],
     )
     def test_recovery_failures_use_the_run_classification(self, collector, code, status, dormant):

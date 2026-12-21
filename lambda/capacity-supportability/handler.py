@@ -42,6 +42,18 @@ THROTTLE_CODES = frozenset(
 IAM_CODES = frozenset(
     {"AccessDenied", "AccessDeniedException", "UnauthorizedOperation", "AuthFailure"}
 )
+# Known authorization/entitlement denials are durable: the same request will
+# keep failing until the account, role, or subscription changes. Everything
+# else (5xx, throttling-shaped unknowns, invalid requests, future codes) is
+# transient and must not suppress collection for 24 hours.
+ENTITLEMENT_CODES = frozenset(
+    {
+        "NotEntitled",
+        "NotEntitledException",
+        "OptInRequired",
+        "SubscriptionRequiredException",
+    }
+)
 
 
 def _utc_now() -> datetime:
@@ -667,7 +679,9 @@ def _client_error_failure(exc: ClientError) -> dict[str, Any]:
         return {"status": "throttled", "reason": code}
     if code in IAM_CODES:
         return {"status": "iam_access_denied", "reason": code}
-    return {"status": "denied_or_not_entitled", "reason": code}
+    if code in ENTITLEMENT_CODES:
+        return {"status": "denied_or_not_entitled", "reason": code}
+    return {"status": "failed", "reason": code}
 
 
 def _client_error_status(

@@ -2895,7 +2895,8 @@ def _supportability_disabled_hint() -> str:
     stack = (config or get_config()).global_stack_name
     return (
         "Capacity Manager supportability is not enabled. Set "
-        "historical.supportability.enabled=true in cdk.json and redeploy "
+        "historical.enabled=true and historical.supportability.enabled=true "
+        "in cdk.json and redeploy "
         f"'{stack}'. See lambda/capacity-supportability/README.md."
     )
 

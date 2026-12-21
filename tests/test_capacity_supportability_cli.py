@@ -114,6 +114,8 @@ def test_supportability_disabled_table_is_a_normal_zero_exit(mock_get_store):
 
     assert result.exit_code == 0, result.output
     assert result.stderr.count("not enabled") == 1
+    assert "historical.enabled=true" in result.stderr
+    assert "historical.supportability.enabled=true" in result.stderr
 
 
 @patch("cli.capacity.supportability.get_capacity_supportability_store")
