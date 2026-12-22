@@ -735,7 +735,7 @@ jobs:
       # Tag and manifest-list digest, the one source for the pre-pull and the
       # run: a re-pushed tag cannot change what this gate runs, and the
       # monthly deps scan reports when the tag's digest moves.
-      KICS_IMAGE: "checkmarx/kics:v2.2.1@sha256:49ccc54b6ae7f5d5fc95e96f8f95c18c57f3bba047ab611a03d80792bdff6757"
+      KICS_IMAGE: "checkmarx/kics:v2.2.3@sha256:3a4b37f6dc3e76b0169130e670f439f6d58e3a297734ff9ce1ceac5430634120"
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
