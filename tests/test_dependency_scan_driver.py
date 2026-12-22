@@ -4198,7 +4198,10 @@ def test_an_aurora_minor_the_pinned_toolchain_rejects_is_held_with_what_blocks_i
     )
     assert "  - aurora-postgresql:" not in run.output
     assert "| Aurora PostgreSQL Engine | 1 held | — |" in run.report
-    assert "take the first aws-cdk-lib release whose template validation lists it." in run.report
+    assert (
+        "both list it: move CFN_LINT_VERSION to the first cfn-lint release that lists it; take the first"
+        " aws-cdk-lib release whose template validation lists it."
+    ) in run.report
     # The lock pins aws-cdk-lib, and the release python3 has is that one.
     lock = checkout / "requirements-lock.txt"
     original = lock.read_text(encoding="utf-8")
@@ -4384,6 +4387,7 @@ def test_releases_younger_than_the_cooldown_are_cooling_down_and_older_ones_are_
         "  npm Packages: aws-cdk . 2.1140.0 -> 3.1140.0 is cooling down (1 day(s) old)",
         "Python packages outdated: 0 (3 cooling down)",
         "npm packages outdated:    0 (1 cooling down)",
+        "No npm pin to bump this month (1 cooling down).",
         "Cooling down:             4",
     )
     assert "  - boto3:" not in run.output

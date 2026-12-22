@@ -1129,10 +1129,12 @@ class Scan:
                     continue
                 if lib.compare_semver(version, latest) == "newer":
                     self._npm_row(surface, package_dir, name, version, latest)
-        if surface.count == 0:
-            say("All npm direct dependencies are up to date.")
-        else:
+        if surface.count:
             say(f"Found {surface.count} outdated npm package pin(s) across the owned graphs")
+        elif surface.cooling or surface.held:
+            say(f"No npm pin to bump this month ({', '.join(self.hold_counts(surface))}).")
+        else:
+            say("All npm direct dependencies are up to date.")
 
     def _npm_row(
         self, surface: Surface, package_dir: str, name: str, version: str, latest: str
@@ -1852,6 +1854,7 @@ class Scan:
                 clears.append(f"move CFN_LINT_VERSION to {first.removeprefix('v')} with the bump")
             elif first == "":
                 blocker += "; no cfn-lint release lists it yet"
+                clears.append("move CFN_LINT_VERSION to the first cfn-lint release that lists it")
             blockers.append(blocker)
         if newest not in cdk:
             blockers.append(
