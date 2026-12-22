@@ -22,7 +22,7 @@
 #   - unit:cli:autopilot            — three-engine plans, configs, imports, and pinned CLIs
 #   - unit:cli:smoke                — gco --help and all subcommand help pages
 #   - unit:cli:smoke:windows        — native Windows cli.stacks/app import + file-lock smoke
-#   - unit:cli:upgrade-compat       — the newest release's gco upgrade can load this commit
+#   - unit:cli:upgrade-compat       — the newest release's gco upgrade can load this commit, and the release notes name its deployed pins
 #   - unit:fresh-install            — pip install from scratch, verify imports
 #   - unit:lockfile:freshness       — requirements-lock.txt matches pyproject.toml
 #   - unit:mcp:install              — uv-installs gco-mcp from source, then launches the server
@@ -622,6 +622,13 @@ jobs:
   # passing it. The upgrade validation harness runs the same check with the
   # release's own venv before it deploys anything. See .github/CI.md
   # ("Upgrade compatibility").
+  #
+  # With the release's tree at hand, the job also holds the release notes to
+  # the deployed pins: .github/scripts/check_release_note_pins.py compares the
+  # chart, add-on, image, engine and model pins of the two trees and fails
+  # when docs/UPGRADING.md's group for the next release does not name one that
+  # changed, printing a Component updates row for each (.github/CI.md,
+  # "Release notes name every deployed pin").
   # --------------------------------------------------------------------------
   unit-cli-upgrade-compat:
     name: "unit:cli:upgrade-compat"
@@ -656,6 +663,10 @@ jobs:
           git fetch --quiet --no-tags --depth 1 origin tag "${tag}"
           git worktree add --quiet --detach "${RUNNER_TEMP}/previous-release" "${tag}"
           echo "Checking the upgrade from ${tag}"
+      - name: The release notes name every deployed pin changed since that release
+        run: >-
+          python3 .github/scripts/check_release_note_pins.py
+          --old-tree "${RUNNER_TEMP}/previous-release" --suggest
       - name: The newest release's gco upgrade can load this commit
         run: >-
           python -m scripts.upgrade_validation.compat

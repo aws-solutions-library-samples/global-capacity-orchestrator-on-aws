@@ -2450,6 +2450,20 @@ def extract_chart_value_images(path: str | Path = "lambda/helm-installer/charts.
     return refs
 
 
+#: The model defaults of ``cdk.json`` ``context.bedrock``: Mission sampling, the
+#: capacity advisor and the three ``gco autopilot`` engines, then Mission
+#: memory's embedding model. The workload corpus' embedding model is
+#: ``context.vector_store.embedding_model_id``, an optional block.
+BEDROCK_MODEL_KEYS = (
+    "mission_default_model_id",
+    "capacity_advisor_default_model_id",
+    "claude_code_default_model_id",
+    "codex_default_model_id",
+    "opencode_default_model_id",
+    "embedding_model_id",
+)
+
+
 def extract_default_bedrock_model(
     path: str | Path = "cdk.json", leaf: str = "mission_default_model_id", block: str = "bedrock"
 ) -> str:

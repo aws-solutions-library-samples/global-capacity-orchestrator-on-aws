@@ -20,6 +20,7 @@ For contributor-facing docs (how to run tests locally, release process, dependen
   - [Action pinning](#action-pinning)
 - [Live release validation stays local](#live-release-validation-stays-local)
 - [Upgrade compatibility](#upgrade-compatibility)
+  - [Release notes name every deployed pin](#release-notes-name-every-deployed-pin)
 - [Composite actions](#composite-actions)
 - [Sharded unit tests](#sharded-unit-tests)
 - [Shell coverage gate](#shell-coverage-gate)
@@ -458,7 +459,8 @@ The job installs the CLI the way `unit:cli:smoke` does, then:
 
 1. lists the remote's tags with `git ls-remote --tags --refs origin` and keeps the newest `vMAJOR.MINOR.PATCH`, because the checkout is shallow and has none;
 2. fetches only that commit (`git fetch --depth 1 origin tag <tag>`) and checks it out in a worktree under `RUNNER_TEMP`;
-3. runs `python -m scripts.upgrade_validation.compat --old-tree <worktree> --new-tree .`, which prints each problem with its file and line and exits 1 when there is one.
+3. checks the release notes against the release's pins ([below](#release-notes-name-every-deployed-pin));
+4. runs `python -m scripts.upgrade_validation.compat --old-tree <worktree> --new-tree .`, which prints each problem with its file and line and exits 1 when there is one.
 
 Both sides run under the job's interpreter and this commit's locked dependencies.
 The check only has to import the release's CLI, which needs its dependencies to be importable rather than pinned to that release's versions, so a second environment built from the release's own `requirements-lock.txt` would add a resolver run to every pull request without changing the answer.
@@ -469,6 +471,41 @@ On the push that publishes a release, the newest tag can be the pushed commit it
 
 The job is path-filtered on `code`: a documentation-only pull request cannot change a module the upgrade loads.
 The rule it enforces, and how to fix a report, are in [CONTRIBUTING.md](../CONTRIBUTING.md#code-the-previous-release-loads-during-an-upgrade).
+
+### Release notes name every deployed pin
+
+With the release's tree checked out, the job's next step holds [the release notes](../docs/UPGRADING.md#release-notes-for-running-deployments) to the pins a deployment runs: `python3 .github/scripts/check_release_note_pins.py --old-tree <worktree> --suggest`.
+It reads the deployed pins of both trees with the dependency scan's extractors (`lib_dependency_scan.py`) and fails when a pin that changed is not named in the group of `docs/UPGRADING.md` that ships this commit: `### Unreleased`, or, on a release's pull request, where `scripts/bump_version.py` has renamed that group, the group named for `VERSION`.
+A pin is deployed when an operator's running deployment changes with it:
+
+| Pin | Read from |
+|---|---|
+| Helm chart versions | `lambda/helm-installer/charts.yaml` |
+| EKS add-on builds, kube-proxy once for each Kubernetes minor | `EKS_ADDON_*` and `EKS_ADDON_KUBE_PROXY_BY_MINOR` in `gco/stacks/constants.py` |
+| Container image tags, one pin per image across the files that name it | `gco/stacks/default_images.json`, the `image:` lines under `lambda/kubectl-applier-simple/manifests`, the chart values in `charts.yaml` and `SLURM_SIDECAR_IMAGE` in `gco/slurm_config.py` |
+| Images pinned by tag and digest | `AWS_CLI_IMAGE` in `gco/services/inference_monitor_deployments.py`, the TLS sidecar's `ENDPOINT_TLS_PROXY_IMAGE` in `gco/services/inference_monitor_tls.py`, and the Crossplane `function-go-templating` package in `post-helm-crossplane.yaml` |
+| The Slurm images' tag and the HyperPod health-monitoring agent | `SLURM_IMAGE_TAG` in `gco/slurm_config.py`, `HEALTH_MONITORING_AGENT_TAG` in `gco/hyperpod_config.py` |
+| Engine and runtime versions | `AURORA_POSTGRES_VERSION`, `VALKEY_MAJOR_ENGINE_VERSION`, `EMR_SERVERLESS_RELEASE_LABEL`, `LAMBDA_PYTHON_RUNTIME` and `LAMBDA_NODEJS_RUNTIME` in `gco/stacks/constants.py` |
+| The AWS PCS backend | the lifecycle scripts in `gco/stacks/pcs_cluster.py`, the default Slurm version (`PCS_DEFAULTS`) in `gco/pcs_config.py` and the node AMI families in `lambda/pcs-lookup/handler.py` |
+| The defaults a new checkout deploys | `cdk.json`: `kubernetes_version`, the `context.bedrock` model ids and `context.vector_store.embedding_model_id` |
+
+Left out, because a running deployment does not change with them or another record covers them:
+
+- the Python packages of `requirements-lock.txt` and the npm packages of the Lambda graphs, which move the service images and Lambda packages GCO builds from the checkout on every deploy: the lock records each version, and a note describes an image where its behavior changes;
+- the base images and tool versions of GCO's own Dockerfiles, rebuilt the same way;
+- the CRD bundles the helm installer applies before a chart, which move with the chart's version;
+- `Dockerfile.cli` and the `gco autopilot` pins, which run on the operator's machine, and the CI tooling;
+- the manifests under `examples/` and `scripts/live_release_validation/`, which no deployment applies.
+
+A changed or added pin counts as named when each new value appears in the group as a whole version, with or without a leading `v`: `2.21.2` is not named by `12.21.2`, `2.21.20` or `2.21.2-rc1`.
+An image whose tag stayed and whose digest moved is named by the digest's first twelve hex digits (`sha256:0123456789ab`), a removed pin by its name, and the kube-proxy builds and the Valkey major only on a line that also says `kube-proxy` or `Valkey`.
+A row of the group's `#### Component updates` table names a routine bump; a note of its own names one the operator must act on.
+On a failure the step prints one line per pin, with its component, old and new value and file, and then, because it runs with `--suggest`, a Component updates row for each, whose last cell the author completes.
+Run the same command against a worktree of the newest release (`git worktree add --detach <dir> v<version>`) to see the rows before pushing.
+
+The check reads the release's tree leniently, where a value it lacks is a pin added since, and this tree strictly: a file that is there but yields no value fails the step with exit status 2, so a refactor that moves a pin moves the check with it.
+Status 2 also means this tree's `VERSION` is older than the release, a branch to update with `main` first, or that `VERSION` or the release notes cannot be read.
+Like the compatibility check, the step does not run on a documentation-only pull request; the push to `main` runs it.
 
 ## Composite actions
 

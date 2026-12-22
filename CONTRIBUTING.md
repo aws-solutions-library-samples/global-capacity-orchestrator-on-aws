@@ -1105,6 +1105,11 @@ Its last column says what the next deploy does (which pods roll) and, in a few w
 Add the row to the table of `### Unreleased`; when the group has none, start one as its first note, `#### Component updates`, with the same first line as any other note.
 A component gets a note of its own when the operator must act before or after the deploy, can lose data or cannot roll back, will see downtime, or when a behavior of the deployment they rely on changes: an MLflow database migration, launch flags an image removes, or a changed IAM policy.
 
+`unit:cli:upgrade-compat` holds the notes to the pins a deployment runs: `.github/scripts/check_release_note_pins.py` compares the chart, EKS add-on, image, engine, runtime and model pins of the newest release with this commit's, and fails while one that changed is not named in `### Unreleased`, or on a release's pull request in the group named for `VERSION`.
+A changed or added pin is named by its new version, a removed one by its name; [.github/CI.md](.github/CI.md#release-notes-name-every-deployed-pin) lists the pins and the rules.
+Its failure names each pin it misses, with the old and new value and the file, followed by a Component updates row for each, whose last cell you complete.
+To see them before you push, check out the newest release tag in a worktree (`git worktree add --detach /tmp/release v<version>`) and run `python3 .github/scripts/check_release_note_pins.py --old-tree /tmp/release --suggest`.
+
 Never rename a note's heading once a release has shipped it: other files and published GitHub release notices link the anchor GitHub derives from the heading's text, and the bump's moves keep it.
 Link to a note or to a release's group (`docs/UPGRADING.md#v9130`), not to a Component updates table, whose anchor GitHub numbers by its place on the page.
 The contents list at the top of the guide is generated from its headings, so never edit it: `python scripts/generate_doc_indexes.py --write upgrade-notes` rewrites it, and `tests/test_docs_coverage.py` fails while it is stale.

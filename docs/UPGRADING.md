@@ -444,6 +444,7 @@ Since the release after v9.13.0.
 | `aws-efa-k8s-device-plugin` chart | v0.5.35 | v0.5.36 | The EFA device plugin, now `v0.5.23-eksbuild.4`, rolls once. |
 | `neuron-helm-chart` chart | 1.11.2 | 1.12.0 | The Neuron device plugin, now `2.34.0.0` (Neuron SDK 2.34), rolls once. |
 | `alpine` image of the Slurm sidecars, with `helm.slurm` on | `3.24.4` | `3.25.1` | The controller's and the workers' `logfile` sidecars and the login pod's `initconf` and `home-init` containers move in the roll of [Slurm 26.11.1](#slurm-26111-on-the-slinky-cluster), from the ECR Public mirror. |
+| `nvidia/cuda` default image | `13.5.0-base-ubuntu24.04` | `13.5.1-base-ubuntu24.04` | Nothing runs it on a deployment: the GPU example Jobs and the client examples' GPU Job name it, so a Job submitted from one of them gets the CUDA 13.5.1 base. |
 
 #### SageMaker HyperPod health-monitoring agent 1.0.3557.0
 
