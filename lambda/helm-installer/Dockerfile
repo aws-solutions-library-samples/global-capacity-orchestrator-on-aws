@@ -34,8 +34,8 @@ RUN echo "dnf security epoch ${DNF_SECURITY_EPOCH}" \
 RUN dnf install -y tar gzip \
     && curl --fail --show-error --location --retry 3 \
         --output /tmp/helm.tar.gz \
-        https://get.helm.sh/helm-v4.3.2-linux-amd64.tar.gz \
-    && echo "d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983  /tmp/helm.tar.gz" \
+        https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz \
+    && echo "6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656  /tmp/helm.tar.gz" \
         | sha256sum -c - \
     && mkdir -p /tmp/helm-install \
     && tar -xzf /tmp/helm.tar.gz -C /tmp/helm-install \

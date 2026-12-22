@@ -1392,7 +1392,7 @@ def _helm_runner(*, kubectl_version: str = "v1.37.4"):
             "helm-installer:ci",
             "version",
             "--short",
-        ): "v4.3.2+gabcdef",
+        ): "v4.3.3+gabcdef",
         (
             "docker",
             "run",
@@ -1421,7 +1421,7 @@ def test_helm_installer_verifier_accepts_matching_runtime_versions(
         runner=_helm_runner(),
     )
 
-    assert actual == {"Helm": "v4.3.2", "kubectl": "v1.37.4"}
+    assert actual == {"Helm": "v4.3.3", "kubectl": "v1.37.4"}
 
 
 def test_helm_installer_verifier_rejects_a_mismatched_runtime_version(

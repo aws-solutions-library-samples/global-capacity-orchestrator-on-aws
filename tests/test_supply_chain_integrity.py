@@ -189,8 +189,8 @@ def test_lockfile_resolver_pip_is_one_the_locked_pip_tools_accepts() -> None:
         ),
         (
             "lambda/helm-installer/Dockerfile",
-            "v4.3.2",
-            "d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983",
+            "v4.3.3",
+            "6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656",
         ),
         (
             "lambda/helm-installer/Dockerfile",
@@ -2653,9 +2653,9 @@ def test_container_tool_checksums_are_non_overridable_trust_anchors() -> None:
 
     assert "ARG HELM_SHA256" not in installer_dockerfile
     assert "ARG KUBECTL_SHA256" not in installer_dockerfile
-    assert "helm-v4.3.2-linux-amd64.tar.gz" in helm_section
+    assert "helm-v4.3.3-linux-amd64.tar.gz" in helm_section
     assert (
-        "d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983  /tmp/helm.tar.gz"
+        "6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656  /tmp/helm.tar.gz"
     ) in helm_section
     assert "release/v1.37.4/bin/linux/amd64/kubectl" in kubectl_section
     assert (

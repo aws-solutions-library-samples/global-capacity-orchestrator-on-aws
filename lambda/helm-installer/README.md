@@ -151,4 +151,4 @@ In install order:
 ## Dependencies
 
 - `boto3`, `pyyaml`, `urllib3` (see `requirements.txt`), installed constrained by the repository's `requirements-lock.txt`, which `gco stacks deploy` copies into the `lambda/helm-installer-build/` context the image is built from
-- Helm v4.3.2, kubectl v1.37.4 (installed in Docker image)
+- Helm v4.3.3, kubectl v1.37.4 (installed in Docker image)
