@@ -1,4 +1,4 @@
-boto3==1.44.15
+boto3==1.45.6
 kubernetes==37.0.3
-PyYAML==6.0.4
-urllib3==2.8.0
+PyYAML==6.0.5
+urllib3==2.8.1

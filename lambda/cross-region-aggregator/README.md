@@ -96,8 +96,8 @@ The execution role receives only:
 
 ## Dependencies
 
-- `boto3==1.43.93`
-- `urllib3==2.8.0`
+- `boto3==1.45.6`
+- `urllib3==2.8.1`
 
 See `requirements.txt` for the deployable package pins.
 
