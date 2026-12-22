@@ -695,7 +695,7 @@ deliberately):
    a line OpenCode's models.dev catalog does not list yet, add its model card to
    `_OPENCODE_BEDROCK_MODEL_METADATA` in `cli/autopilot.py` so context
    compaction and cost reporting stay accurate (an undeclared line still
-   launches with an empty declaration). If the new line rejects a Converse
+   launches with a status-only declaration). If the new line rejects a Converse
    sampling control, add it to the enumerated allowlists in `gco/bedrock.py`
    the way Kimi K3's `temperature` rejection is recorded. The stock values are
    system-defined **global inference profiles**; global profiles can route

@@ -116,6 +116,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [Slurm 26.11.1 on the Slinky cluster](#slurm-26111-on-the-slinky-cluster)
   - [KEDA 2.21.2, Argo CD 3.6.7, OpenCost 1.122.0, Kueue 0.21.2 and the device plugins](#keda-2212-argo-cd-367-opencost-11220-kueue-0212-and-the-device-plugins)
   - [Default inference images and the endpoint sidecars: vLLM v0.35.0 and SGLang 1.0](#default-inference-images-and-the-endpoint-sidecars-vllm-v0350-and-sglang-10)
+  - [`gco autopilot --engine opencode` starts again with Kimi K3](#gco-autopilot---engine-opencode-starts-again-with-kimi-k3)
   - [`gco stacks synth --no-quiet`](#gco-stacks-synth---no-quiet)
   - [`gco tasks`, `gco mission` and `gco swarm` error lines](#gco-tasks-gco-mission-and-gco-swarm-error-lines)
   - [AWS calls that give up sooner on an unreachable endpoint](#aws-calls-that-give-up-sooner-on-an-unreachable-endpoint)
@@ -3092,6 +3093,16 @@ An in-place `gco stacks deploy-all` changes running deployments in these ways:
   An upload that fails now fails the Job: AWS CLI 2.44.5 fixed `aws s3 cp` exiting 0 after some failed uploads.
 - **A Ray 2.61 client needs `RAY_AUTH_MODE=disabled` for the example cluster.** The RayCluster example moves to `rayproject/ray:2.61.0`, and Ray 2.61 turns token authentication on by default; the KubeRay 1.8.0 operator turns it off on a RayCluster without `spec.authOptions`, such as the example, so run `ray job submit` against it with `RAY_AUTH_MODE=disabled` ([KUBERAY.md](KUBERAY.md)).
   A RayCluster you already run keeps its image.
+### `gco autopilot --engine opencode` starts again with Kimi K3
+
+Since the release after v9.13.0.
+
+- **What happened.** On 2026-12-22 OpenCode's models.dev catalog marked the Bedrock Kimi K3 profiles deprecated, while Bedrock still served them.
+  OpenCode drops a model its catalog marks deprecated, so every `gco autopilot --engine opencode` session on the shipped default, `global.moonshotai.kimi-k3`, failed at its first turn with `ProviderModelNotFoundError: Model not found`.
+- **What changed.** The generated `opencode.json` now declares every selected model with `status: active`, so OpenCode keeps a model the session chose explicitly.
+  Nothing else in the catalog's card changes: limits, prices and capabilities still come from models.dev.
+  A model Bedrock itself has retired fails at Bedrock, with Bedrock's error.
+- **What to do.** Nothing. To keep using an earlier release, pass a model the catalog still lists as active, for example `gco autopilot --engine opencode --model global.moonshotai.kimi-k3.1`, if the account has tokens-per-minute quota for it.
 
 ### `gco stacks synth --no-quiet`
 

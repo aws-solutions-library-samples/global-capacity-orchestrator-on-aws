@@ -237,14 +237,18 @@ Two details keep a fresh model line launchable:
 - **Model declarations.** OpenCode loads Bedrock models from its models.dev
   catalog and fails with `ModelNotFoundError` for an uncatalogued id. The
   generated config therefore declares the selected model under
-  `provider.amazon-bedrock.models`. Catalogued models get an empty declaration
-  (OpenCode merges it field by field, so nothing changes for them).
+  `provider.amazon-bedrock.models`. OpenCode merges a declaration over its
+  catalog entry field by field, so a catalogued model keeps the catalog's
+  card; GCO sets only `status: active`, because OpenCode drops a model the
+  catalog marks `deprecated` unless the config says otherwise, and the
+  catalog can mark a line deprecated while Bedrock still serves it (Kimi K3,
+  2026-12-22).
   A line the catalog does not list yet gets a full model card from
   `_OPENCODE_BEDROCK_MODEL_METADATA` in `cli/autopilot.py` so context
   compaction and cost reporting work before the catalog lists it.
   No shipped line needs one: models.dev lists all three Bedrock Kimi K3
   profiles (`global.`, `us.`, `in.`) with the prices the Bedrock model card
-  documents for each geography, so Kimi K3 gets an empty declaration too.
+  documents for each geography, so Kimi K3 gets only the status too.
 - **`small_model` is always pinned.** OpenCode uses a "small" model for title
   generation and other lightweight calls and, left unset, picks a cheaper
   catalog model on its own — on Bedrock that is a Claude Haiku profile, so a
