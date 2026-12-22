@@ -404,9 +404,9 @@ EKS_ADDON_COREDNS = "v1.14.7-eksbuild.48"
 
 EKS_ADDON_KUBE_PROXY_BY_MINOR: Mapping[str, str] = MappingProxyType(
     {
-        "1.35": "v1.35.3-eksbuild.79",
-        "1.36": "v1.36.0-eksbuild.75",
-        "1.37": "v1.37.0-eksbuild.49",
+        "1.35": "v1.35.3-eksbuild.81",
+        "1.36": "v1.36.0-eksbuild.77",
+        "1.37": "v1.37.0-eksbuild.51",
     }
 )
 """kube-proxy builds per EKS minor — EKS publishes kube-proxy per Kubernetes minor.
