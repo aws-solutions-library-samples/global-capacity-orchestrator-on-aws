@@ -201,6 +201,44 @@ def _run_nodepools_check(repo_root: Path) -> dict[str, object]:
     }
 
 
+def _set_aside(findings: object) -> list[str]:
+    """What a scan with no drift did not count: ``["2 held update(s)", ...]``, from its findings.
+
+    Each surface record lists the rows a deliberate hold covers under ``held``
+    and, for the Python and npm surfaces, the pins whose newer releases are
+    all younger than the scan's cooldown under ``cooling_down``. An absent or
+    unreadable document counts none.
+    """
+    surfaces = findings.get("surfaces") if isinstance(findings, dict) else None
+    records = [record for record in surfaces or [] if isinstance(record, dict)]
+
+    def count(key: str) -> int:
+        return sum(len(rows) for record in records if isinstance(rows := record.get(key), list))
+
+    held, cooling = count("held"), count("cooling_down")
+    apart = [f"{held} held update(s)"] if held else []
+    return apart + ([f"{cooling} release(s) cooling down"] if cooling else [])
+
+
+def _no_drift_text(scan_complete: bool, findings: object) -> str:
+    """The report of a scan with no drift, naming what it held back as the scan's own summary does."""
+    apart = " and ".join(_set_aside(findings))
+    if scan_complete:
+        text = "All dependencies are up to date" + (f", apart from {apart}" if apart else "") + "."
+    else:
+        text = (
+            "No drift was found in completed checks, but the scan is incomplete — "
+            "zero-count surfaces are provisional. See the scan log for skipped checks."
+            + (f" Not counted as drift: {apart}." if apart else "")
+        )
+    listed = (
+        " `gco -o json deps scan` lists them under each surface's `held` and `cooling_down`."
+        if apart
+        else ""
+    )
+    return text + listed + "\n"
+
+
 def _run_full_scan(repo_root: Path, *, stream: bool) -> dict[str, object]:
     """Run the full dependency scanner and return its parsed envelope."""
     missing = [
@@ -239,22 +277,6 @@ def _run_full_scan(repo_root: Path, *, stream: bool) -> dict[str, object]:
         has_drift = outputs.get("has_drift") == "true"
         scan_complete = outputs.get("scan_complete") == "true"
 
-        report_markdown: str
-        if has_drift:
-            report_path = outputs.get("report_path", "")
-            try:
-                report_markdown = Path(report_path).read_text(encoding="utf-8")
-            except OSError:
-                _fail("the scanner reported drift but its report file is unreadable")
-        else:
-            report_markdown = "# Dependency Update Report\n\n" + (
-                "All dependencies are up to date.\n"
-                if scan_complete
-                else "No drift was found in completed checks, but the scan is "
-                "incomplete — zero-count surfaces are provisional. See the "
-                "scan log for skipped checks.\n"
-            )
-
         # The scanner writes the same findings as a JSON document next to the
         # report, on every run (``findings_path``). It rides along in the
         # envelope so ``-o json`` callers and the MCP tool get the rows
@@ -265,6 +287,18 @@ def _run_full_scan(repo_root: Path, *, stream: bool) -> dict[str, object]:
         if findings_path:
             with contextlib.suppress(OSError, json.JSONDecodeError):
                 findings = json.loads(Path(findings_path).read_text(encoding="utf-8"))
+
+        report_markdown: str
+        if has_drift:
+            report_path = outputs.get("report_path", "")
+            try:
+                report_markdown = Path(report_path).read_text(encoding="utf-8")
+            except OSError:
+                _fail("the scanner reported drift but its report file is unreadable")
+        else:
+            report_markdown = "# Dependency Update Report\n\n" + _no_drift_text(
+                scan_complete, findings
+            )
 
     envelope: dict[str, object] = {
         "has_drift": has_drift,

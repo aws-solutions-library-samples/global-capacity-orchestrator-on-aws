@@ -3776,6 +3776,14 @@ gco deps scan [OPTIONS]
 live EC2 catalog comparison when AWS credentials resolve. It is fast, and the
 only network it may touch is EC2.
 
+A full scan that finds no drift still names what it did not count, read from
+its findings document: the updates a deliberate hold covers
+(`.github/config/dependency-holds.yaml`) and the releases still cooling down,
+younger than the scan's seven-day cooldown, as in "All dependencies are up to
+date, apart from 2 held update(s) and 1 release(s) cooling down." The
+`findings` of `-o json` list them under each surface's `held` and
+`cooling_down`.
+
 **Examples:**
 
 ```bash

@@ -2,7 +2,8 @@
 the wrapper around the repository dependency scanner. Every subprocess is
 faked: the full-scan path pins the `$GITHUB_OUTPUT` plumbing (private temp
 file, `GITHUB_STEP_SUMMARY` stripped, `has_drift`/`scan_complete`/`report_path`
-parsing), drift/clean/incomplete report handling, the `-o json` envelope the
+parsing), drift/clean/incomplete report handling (a clean report names the
+held and cooling-down counts of the findings), the `-o json` envelope the
 MCP tool passes through, `--report` file output, missing-tool warnings, and
 scanner-failure surfacing; the `--nodepools-only` path covers offline
 pass/findings counting, the credential-gated online check (current, drift, and
@@ -130,6 +131,50 @@ class TestFullScan:
         result = _invoke(["scan"])
         assert result.exit_code == 0
         assert "All dependencies are up to date." in result.output
+
+    @pytest.mark.parametrize(
+        ("surfaces", "scan_complete", "expected"),
+        [
+            (
+                [
+                    {"surface": "Python Packages", "held": [{"name": "a"}], "cooling_down": [{"name": "b"}, {"name": "c"}]},
+                    {"surface": "Docker Images", "held": [{"image": "d"}]},
+                ],
+                True,
+                "All dependencies are up to date, apart from 2 held update(s) and 2 release(s)"
+                " cooling down. `gco -o json deps scan` lists them under each surface's `held`"
+                " and `cooling_down`.",
+            ),
+            (
+                [{"surface": "npm Packages", "held": [], "cooling_down": [{"package": "e"}]}],
+                True,
+                "All dependencies are up to date, apart from 1 release(s) cooling down.",
+            ),
+            (
+                [{"surface": "Helm Charts", "held": [{"chart": "f"}]}],
+                False,
+                "See the scan log for skipped checks. Not counted as drift: 1 held update(s).",
+            ),
+            # What the document cannot say counts as nothing set aside.
+            ([{"surface": "Helm Charts", "held": "f"}, "record"], True, "All dependencies are up to date.\n"),
+            ("surfaces", True, "All dependencies are up to date.\n"),
+        ],
+        ids=["held and cooling down", "cooling down", "incomplete and held", "malformed rows", "malformed surfaces"],
+    )  # fmt: skip
+    def test_a_clean_scan_names_what_it_held_back_from_its_findings(
+        self, monkeypatch, surfaces, scan_complete, expected
+    ):
+        """A scan with no drift can still hold rows back (the hold registry) or let
+        releases cool down (the 7-day cooldown); it said only "All dependencies are
+        up to date." until it named both counts, read from the findings document."""
+        findings = json.dumps({"schema": "gco.dependency-scan.findings/1", "surfaces": surfaces})
+        fake = _FakeScan(has_drift=False, scan_complete=scan_complete, findings=findings)
+        monkeypatch.setattr(deps_cmd.subprocess, "run", fake)
+        result = _invoke(["scan"])
+        assert result.exit_code == 0
+        assert expected in result.output
+        payload = json.loads(_invoke(["scan"], output_format="json").stdout)
+        assert expected in payload["report_markdown"]
 
     def test_incomplete_clean_scan_is_flagged_provisional(self, monkeypatch):
         monkeypatch.setattr(
