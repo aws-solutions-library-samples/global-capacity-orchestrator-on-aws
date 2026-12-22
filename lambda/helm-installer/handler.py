@@ -296,14 +296,14 @@ PINNED_GATEWAY_CRD_BUNDLES = (
 # the installer applies them itself before the chart's ``helm upgrade
 # --install`` and Helm runs with ``--skip-crds`` (``skip_crds: true`` in
 # charts.yaml). The chart's own ``crds.upgradeJob`` would pull an unpinned
-# BusyBox and kubectl. Chart 94.3.0 ships Operator v0.95.2 (its appVersion),
-# and its charts/crds/crds/ files are the Operator's v0.95.2
+# BusyBox and kubectl. Chart 96.9.3 ships Operator v0.96.0 (its appVersion),
+# and its charts/crds/crds/ files are the Operator's v0.96.0
 # example/prometheus-operator-crd/ files below plus a one-line source comment,
 # the files the chart's upgrade notes apply. Bump the chart and these bundles
 # together: a test fails when charts.yaml names another chart version.
 KUBE_PROMETHEUS_STACK_CHART_NAME = "kube-prometheus-stack"
-PROMETHEUS_OPERATOR_CRDS_CHART_VERSION = "94.3.0"
-PROMETHEUS_OPERATOR_VERSION = "0.95.2"
+PROMETHEUS_OPERATOR_CRDS_CHART_VERSION = "96.9.3"
+PROMETHEUS_OPERATOR_VERSION = "0.96.0"
 
 
 def _prometheus_operator_crd(plural: str, size: int, sha256: str) -> _PinnedManifestBundle:
@@ -326,53 +326,53 @@ def _prometheus_operator_crd(plural: str, size: int, sha256: str) -> _PinnedMani
 PINNED_PROMETHEUS_OPERATOR_CRD_BUNDLES = (
     _prometheus_operator_crd(
         "alertmanagerconfigs",
-        815_788,
-        "3f6b3c73566a685a1e120a28bb9b43063dc5c4e266793975eea514c1d47343b2",
+        817_785,
+        "81503f56139c49e16749d7c4be3133f0148f352defd09d168314c5400d764c24",
     ),
     _prometheus_operator_crd(
         "alertmanagers",
-        648_040,
-        "d2ab3812890bac38c96604e965defb49ea2c553cf2d57aa705864f3bd4e9d5e6",
+        650_929,
+        "b92033572885a807a6618d157788231d30624c129239899e4288e4ccb2e50565",
     ),
     _prometheus_operator_crd(
         "podmonitors",
         75_185,
-        "29d555a01b8559d560376ecefc1bf84a15eca3066bf97020f81d87c552709cf6",
+        "c5c36f8972d1a4e61a1c24394c401fbb2b872698e7630268aff3dae9a303a86c",
     ),
     _prometheus_operator_crd(
         "probes",
         72_575,
-        "574521ccf082d0f2860e025b26a6e363bc404303831ddb7f023fd74ed5de2ebf",
+        "466895f5165ec1c4d85f23188c4fe6d81bbcd9ac344f16cb50ff0a3ce325f8c6",
     ),
     _prometheus_operator_crd(
         "prometheusagents",
-        726_986,
-        "e8d2376d2cada640a0ee233a98cb44d1d485eec9383fc1bfdbe19690ad815c13",
+        734_480,
+        "3f1afc2a9f20f1082c4075eb0c16c7eff9efc7a197f1bf57727fa273b95acb39",
     ),
     _prometheus_operator_crd(
         "prometheuses",
-        858_649,
-        "7d136444c639237f1f626ff9353ad97edda8e4413b954f8a1591048faff6d4b8",
+        867_690,
+        "0424ba0bb7e0e3c1a7063de66c9d1e1a14cefa631dc54c8f920c4d9e11d8baaa",
     ),
     _prometheus_operator_crd(
         "prometheusrules",
         13_110,
-        "76c6ed5e3e4fb1fd500506e21d33c6753e912e4380aef8f29960702d59ec81eb",
+        "775f47be1659f21f355b356c118a077ea10802eecb766991d02affdf6d5cc8ef",
     ),
     _prometheus_operator_crd(
         "scrapeconfigs",
         733_372,
-        "402569d5d6c94f06caff7b9d3f1f0d8034eec5d0feb3432f1f18a14c4d7ad02e",
+        "42e47b0e66c526b3a8e22c6934d01dd708fe858b2d900ca2989e7979273d1c5e",
     ),
     _prometheus_operator_crd(
         "servicemonitors",
         76_790,
-        "373fabaf6f5b68c5a155fa94486d4e8a2863c4aa6478b066a62d0767cd86ab1f",
+        "df0799848d7fcb2beb7c58fbb9443f532a472f55ea12935344c5af8737a3ca75",
     ),
     _prometheus_operator_crd(
         "thanosrulers",
-        621_306,
-        "8ca5b632b73ab9aa848f95875d56502a469d83446f8d1c525c7ea0c2eb934a68",
+        627_954,
+        "77fc2f79f448058bae2ba42c2fd913cf39ef1c69d61fd0c7e78e5be2e24fe5ab",
     ),
 )
 

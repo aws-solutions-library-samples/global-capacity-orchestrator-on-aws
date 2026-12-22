@@ -168,7 +168,7 @@ class TestManifestLoader:
         text = (
             "apiVersion: apiextensions.k8s.io/v1\n"
             "kind: CustomResourceDefinition\n"
-            "metadata: {name: x.example.test, annotations: {v: '0.95.2'}}\n"
+            "metadata: {name: x.example.test, annotations: {v: '0.96.0'}}\n"
             "spec:\n  versions:\n  - name: v1\n    served: true\n"
             "    schema: {openAPIV3Schema: {type: object, properties:"
             " {op: {enum: [=, '!=', =~]}, n: {default: 1.0, maximum: 65535}}}}\n"
@@ -188,7 +188,7 @@ class TestVersionAnnotation:
         crd["spec"] = {"enum": ["!=", "="]}
         body = yaml.safe_dump(crd).replace("- '='", "- =").encode("utf-8")
         assert b"- =\n" in body
-        bundle = _bundle(body, annotation=(VERSION_ANNOTATION, "0.95.2"))
+        bundle = _bundle(body, annotation=(VERSION_ANNOTATION, "0.96.0"))
         with (
             patch.object(helm_handler.urllib3, "PoolManager", return_value=_pool(body)),
             helm_handler._verified_crd_bundle(bundle) as (_path, resources),
@@ -197,7 +197,7 @@ class TestVersionAnnotation:
 
     def test_verified_download_rejects_another_version(self):
         body = yaml.safe_dump(_crd(version="0.94.2")).encode("utf-8")
-        bundle = _bundle(body, annotation=(VERSION_ANNOTATION, "0.95.2"))
+        bundle = _bundle(body, annotation=(VERSION_ANNOTATION, "0.96.0"))
         with (
             patch.object(helm_handler.urllib3, "PoolManager", return_value=_pool(body)),
             pytest.raises(RuntimeError, match=r"has operator.prometheus.io/version='0.94.2'"),
@@ -210,7 +210,7 @@ class TestVersionAnnotation:
             {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "x"}},
             _crd(),
         ]
-        helm_handler._require_version_annotation(objects, (VERSION_ANNOTATION, "0.95.2"), "t")
+        helm_handler._require_version_annotation(objects, (VERSION_ANNOTATION, "0.96.0"), "t")
 
     def test_missing_annotation_names_the_crd(self):
         with pytest.raises(
@@ -222,7 +222,7 @@ class TestVersionAnnotation:
         ):
             helm_handler._require_version_annotation(
                 [_crd("probes.monitoring.coreos.com", version=None)],
-                (VERSION_ANNOTATION, "0.95.2"),
+                (VERSION_ANNOTATION, "0.96.0"),
                 "live b",
             )
 
@@ -615,7 +615,7 @@ class TestPrometheusOperatorCrdValidation:
     """Release validation proves the live CRDs are the pinned release."""
 
     def _validate(self, live):
-        bundle = _bundle(b"x", annotation=(VERSION_ANNOTATION, "0.95.2"))
+        bundle = _bundle(b"x", annotation=(VERSION_ANNOTATION, "0.96.0"))
         with (
             patch.object(helm_handler, "PINNED_PROMETHEUS_OPERATOR_CRD_BUNDLES", (bundle,)),
             patch.object(

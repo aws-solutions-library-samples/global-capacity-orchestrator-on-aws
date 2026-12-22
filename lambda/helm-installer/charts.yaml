@@ -785,7 +785,7 @@ charts:
     # Pinned with the Prometheus Operator CRD bundles the installer applies
     # before this chart (PROMETHEUS_OPERATOR_CRDS_CHART_VERSION and
     # PINNED_PROMETHEUS_OPERATOR_CRD_BUNDLES in handler.py): bump them together.
-    version: "94.3.0"
+    version: "96.9.3"
     namespace: monitoring
     create_namespace: true
     # The installer applies the chart's CRDs itself, server-side and pinned,
