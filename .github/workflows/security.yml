@@ -703,7 +703,7 @@ jobs:
       # Tag and manifest-list digest, the one source for the pre-pull and the
       # run: a re-pushed tag cannot change what this gate runs, and the
       # monthly deps scan reports when the tag's digest moves.
-      CHECKOV_IMAGE: "bridgecrew/checkov:3.4.12@sha256:a1953c4c33200d97bc71f740048cae5a5afa8a38fdd8f8fb82842e1e3071e3fb"
+      CHECKOV_IMAGE: "bridgecrew/checkov:3.4.15@sha256:acd111fb24e3d81856817aa2fbd113f39f0d40fcc895fb7670e5421731a053bc"
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
