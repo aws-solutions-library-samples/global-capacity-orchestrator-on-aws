@@ -1015,7 +1015,10 @@ def test_kind_cluster_e2e_dry_runs_the_inference_deployments_the_monitor_renders
     assert "monitor._build_inference_deployment_object(" in run
     assert '"framework": "vllm"' in run
     assert run.count('"framework": "sglang"') == 2
-    assert '"--attention-backend", "triton", "--disable-cuda-graph"' in run
+    assert (
+        '"--attention-backend", "triton", "--disable-decode-cuda-graph", '
+        '"--disable-prefill-cuda-graph"'
+    ) in run
     assert '"node_selector": {' in run
     assert 'assert container["command"] == ["python3", "-m", "sglang.launch_server"]' in run
     # Every model pod carries the endpoint-tls-proxy sidecar: containers are

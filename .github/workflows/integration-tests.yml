@@ -2074,7 +2074,7 @@ jobs:
                   "env": {"MODEL": "facebook/opt-125m"},
               },
               "ci-sglang": {
-                  "image": "lmsysorg/sglang:v0.5.23",
+                  "image": "lmsysorg/sglang:v1.0.1",
                   "framework": "sglang",
                   "port": 30000,
                   "gpu_count": 1,
@@ -2082,7 +2082,7 @@ jobs:
                   "env": {"MODEL": "Qwen/Qwen2.5-0.5B-Instruct"},
               },
               "ci-sglang-explicit": {
-                  "image": "lmsysorg/sglang:v0.5.23",
+                  "image": "lmsysorg/sglang:v1.0.1",
                   "framework": "sglang",
                   "port": 30000,
                   "gpu_count": 2,
@@ -2090,7 +2090,7 @@ jobs:
                   "env": {"MODEL": "Qwen/Qwen2.5-0.5B-Instruct"},
                   "args": [
                       "--model-path", "Qwen/Qwen2.5-0.5B-Instruct",
-                      "--attention-backend", "triton", "--disable-cuda-graph",
+                      "--attention-backend", "triton", "--disable-decode-cuda-graph", "--disable-prefill-cuda-graph",
                   ],
                   "node_selector": {"node.kubernetes.io/instance-type": "g6.12xlarge"},
               },
