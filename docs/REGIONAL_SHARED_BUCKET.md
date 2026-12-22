@@ -217,7 +217,7 @@ spec:
       automountServiceAccountToken: true
       containers:
       - name: trainer
-        image: python:3.14.10-slim
+        image: python:3.14.11-slim
         command: ["python", "-c", "import os; print(os.environ['regionalBucketName'])"]
         envFrom:
         - configMapRef:

@@ -105,7 +105,7 @@ spec:
         runAsGroup: 1000
       containers:
       - name: worker
-        image: python:3.14.10-slim
+        image: python:3.14.11-slim
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:

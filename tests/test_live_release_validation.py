@@ -5723,8 +5723,8 @@ class TestSmokeManifestSupplyChain:
         "docker.io/library/busybox:1.38.0@"
         "sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4",
         # The Slurm probe needs a Python runtime for its slurmrestd round trip.
-        "docker.io/library/python:3.14.10-slim@"
-        "sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604",
+        "docker.io/library/python:3.14.11-slim@"
+        "sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76",
     )
 
     def test_smoke_images_are_immutable_and_dependency_scanned(self) -> None:

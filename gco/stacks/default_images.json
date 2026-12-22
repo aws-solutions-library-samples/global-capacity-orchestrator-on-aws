@@ -18,7 +18,7 @@
     },
     "python": {
       "repository": "python",
-      "tag": "3.14.10-slim",
+      "tag": "3.14.11-slim",
       "description": "The Python base of the example Jobs and of the job manifests in the docs."
     },
     "busybox": {
