@@ -47,7 +47,7 @@ FAKE_SWITCHES = (
     "FAKE_PCS_DRIFT", "FAKE_REGION_LIST", "FAKE_REGION_DETAILS", "FAKE_HYPERPOD_AMI",
     "FAKE_AWS_PCS_AMI", "FAKE_SKOPEO", "FAKE_HELM", "FAKE_PIP", "FAKE_RUNAI_API", "FAKE_DEPRECATED",
     "FAKE_RUNNER_IMAGES", "FAKE_VERSION_PINS", "FAKE_ACCELERATOR", "FAKE_AWS_CDK", "FAKE_CFN_LINT",
-    "FAKE_CDK_LIB", "FAKE_ADDON_LAG", "FAKE_ADDON_REGION",
+    "FAKE_CDK_LIB", "FAKE_ADDON_LAG", "FAKE_ADDON_REGION", "FAKE_COOLDOWN", "DEPS_SCAN_COOLDOWN_DAYS",
     "GITHUB_TOKEN", "GH_TOKEN", "WORKFLOWS_DIR", "CDK_ENUM_PYTHON", "SUPPRESSION_EXPIRY_WARN_DAYS",
     "SECURITY_EPOCH_STALE_DAYS", "PCS_SLURM_EOL_WARN_DAYS", "FINDINGS_EMBED_MAX_BYTES",
     "HMA_UPSTREAM_RAW_BASE",
@@ -219,6 +219,8 @@ def curl():
         deprecated_pypi(url.split("pypi.org/simple/", 1)[1].rstrip("/"), reply, finish)
     if re.fullmatch(r".*registry\.npmjs\.org/[^/]+/[0-9][^/]*", url):
         deprecated_npm(url.split("registry.npmjs.org/", 1)[1], reply, finish)
+    if re.fullmatch(r".*registry\.npmjs\.org/[^/]+", url):
+        npm_document(url, finish)
     if re.fullmatch(r".*registry\.npmjs\.org/.*/latest", url):
         package = url.split("registry.npmjs.org/", 1)[1].removesuffix("/latest").replace("%2F", "/")
         known = catalog_get("npm", package)
@@ -334,6 +336,47 @@ def cfn_lint_versions(url, reply, finish):
     finish("200", json.dumps({"allOf": [other, retired, listed], "description": "engine versions"}))
 
 
+#: An upload time far outside any cooldown.
+LONG_AGO = "2026-01-01T00:00:00.000000Z"
+
+
+def newer_releases(version):
+    """The releases after a pin under drift, with their upload times.
+
+    One release newer, uploaded long ago. FAKE_COOLDOWN=young uploads it a day
+    ago (and PyPI lists it even without drift); =mixed also has the pin's next
+    patch, uploaded long ago (the release to propose); =mixed-old has both
+    uploaded long ago; =undated gives the newer release no time.
+    """
+    mode = env("FAKE_COOLDOWN", "old")
+    young = (datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    newer = [(bump(version), {"young": young, "mixed": young, "undated": None}.get(mode, LONG_AGO))]
+    return ([(bump_last(version), LONG_AGO)] if mode in ("mixed", "mixed-old") else []) + newer
+
+
+def npm_document(url, finish):
+    """A package's full npm document: its versions and the time each was published.
+
+    The pin, and under drift the releases after it (see newer_releases).
+    FAKE_COOLDOWN=fail refuses the document.
+    """
+    if env("FAKE_COOLDOWN") == "fail":
+        sys.exit(22)
+    name = url.split("registry.npmjs.org/", 1)[1].replace("%2F", "/")
+    pin = catalog_get("npm", name)
+    released = [(pin, LONG_AGO)] + (newer_releases(pin) if DRIFT else [])
+    finish(
+        "200",
+        json.dumps(
+            {
+                "name": name,
+                "versions": {version: {"name": name, "version": version} for version, _ in released},
+                "time": {"created": LONG_AGO, **{version: stamp for version, stamp in released if stamp}},
+            }
+        ),
+    )
+
+
 def deprecated_pypi(name, reply, finish):
     """A project's JSON Simple API page, its pinned release's file from the catalog.
 
@@ -348,9 +391,13 @@ def deprecated_pypi(name, reply, finish):
         sys.exit(22)
     if mode == "malformed":
         finish("200", "<html><body>not the JSON form</body></html>")
-    version = catalog_get("pylock", name)
+    # The pinned release, then (under drift) the releases after it, each
+    # with its PEP 700 upload time.
+    version = catalog_get("pylock", name) or catalog_get("pydep", name) or catalog_get("pypi", name)
     yanked = "broken wheel metadata" if mode == "yanked" else False
-    files = [{"filename": f"{name}-{version}.tar.gz", "yanked": yanked}] if version else []
+    files = [{"filename": f"{name}-{version}.tar.gz", "yanked": yanked, "upload-time": LONG_AGO}] if version else []
+    for newer, stamp in newer_releases(version) if (DRIFT or env("FAKE_COOLDOWN") == "young") and version else []:
+        files.append({"filename": f"{name}-{newer}.tar.gz", "yanked": False, **({"upload-time": stamp} if stamp else {})})
     status = {"status": "active"}
     if DRIFT:
         status = {"status": "archived", "reason": f"moved to {name}-ng"}
@@ -1966,7 +2013,7 @@ DRIFT_REPORT = (
     "already exposes `Runtime.PYTHON_4_14`",
     "| PCS_MOUNT_EFS_SCRIPT (gco/stacks/pcs_cluster.py) | mount-efs-v1.0.0.sh | mount-efs-v1.0.1.sh |",
     "| DLAMI_SSM_PARAMETER (lambda/pcs-lookup/handler.py) | dlami-base-ubuntu2404 | dlami-base-ubuntu2405 (newer PCS-ready DLAMI base) |",
-    "| `.` | aws-cdk | 2.1140.0 | 3.1140.0 | [npm](https://www.npmjs.com/package/aws-cdk) |",
+    "| `.` | aws-cdk | 2.1140.0 | 3.1140.0 | — | [npm](https://www.npmjs.com/package/aws-cdk) |",
     "#### Retire p2 from the GPU pool",
     "<!-- gco-deps-findings:begin -->",
     "<!-- gco-deps-findings:end -->",
@@ -2015,7 +2062,13 @@ def test_one_release_newer_on_every_surface_produces_a_complete_drift_report_wit
     assert findings["surfaces"][0]["surface"] == "Python Packages"
     assert findings["surfaces"][-1]["surface"] == "Dependency Holds"
     python = run.surface("Python Packages")
-    assert python["count"] == 3 and sorted(python["findings"][0]) == ["current", "latest", "name"]
+    assert python["count"] == 3 and sorted(python["findings"][0]) == [
+        "current",
+        "latest",
+        "name",
+        "newest",
+        "newest_age_days",
+    ]
     docker = [
         row for row in run.surface("Docker Images")["findings"] if row["current"] == "3.14.9-slim"
     ]
@@ -3919,7 +3972,7 @@ def test_held_rows_leave_the_drift_count_and_expired_stale_and_broken_holds_are_
     assert run.status == 0
     assert_lines(
         run.output,
-        "  Python Packages: boto3 2.40.0 is held (2)",
+        "  Python Packages: boto3 1.40.0 -> 2.40.0 is held (2)",
         "  CDK Enum Constants: LAMBDA_PYTHON_RUNTIME PYTHON_4_14 is held (PYTHON_4)",
         "  Docker Images: docker.io/library/python 4.14.9-slim, 3.14.10-slim is held (4.14)",
         "Python packages outdated: 2 (1 held)",
@@ -3961,6 +4014,8 @@ def test_held_rows_leave_the_drift_count_and_expired_stale_and_broken_holds_are_
             "name": "boto3",
             "current": "1.40.0",
             "latest": "2.40.0",
+            "newest": "",
+            "newest_age_days": "",
             "hold": {
                 "version": "2",
                 "reason": "Held for the test.",
@@ -4047,7 +4102,7 @@ def test_a_scan_that_finds_only_held_rows_is_clean_and_names_the_holds_in_the_jo
 
 
 def test_the_hold_steps_degrade_for_a_partial_scan_and_entries_pip_cannot_describe(
-    world: World, checkout: Path, section: Callable[[Path], Any]
+    world: World, checkout: Path, section: Callable[[Path], Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     write_holds(
         checkout,
@@ -4059,17 +4114,17 @@ def test_the_hold_steps_degrade_for_a_partial_scan_and_entries_pip_cannot_descri
     scan_.apply_holds()
     scan_.dependency_holds()
     assert scan_.surfaces["Dependency Holds"].count == 0
-    # pip's entries pass through as they came, a held one aside.
-    surface = scan_.surface("Python Packages", driver.ROUTINE, "name|current|latest")
-    scan_.python_outdated = [None, {"name": "a", "version": "1", "latest_version": "2"}, "text",
-                             {"name": "b", "version": "1", "latest_version": "2.1"}]  # fmt: skip
-    scan_._hold_python(surface)
-    assert scan_.python_outdated == [
-        None,
-        {"name": "a", "version": "1", "latest_version": "2"},
-        "text",
-    ]
-    assert (surface.count, [line for line, _ in surface.held]) == (3, ["b|1|2.1"])
+    # pip's entries in another shape pass through as they came, a held one
+    # aside: with PyPI's page unreadable, the hold still covers pip's newest.
+    monkeypatch.setenv("FAKE_DEPRECATED", "fail")
+    surface = scan_.surface(
+        "Python Packages", driver.ROUTINE, "name|current|latest|newest|newest_age_days"
+    )
+    kept = scan_._cooled_python(
+        surface, [None, "text", {"name": "b", "version": "1", "latest_version": "2.1"}]
+    )
+    assert kept == [None, "text"]
+    assert [line for line, _ in surface.held] == ["b|1|2.1||"]
 
 
 def test_every_holdable_surface_offers_a_version_and_no_other_surface_does(
@@ -4313,3 +4368,167 @@ def test_a_region_that_cannot_be_read_stops_the_add_on_check_and_names_the_regio
     assert not run.called(
         r"aws eks describe-addon-versions --addon-name eks-pod-identity-agent .* --region ap-northeast-1$"
     )
+
+
+# ── cooldown-aware Python and npm proposals ─────────────────────────────────
+
+
+def test_releases_younger_than_the_cooldown_are_cooling_down_and_older_ones_are_proposed(
+    checkout: Path, scan: Callable[..., ScanRun]
+) -> None:
+    # Every newer release is a day old: nothing is proposed this month.
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_COOLDOWN="young")
+    assert_lines(
+        run.output,
+        "  Python Packages: boto3 1.40.0 -> 2.40.0 is cooling down (1 day(s) old)",
+        "  npm Packages: aws-cdk . 2.1140.0 -> 3.1140.0 is cooling down (1 day(s) old)",
+        "Python packages outdated: 0 (3 cooling down)",
+        "npm packages outdated:    0 (1 cooling down)",
+        "Cooling down:             4",
+    )
+    assert "  - boto3:" not in run.output
+    assert_lines(
+        run.report,
+        "| Python Packages | 3 cooling down | — |",
+        "| npm Packages | 1 cooling down | — |",
+        "## Cooling Down",
+        "| Python Packages | `boto3` | 1.40.0 | 2.40.0 | 1 |",
+        "| npm Packages | `aws-cdk` (`.`) | 2.1140.0 | 3.1140.0 | 1 |",
+    )
+    python = run.surface("Python Packages")
+    assert (python["count"], python["findings"]) == (0, [])
+    assert python["cooling_down"][0] == {
+        "name": "boto3",
+        "current": "1.40.0",
+        "latest": "",
+        "newest": "2.40.0",
+        "newest_age_days": "1",
+    }
+    assert run.surface("npm Packages")["cooling_down"][0]["package"] == "aws-cdk"
+    assert "cooling_down" not in run.surface("Docker Images")
+    # An older release past the cooldown is proposed, the young one named beside it.
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_COOLDOWN="mixed")
+    assert_lines(
+        run.output,
+        "  - boto3: 1.40.0 -> 1.40.1 (newest 2.40.0 is 1 day(s) old)",
+        "  - .: aws-cdk 2.1140.0 -> 2.1140.1 (newest 3.1140.0 is 1 day(s) old)",
+        "Python packages outdated: 3",
+    )
+    assert_lines(
+        run.report,
+        "| boto3 | 1.40.0 | 1.40.1 | 2.40.0 (1 day(s) old) | [PyPI](https://pypi.org/project/boto3/) |",
+        "| `.` | aws-cdk | 2.1140.0 | 2.1140.1 | 3.1140.0 (1 day(s) old) | [npm](https://www.npmjs.com/package/aws-cdk) |",
+    )
+    (boto3,) = [row for row in run.surface("Python Packages")["findings"] if row["name"] == "boto3"]
+    assert (boto3["latest"], boto3["newest"], boto3["newest_age_days"]) == ("1.40.1", "2.40.0", "1")
+    # A cooldown of no days proposes the newest release; a value that is not
+    # a number of days reads as the default.
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_COOLDOWN="young", DEPS_SCAN_COOLDOWN_DAYS="0")
+    assert (
+        "  - boto3: 1.40.0 -> 2.40.0" in run.output and "Cooling down:             0" in run.output
+    )
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_COOLDOWN="young", DEPS_SCAN_COOLDOWN_DAYS="a week")
+    assert "Cooling down:             4" in run.output
+
+
+def test_a_scan_left_with_releases_cooling_down_is_clean_and_names_them_in_the_job_summary(
+    world: World, checkout: Path, scan: Callable[..., ScanRun]
+) -> None:
+    tool(
+        world,
+        "pip",
+        "import sys\n"
+        "if sys.argv[1:2] == ['list']:\n"
+        '    print(\'[{"name": "boto3", "version": "1.40.0", "latest_version": "2.40.0"}]\')\n',
+    )
+    run = scan(checkout, FAKE_COOLDOWN="young")
+    assert "All dependencies are up to date, apart from 1 release(s) cooling down." in run.output
+    assert (run.outputs["has_drift"], run.outputs["scan_complete"]) == ("false", "true")
+    assert_lines(
+        run.step_summary,
+        "All dependencies are up to date, apart from 1 release(s) cooling down.",
+        "## Cooling Down",
+        "| Python Packages | `boto3` | 1.40.0 | 2.40.0 | 1 |",
+    )
+
+
+def test_a_release_time_lookup_that_fails_is_incomplete_and_the_newest_release_is_proposed_unchecked(
+    checkout: Path, scan: Callable[..., ScanRun]
+) -> None:
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_COOLDOWN="undated")
+    assert_lines(
+        run.output,
+        "INCOMPLETE: Python Packages: the registry gives no release time for boto3 2.40.0.",
+        "INCOMPLETE: npm Packages: the registry gives no release time for aws-cdk 3.1140.0.",
+        "  - boto3: 1.40.0 -> 2.40.0",
+    )
+    assert run.outputs["scan_complete"] == "false"
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_COOLDOWN="fail", FAKE_DEPRECATED="fail")
+    assert_lines(
+        run.output,
+        "INCOMPLETE: PyPI release-time lookup failed for boto3 (pypi.org/simple/boto3/).",
+        "INCOMPLETE: npm release-time lookup failed for aws-cdk (registry.npmjs.org).",
+        "  - .: aws-cdk 2.1140.0 -> 3.1140.0",
+    )
+    # A registry that lists nothing newer than the pin contradicts pip.
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_DEPRECATED="quarantined")
+    assert (
+        "INCOMPLETE: Python Packages: the registry lists no release newer than boto3 1.40.0 up to 2.40.0."
+        in run.output
+    )
+
+
+def test_a_hold_on_a_release_the_cooldown_would_propose_passes_it_over_for_an_older_one(
+    checkout: Path, scan: Callable[..., ScanRun]
+) -> None:
+    write_holds(
+        checkout,
+        hold_entry("Python Packages", "boto3", "1.40.1"),
+        hold_entry("npm Packages", "aws-cdk", "2.1140.1"),
+        hold_entry("Python Packages", "ruff", "0.16"),
+    )
+    # boto3 1.40.1 (old) is held and 2.40.0 is young: cooling down, the hold
+    # in use. ruff's 0.16.6 is held, 1.16.5 young.
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_COOLDOWN="mixed")
+    assert_lines(
+        run.output,
+        "  Python Packages: boto3 1.40.0 -> 2.40.0 is cooling down (1 day(s) old)",
+        "  npm Packages: aws-cdk . 2.1140.0 -> 3.1140.0 is cooling down (1 day(s) old)",
+        "Dependency holds:         0",
+    )
+    # With the newest release old, it is proposed past the hold, which is noted.
+    write_holds(
+        checkout,
+        hold_entry("Python Packages", "boto3", "2"),
+        hold_entry("npm Packages", "aws-cdk", "3"),
+    )
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_COOLDOWN="mixed-old")
+    assert_lines(
+        run.output,
+        "  - boto3: 1.40.0 -> 1.40.1",
+        "  - .: aws-cdk 2.1140.0 -> 2.1140.1",
+    )
+    assert_lines(
+        run.report,
+        "- Python Packages `boto3`: 2 is held, but the row also offers 1.40.1, which no hold covers,",
+        "- npm Packages `aws-cdk`: 3 is held, but the row also offers 2.1140.1, which no hold covers,",
+    )
+    (boto3,) = [row for row in run.surface("Python Packages")["findings"] if row["name"] == "boto3"]
+    assert boto3["hold"]["version"] == "2"
+    # Every newer release held: the row is held, not drift.
+    run = scan(checkout, FAKE_DRIFT="1")
+    assert_lines(
+        run.output,
+        "  Python Packages: boto3 1.40.0 -> 2.40.0 is held (2)",
+        "  npm Packages: aws-cdk . 2.1140.0 -> 3.1140.0 is held (3)",
+        "npm packages outdated:    0 (1 held)",
+    )
+    assert run.surface("npm Packages")["held"][0]["package"] == "aws-cdk"
+
+
+def test_the_cooldown_default_is_dependabots() -> None:
+    import yaml
+
+    config = yaml.safe_load((REPO_ROOT / ".github/dependabot.yml").read_text(encoding="utf-8"))
+    days = {entry["cooldown"]["default-days"] for entry in config["updates"]}
+    assert days == {int(driver.COOLDOWN_DAYS_DEFAULT)}

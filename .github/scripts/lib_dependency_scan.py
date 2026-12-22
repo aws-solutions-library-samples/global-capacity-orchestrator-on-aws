@@ -48,7 +48,7 @@ import tempfile
 import time
 import tokenize
 import tomllib
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path
@@ -3775,6 +3775,146 @@ def _compiled_engine_versions(data: bytes, engine: str) -> list[str] | None:
     if not isinstance(cluster, dict) or "type_name" not in cluster:
         return None
     return engine_versions_of(cluster, engine)
+
+
+# ---------------------------------------------------------------------------
+# Release ages: the cooldown
+#
+# A release published days ago can turn out broken or compromised before
+# anyone notices, so the Python and npm sections propose the newest release
+# that is at least DEPS_SCAN_COOLDOWN_DAYS old, the cooldown Dependabot keeps
+# for the graphs it watches (.github/dependabot.yml, default-days).
+# ---------------------------------------------------------------------------
+
+_FINAL_PYTHON_RELEASE = re.compile(r"[0-9]+(?:\.[0-9]+)*(?:\.post[0-9]+)?")
+_FINAL_NPM_RELEASE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+
+
+def release_time(value: Any) -> datetime.datetime | None:
+    """An ISO 8601 time (``...Z`` or with an offset) as an aware datetime; None for anything else."""
+    if not isinstance(value, str):
+        return None
+    try:
+        stamp = datetime.datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return stamp if stamp.tzinfo else stamp.replace(tzinfo=datetime.UTC)
+
+
+def pypi_release_times(body: str) -> dict[str, datetime.datetime | None] | None:
+    """``{version: first upload}`` of each final, unyanked release a JSON Simple API page lists.
+
+    A release's time is its earliest file's PEP 700 ``upload-time`` (None when
+    no file carries one). Pre-releases, development releases and releases
+    whose every file is yanked are left out, as pip leaves them out of
+    ``list --outdated``. None for a body that is not a Simple API page.
+    """
+    try:
+        page = json.loads(body)
+    except ValueError:
+        return None
+    if not isinstance(page, dict) or not isinstance(page.get("files"), list):
+        return None
+    times: dict[str, datetime.datetime | None] = {}
+    live: set[str] = set()
+    for entry in page["files"]:
+        if not isinstance(entry, dict):
+            continue
+        version = dist_file_version(str(entry.get("filename", "")))
+        if not _FINAL_PYTHON_RELEASE.fullmatch(version):
+            continue
+        uploaded = release_time(entry.get("upload-time"))
+        known = times.get(version)
+        times[version] = min(known, uploaded) if known and uploaded else known or uploaded
+        if entry.get("yanked", False) is False:
+            live.add(version)
+    return {version: stamp for version, stamp in times.items() if version in live}
+
+
+def npm_packument(name: str) -> Completed:
+    """One package's full npm document (the only form with the ``time`` map), compressed in transit."""
+    return curl(
+        f"https://registry.npmjs.org/{name.replace('/', '%2F')}",
+        "-fsSL",
+        "--compressed",
+        max_time=30,
+    )
+
+
+def npm_release_times(body: str) -> dict[str, datetime.datetime | None] | None:
+    """``{version: publish time}`` of each final, undeprecated version of a full npm document.
+
+    The times come from the document's ``time`` map (None for a version it
+    does not date); pre-release versions and deprecated ones are left out.
+    None for a body that is not a full npm document.
+    """
+    try:
+        document = json.loads(body)
+    except ValueError:
+        return None
+    if (
+        not isinstance(document, dict)
+        or not isinstance(document.get("versions"), dict)
+        or not isinstance(document.get("time"), dict)
+    ):
+        return None
+    return {
+        version: release_time(document["time"].get(version))
+        for version, manifest in document["versions"].items()
+        if _FINAL_NPM_RELEASE.fullmatch(version)
+        and not (isinstance(manifest, dict) and manifest.get("deprecated"))
+    }
+
+
+@dataclass(frozen=True)
+class ReleaseChoice:
+    """What the cooldown and the holds leave of the releases between a pin and its newest."""
+
+    #: The newest release old enough and not held; "" when there is none.
+    proposal: str = ""
+    #: The newest release no hold covers when it is too young to propose, else "".
+    newest: str = ""
+    #: Its age in whole days.
+    newest_age: int = 0
+    #: The newer releases a hold covers, newest first.
+    held: tuple[str, ...] = ()
+    #: Newer releases without a time, which leave the choice unmade.
+    undated: tuple[str, ...] = ()
+
+
+def choose_release(
+    current: str,
+    latest: str,
+    releases: dict[str, datetime.datetime | None],
+    *,
+    now: datetime.datetime,
+    cooldown_days: int,
+    covered: Callable[[str], bool],
+) -> ReleaseChoice:
+    """The release to propose for a pin at ``current``: the newest up to ``latest`` that is old enough and not held.
+
+    Releases newer than ``latest`` (the registry's own newest, which the
+    caller already has) are not considered. A release is old enough once
+    ``cooldown_days`` have passed since its time; ``covered`` says whether a
+    hold covers a version.
+    """
+    newer = [
+        version
+        for version in reversed(sort_v(releases))
+        if compare_semver(current, version) == "newer"
+        and compare_semver(latest, version) != "newer"
+    ]
+    held = tuple(version for version in newer if covered(version))
+    candidates = [version for version in newer if version not in held]
+    dated = {version: stamp for version in candidates if (stamp := releases[version]) is not None}
+    undated = tuple(version for version in candidates if version not in dated)
+    if undated:
+        return ReleaseChoice(held=held, undated=undated)
+    window = datetime.timedelta(days=cooldown_days)
+    proposal = next((version for version in candidates if now - dated[version] >= window), "")
+    newest = candidates[0] if candidates and candidates[0] != proposal else ""
+    age = (now - dated[newest]).days if newest else 0
+    return ReleaseChoice(proposal, newest, age, held)
 
 
 # ---------------------------------------------------------------------------

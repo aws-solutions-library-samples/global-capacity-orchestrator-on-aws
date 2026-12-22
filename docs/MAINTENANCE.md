@@ -566,6 +566,9 @@ To act on the report:
    The DCGM exporter in `50-dcgm-exporter.yaml` is pinned by tag, and the GPU dashboard reads its metrics by DCGM field name.
    When a release renames fields, add them to `RENAMED_DCGM_FIELDS` in `tests/test_dcgm_exporter_metrics.py`, move the counter file and the dashboard, and check the manifest's `config.yaml` and counter file offline with the new image's `dcgm-exporter config validate`.
    Some rows are held on purpose, each for a reason recorded in [Holding a dependency back](#holding-a-dependency-back): the report lists them under **Held Updates**, not as updates.
+   A **Python Packages** or **npm Packages** row proposes the newest release that is at least seven days old (`DEPS_SCAN_COOLDOWN_DAYS`, the `cooldown` Dependabot keeps in `.github/dependabot.yml`), so a release that turns out broken or compromised in its first days is not pulled in; a newer one still inside that week is named beside it.
+   A pin whose newer releases are all younger is **cooling down**: it is listed under **Cooling Down**, not counted as an update, and a later scan proposes the release once it is old enough.
+   Take a younger release by hand only for a fix you need now, and say why in the pull request.
 3. Regenerate the lock that belongs to the changed graph:
    - Python: regenerate `requirements-lock.txt` with the supported container
      workflow documented below.

@@ -8,7 +8,10 @@
 # Checks for outdated versions of:
 #   - Python packages pinned in pyproject.toml, including the exact-pinned
 #     [build-system] build backend (resolved by pip inside build isolation,
-#     so it is invisible to pip list --outdated)
+#     so it is invisible to pip list --outdated), and the direct pins of every
+#     repository-owned npm graph; each proposes the newest release at least
+#     DEPS_SCAN_COOLDOWN_DAYS (7, Dependabot's cooldown) old, and a pin whose
+#     newer releases are all younger is reported as cooling down, not drift
 #   - Docker images referenced from .github/workflows/*, K8s manifests, examples,
 #     and Helm chart values in lambda/helm-installer/charts.yaml
 #   - Helm chart versions from charts.yaml

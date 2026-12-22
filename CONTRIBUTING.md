@@ -1247,7 +1247,8 @@ Dependency drift is tracked through three layers:
 
 #### What Gets Checked by `deps-scan`
 
-- **Python Packages**: direct dependencies resolved from `pyproject.toml` are checked against PyPI for newer versions; transitive-only drift is left to the direct package that owns it
+- **Python Packages**: direct dependencies resolved from `pyproject.toml` are checked against PyPI for newer versions; transitive-only drift is left to the direct package that owns it.
+  The proposal is the newest release at least seven days old (`DEPS_SCAN_COOLDOWN_DAYS`, Dependabot's `cooldown`), and a pin whose newer releases are all younger is listed as cooling down, not as drift; the npm direct pins follow the same rule
 - **Node/npm**: Node 26, npm, the CDK CLI, exact package pins, lockfile presence, and Dependabot coverage across every repository-owned `package.json`
 - **Version Consistency**: copies of one pin that disagree, from `.github/scripts/check_version_pins.py` (which `lint:pins:consistency` also runs on every pull request), plus the SageMaker HyperPod EKS minor against `cdk.json`
 - **Docker Images**: semver-tagged images referenced in `.github/workflows/*.yml`, K8s manifests, examples, and Helm chart values, and the default images pinned in `gco/stacks/default_images.json`

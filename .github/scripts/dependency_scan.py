@@ -52,7 +52,9 @@ Environment: ``WORKFLOWS_DIR`` (default ``.github/workflows``),
 reads, default ``python3``), ``GITHUB_TOKEN`` / ``GH_TOKEN`` (sent to
 api.github.com only), ``DEPS_SCAN_RETRY_DELAY_SECONDS``,
 ``SUPPRESSION_EXPIRY_WARN_DAYS`` (30), ``SECURITY_EPOCH_STALE_DAYS`` (45),
-``PCS_SLURM_EOL_WARN_DAYS`` (180), ``GITHUB_OUTPUT`` and ``GITHUB_STEP_SUMMARY``.
+``PCS_SLURM_EOL_WARN_DAYS`` (180), ``DEPS_SCAN_COOLDOWN_DAYS`` (7: a Python or
+npm release younger than this is cooling down, not proposed),
+``GITHUB_OUTPUT`` and ``GITHUB_STEP_SUMMARY``.
 """
 
 from __future__ import annotations
@@ -157,6 +159,8 @@ class Surface:
     held: list[tuple[str, lib.Hold]] = field(default_factory=list)
     #: Rows that stay drift although a hold covers one version they offer.
     noted: list[tuple[str, lib.Hold]] = field(default_factory=list)
+    #: Python and npm pins whose newer releases are all younger than the cooldown.
+    cooling: list[str] = field(default_factory=list)
 
     @property
     def count(self) -> int:
@@ -622,6 +626,15 @@ SKIPPED_BLOCK_LABELS = (
     ("NVIDIA Run:ai API", "NVIDIA Run:ai API"),
 )
 
+#: The days a Python or npm release must have been public before the scan
+#: proposes it (``DEPS_SCAN_COOLDOWN_DAYS``): Dependabot's ``cooldown``
+#: ``default-days`` in .github/dependabot.yml, so a broken or compromised
+#: release is not proposed the week it ships.
+COOLDOWN_DAYS_DEFAULT = "7"
+
+#: The surfaces that apply the cooldown, and with it their holds, release by release.
+COOLDOWN_SURFACES = ("Python Packages", "npm Packages")
+
 #: The row columns that offer a version, the ones a hold can cover.
 OFFER_COLUMNS = ("latest", "latest_in_line", "upstream")
 
@@ -660,6 +673,13 @@ class Scan:
         self.suppression_window = env_number("SUPPRESSION_EXPIRY_WARN_DAYS", "30")
         self.epoch_window = env_number("SECURITY_EPOCH_STALE_DAYS", "45")
         self.slurm_eol_window = env_number("PCS_SLURM_EOL_WARN_DAYS", "180")
+        _, cooldown = env_number("DEPS_SCAN_COOLDOWN_DAYS", COOLDOWN_DAYS_DEFAULT)
+        #: A value that is not a whole number of days reads as the default.
+        self.cooldown_days = (
+            cooldown if cooldown is not None and cooldown >= 0 else int(COOLDOWN_DAYS_DEFAULT)
+        )
+        #: JSON Simple API pages by PEP 503 name, shared by the Python and deprecation checks.
+        self.pypi_pages: dict[str, lib.Completed] = {}
         self.python_outdated: list[Any] | None = None
         self.chart_value_images = ""
         self.hyperpod_newest_k8s = ""
@@ -761,10 +781,7 @@ class Scan:
         """Take every row a registry hold covers out of its surface's drift, once every section ran."""
         for title in HOLDABLE_SURFACES:
             surface = self.surfaces.get(title)
-            if surface is None or not self.registry_holds(title):
-                continue
-            if title == "Python Packages":
-                self._hold_python(surface)
+            if surface is None or title in COOLDOWN_SURFACES or not self.registry_holds(title):
                 continue
             # A row the toolchain already holds can be in the registry too,
             # which keeps that registry hold from reading as stale.
@@ -793,23 +810,6 @@ class Scan:
         return row[columns[0]], [
             row[name] for name in columns if name in OFFER_COLUMNS and row[name]
         ]
-
-    def _hold_python(self, surface: Surface) -> None:
-        """The Python rows a hold covers leave ``python_outdated`` and the surface's count."""
-        kept: list[Any] = []
-        for entry in self.python_outdated or []:
-            if isinstance(entry, dict):
-                name, current, latest = (
-                    jq_interpolate(entry.get(key)) for key in ("name", "version", "latest_version")
-                )
-                hold, _ = self.hold_for("Python Packages", name, [latest])
-                if hold is not None:
-                    say(f"  Python Packages: {name} {latest} is held ({hold.version})")
-                    surface.held.append((f"{name}|{current}|{latest}", hold))
-                    continue
-            kept.append(entry)
-        self.python_outdated = kept
-        surface.fixed_count = len(kept)
 
     def dependency_holds(self) -> None:
         """The hold registry itself: entries that are not holds, holds past their review date, holds no row matched.
@@ -860,8 +860,9 @@ class Scan:
             )
 
     def hold_counts(self, surface: Surface) -> list[str]:
-        """``["2 held"]``: what a surface does not count as drift, for the summaries."""
-        return [f"{len(surface.held)} held"] if surface.held else []
+        """``["2 held", "1 cooling down"]``: what a surface does not count as drift, for the summaries."""
+        counts = [f"{len(surface.held)} held"] if surface.held else []
+        return counts + ([f"{len(surface.cooling)} cooling down"] if surface.cooling else [])
 
     # -- Python packages -----------------------------------------------------
 
@@ -875,7 +876,9 @@ class Scan:
         pip (it resolves them inside build isolation), so each exact one is
         compared with its PyPI release here.
         """
-        surface = self.surface("Python Packages", ROUTINE, "name|current|latest")
+        surface = self.surface(
+            "Python Packages", ROUTINE, "name|current|latest|newest|newest_age_days"
+        )
         say("=== Checking for outdated Python dependencies ===")
         extras = ",".join(lib.extract_python_extras("pyproject.toml"))
         if not extras:
@@ -913,9 +916,137 @@ class Scan:
             f"Found {len(outdated)} outdated Python package(s) (direct dependencies only — "
             "transitive bumps are upstream's job)"
         )
-        self.python_outdated = outdated
-        for line in self._render_outdated("  - {name}: {version} -> {latest_version}"):
+        self.python_outdated = self._cooled_python(surface, outdated)
+        surface.fixed_count = len(self.python_outdated)
+        for line in self._render_outdated("  - {name}: {version} -> {latest_version}{newer}"):
             say(line)
+
+    def _cooled_python(self, surface: Surface, outdated: list[Any]) -> list[Any]:
+        """pip's outdated entries once the cooldown and the holds have chosen each one's release.
+
+        An entry proposes the newest release at least the cooldown old that no
+        hold covers (``latest_version``), with a newer one still cooling down
+        named beside it; an entry with only young releases is cooling down and
+        one with only held releases is held, neither of them drift. Entries
+        pip wrote in another shape pass through as they came.
+        """
+        kept: list[Any] = []
+        for entry in outdated:
+            if not isinstance(entry, dict):
+                kept.append(entry)
+                continue
+            name, current, latest = (
+                jq_interpolate(entry.get(key)) for key in ("name", "version", "latest_version")
+            )
+            page = self.pypi_page(name)
+            releases = lib.pypi_release_times(page.stdout) if page.ok else None
+            choice, hold = self.release_choice(
+                "Python Packages",
+                name,
+                current,
+                latest,
+                releases,
+                f"PyPI release-time lookup failed for {name} (pypi.org/simple/{lib.pep503(name)}/).",
+            )
+            age = str(choice.newest_age) if choice.newest else ""
+            if choice.proposal:
+                proposed = {
+                    **entry,
+                    "latest_version": choice.proposal,
+                    "newest": choice.newest,
+                    "newest_age_days": age,
+                }
+                if hold is not None:
+                    proposed["hold"] = hold.record()
+                    line = f"{name}|{current}|{choice.proposal}|{choice.newest}|{age}"
+                    surface.noted.append((line, hold))
+                kept.append(proposed)
+            else:
+                self._not_proposed(surface, f"{name}|{current}", choice, hold, latest)
+        return kept
+
+    def _not_proposed(
+        self,
+        surface: Surface,
+        head: str,
+        choice: lib.ReleaseChoice,
+        hold: lib.Hold | None,
+        latest: str,
+    ) -> None:
+        """A pin with nothing to propose: cooling down, held, or (an inconsistent answer) incomplete.
+
+        ``head`` is the row's fields up to and including ``current``.
+        """
+        if choice.newest:
+            say(
+                f"  {surface.title}: {head.replace('|', ' ')} -> {choice.newest} is cooling down "
+                f"({choice.newest_age} day(s) old)"
+            )
+            surface.cooling.append(f"{head}||{choice.newest}|{choice.newest_age}")
+        elif hold is not None:
+            say(
+                f"  {surface.title}: {head.replace('|', ' ')} -> {choice.held[0]} is held ({hold.version})"
+            )
+            surface.held.append((f"{head}|{choice.held[0]}||", hold))
+        else:
+            self.incomplete(
+                f"{surface.title}: the registry lists no release newer than {head.replace('|', ' ')} up to {latest}."
+            )
+
+    def pypi_page(self, name: str) -> lib.Completed:
+        """One project's JSON Simple API page, read once per scan (a page that failed is read again)."""
+        key = lib.pep503(name)
+        page = self.pypi_pages.get(key)
+        if page is None:
+            page = lib.pypi_simple_page(name)
+            if page.ok:
+                self.pypi_pages[key] = page
+        return page
+
+    def release_choice(
+        self,
+        title: str,
+        subject: str,
+        current: str,
+        latest: str,
+        releases: dict[str, datetime.datetime | None] | None,
+        failure: str,
+    ) -> tuple[lib.ReleaseChoice, lib.Hold | None]:
+        """The release the cooldown and the registry holds leave one pin, and the hold it met.
+
+        Releases a list could not be read for, or that it dates no release of,
+        are an incomplete lookup; the pin's newest release is then proposed
+        unchecked, unless a hold covers it.
+        """
+        holds = [hold for hold in self.registry_holds(title) if hold.subject == subject]
+
+        def covered(version: str) -> bool:
+            return any(hold.covers(version) for hold in holds)
+
+        choice = lib.ReleaseChoice(undated=(latest,))
+        if releases is None:
+            self.incomplete(failure)
+        else:
+            choice = lib.choose_release(
+                current,
+                latest,
+                releases,
+                now=datetime.datetime.now(datetime.UTC),
+                cooldown_days=self.cooldown_days,
+                covered=covered,
+            )
+            if choice.undated:
+                self.incomplete(
+                    f"{title}: the registry gives no release time for {subject} {', '.join(choice.undated)}."
+                )
+        if choice.undated:
+            choice = (
+                lib.ReleaseChoice(held=(latest,)) if covered(latest) else lib.ReleaseChoice(latest)
+            )
+        hold = next((hold for hold in holds if any(map(hold.covers, choice.held))), None)
+        if hold is not None:
+            self.matched_holds.add(hold)
+        return choice, hold
 
     def _build_system_lines(self) -> list[str]:
         pins = joined(lib.extract_build_system_pins("pyproject.toml"))
@@ -958,6 +1089,11 @@ class Scan:
                 key: jq_interpolate((entry or {}).get(key))
                 for key in ("name", "version", "latest_version")
             }
+            # A newer release still cooling down rides beside the proposal.
+            newest = (entry or {}).get("newest") or ""
+            age = (entry or {}).get("newest_age_days") or ""
+            fields["newer"] = f" (newest {newest} is {age} day(s) old)" if newest else ""
+            fields["cooling"] = f"{newest} ({age} day(s) old)" if newest else "—"
             lines.append(template.format(**fields))
         return lines
 
@@ -965,7 +1101,9 @@ class Scan:
 
     def npm_packages(self) -> None:
         """Exact direct pins of every repository-owned npm graph against npm's ``latest``."""
-        surface = self.surface("npm Packages", ROUTINE, "graph|package|current|latest")
+        surface = self.surface(
+            "npm Packages", ROUTINE, "package|graph|current|latest|newest|newest_age_days"
+        )
         say("", "=== Checking for outdated npm packages ===")
         dirs = joined(lib.list_npm_package_dirs("."))
         if not dirs:
@@ -990,12 +1128,36 @@ class Scan:
                     )
                     continue
                 if lib.compare_semver(version, latest) == "newer":
-                    say(f"  - {package_dir}: {name} {version} -> {latest}")
-                    surface.results.add(f"{package_dir}|{name}|{version}|{latest}")
+                    self._npm_row(surface, package_dir, name, version, latest)
         if surface.count == 0:
             say("All npm direct dependencies are up to date.")
         else:
             say(f"Found {surface.count} outdated npm package pin(s) across the owned graphs")
+
+    def _npm_row(
+        self, surface: Surface, package_dir: str, name: str, version: str, latest: str
+    ) -> None:
+        """One pin behind npm's ``latest``: the release the cooldown and the holds leave it, if any."""
+        document = lib.npm_packument(name)
+        releases = lib.npm_release_times(document.stdout) if document.ok else None
+        choice, hold = self.release_choice(
+            "npm Packages",
+            name,
+            version,
+            latest,
+            releases,
+            f"npm release-time lookup failed for {name} (registry.npmjs.org).",
+        )
+        if not choice.proposal:
+            self._not_proposed(surface, f"{name}|{package_dir}|{version}", choice, hold, latest)
+            return
+        age = str(choice.newest_age) if choice.newest else ""
+        newer = f" (newest {choice.newest} is {age} day(s) old)" if choice.newest else ""
+        say(f"  - {package_dir}: {name} {version} -> {choice.proposal}{newer}")
+        line = f"{name}|{package_dir}|{version}|{choice.proposal}|{choice.newest}|{age}"
+        surface.results.add(line)
+        if hold is not None:
+            surface.noted.append((line, hold))
 
     # -- Docker images -------------------------------------------------------
 
@@ -1306,7 +1468,7 @@ class Scan:
             return
         direct = set(lib.extract_direct_python_deps("pyproject.toml"))
         for name, version, parents in pins:
-            page = lib.pypi_simple_page(name)
+            page = self.pypi_page(name)
             status = lib.pypi_release_status(page.stdout, version) if page.ok else None
             if status is None:
                 self.incomplete(f"PyPI project status lookup failed for {name}.")
@@ -3322,6 +3484,7 @@ class Scan:
                 say(f"{label}{surface.count}" + (f" ({notes})" if notes else ""))
         say(f"Incomplete lookups:       {sum(1 for reason in self.unique_reasons() if reason)}")
         say(f"Held updates:             {sum(len(s.held) for s in self.surfaces.values())}")
+        say(f"Cooling down:             {sum(len(s.cooling) for s in self.surfaces.values())}")
 
     def findings_record(self, title: str) -> dict[str, Any]:
         """One surface record of the findings document, its rows keyed by column."""
@@ -3333,12 +3496,17 @@ class Scan:
                 for line, hold in surface.held
             ]
         }
+        if title in COOLDOWN_SURFACES:
+            extra["cooling_down"] = [self.keyed_row(title, line) for line in surface.cooling]
         if title == "Python Packages":
             findings: Any = [
                 {
                     "name": entry.get("name"),
                     "current": entry.get("version"),
                     "latest": entry.get("latest_version"),
+                    "newest": entry.get("newest", ""),
+                    "newest_age_days": entry.get("newest_age_days", ""),
+                    **({"hold": entry["hold"]} if "hold" in entry else {}),
                 }
                 for entry in (self.python_outdated or [])
                 if isinstance(entry, dict)
@@ -3388,20 +3556,23 @@ class Scan:
             notes.append(f"Incomplete checks: {self.joined_reasons()}")
         skip_notes = "; ".join(notes)
         held = sum(len(surface.held) for surface in self.surfaces.values())
+        cooling = sum(len(surface.cooling) for surface in self.surfaces.values())
         message = (
             "All dependencies are up to date."
             if complete
             else "No drift was found in completed checks, but the scan is incomplete."
         )
-        if complete and held:
-            message = f"All dependencies are up to date, apart from {held} held update(s)."
+        apart = [f"{held} held update(s)"] if held else []
+        apart += [f"{cooling} release(s) cooling down"] if cooling else []
+        if complete and apart:
+            message = f"All dependencies are up to date, apart from {' and '.join(apart)}."
         say(message)
         summary = f"# Dependency Update Report\n\n{message}\n"
         if skip_notes:
             summary += f"\n_Incomplete or skipped checks: {skip_notes}_\n"
         # The rolling issue closes on a run like this one, so the held rows
         # are named where the run is read: the job summary.
-        held_section = self.held_section()
+        held_section = self.held_section() + self.cooling_section()
         if held_section:
             summary += f"\n{held_section}"
         append_output("GITHUB_STEP_SUMMARY", summary)
@@ -3456,7 +3627,7 @@ class Scan:
         for title, render in self.section_renderers():
             if self.surfaces[title].count > 0:
                 text += render()
-        text += self.held_section()
+        text += self.held_section() + self.cooling_section()
         text += "\n".join([*self.skipped_block(), *self.action_required(findings_path)]) + "\n"
         return text
 
@@ -3503,6 +3674,33 @@ class Scan:
             )
         if noted:
             lines.append("")
+        return "\n".join(lines) + "\n"
+
+    def cooling_section(self) -> str:
+        """``## Cooling Down``: pins whose newer releases are all younger than the cooldown; "" for none."""
+        rows = []
+        for title in COOLDOWN_SURFACES:
+            for line in self.surfaces[title].cooling:
+                row = self.keyed_row(title, line)
+                package = row[next(iter(row))]
+                where = f" (`{row['graph']}`)" if "graph" in row else ""
+                rows.append(
+                    f"{title}|`{package}`{where}|{row['current']}|{row['newest']}|{row['newest_age_days']}"
+                )
+        if not rows:
+            return ""
+        lines = [
+            "## Cooling Down",
+            "",
+            f"Newer releases younger than the {self.cooldown_days}-day cooldown",
+            "(`DEPS_SCAN_COOLDOWN_DAYS`, Dependabot's `cooldown` in `.github/dependabot.yml`),",
+            "so not proposed yet and not counted as drift: a release that turns out broken",
+            "or compromised is usually pulled within days. A later scan proposes each one",
+            "once it is old enough; take one sooner only for a fix you need now.",
+            "",
+            *emit_md_table("Surface|Package|Current|Newest|Age (days)", rows),
+            "",
+        ]
         return "\n".join(lines) + "\n"
 
     def _held_row(self, title: str, line: str, hold: lib.Hold) -> str:
@@ -3605,10 +3803,14 @@ class Scan:
             "is excluded — those versions are controlled by upstream pins and bumping",
             "them ourselves either no-ops or breaks the resolver).",
             "",
-            "| Package | Current | Latest | Ref |",
-            "|---------|---------|--------|-----|",
+            "**Latest** is the newest release at least the cooldown old",
+            f"({self.cooldown_days} days, `DEPS_SCAN_COOLDOWN_DAYS`, Dependabot's `cooldown`) that",
+            "no hold covers; **Newer, cooling down** is a newer one still inside it.",
+            "",
+            "| Package | Current | Latest | Newer, cooling down | Ref |",
+            "|---------|---------|--------|---------------------|-----|",
             *self._render_outdated(
-                "| {name} | {version} | {latest_version} | [PyPI](https://pypi.org/project/{name}/) |"
+                "| {name} | {version} | {latest_version} | {cooling} | [PyPI](https://pypi.org/project/{name}/) |"
             ),
             "",
         ]
@@ -3640,8 +3842,11 @@ class Scan:
     def md_npm(self) -> str:
         rows = self.displayed(
             "npm Packages",
-            4,
-            lambda f: f"`{f[0]}`|{f[1]}|{f[2]}|{f[3]}|[npm](https://www.npmjs.com/package/{f[1]})",
+            6,
+            lambda f: (
+                f"`{f[1]}`|{f[0]}|{f[2]}|{f[3]}|{f'{f[4]} ({f[5]} day(s) old)' if f[4] else '—'}|"
+                f"[npm](https://www.npmjs.com/package/{f[0]})"
+            ),
         )
         return _table_section(
             "npm Packages",
@@ -3649,10 +3854,11 @@ class Scan:
                 "Exact direct pins in every repository-owned `package.json` (the root",
                 "tooling graph and `lambda/inference-streaming-proxy`), compared against",
                 "each package's `latest` dist-tag. Transitives are excluded — those are",
-                "controlled by the lockfiles. Bump the pin, then regenerate the graph's",
-                "`package-lock.json` with the pinned npm.",
+                "controlled by the lockfiles. **Latest** is the newest release at least the",
+                f"cooldown old ({self.cooldown_days} days) that no hold covers. Bump the pin, then",
+                "regenerate the graph's `package-lock.json` with the pinned npm.",
             ],
-            "Graph|Package|Current|Latest|Ref",
+            "Graph|Package|Current|Latest|Newer, cooling down|Ref",
             rows,
         )
 

@@ -18,6 +18,7 @@ command line.
 from __future__ import annotations
 
 import ast
+import datetime
 import hashlib
 import json
 import os
@@ -4964,3 +4965,123 @@ def test_cdk_validator_engine_versions_is_none_for_anything_it_cannot_read(
     monkeypatch.delattr(compression, "zstd", raising=False)
     monkeypatch.setitem(sys.modules, "compression.zstd", None)
     assert lib.cdk_validator_engine_versions(good) is None
+
+
+# ── release ages: the cooldown ──────────────────────────────────────────────
+
+
+def test_release_time_reads_iso_times_as_aware_datetimes() -> None:
+    utc = datetime.UTC
+    assert lib.release_time("2026-12-21T09:57:24.377179Z") == datetime.datetime(
+        2026, 12, 21, 9, 57, 24, 377179, tzinfo=utc
+    )
+    assert lib.release_time("2026-12-21T10:00:00+01:00") == datetime.datetime(
+        2026, 12, 21, 9, 0, tzinfo=utc
+    )
+    assert lib.release_time("2026-12-21T09:00:00") == datetime.datetime(
+        2026, 12, 21, 9, 0, tzinfo=utc
+    )
+    assert lib.release_time("yesterday") is None
+    assert lib.release_time(1766311044) is None
+
+
+def test_pypi_release_times_dates_each_final_unyanked_release_by_its_first_upload() -> None:
+    files = [
+        {"filename": "pyarrow-27.0.0-cp314-cp314-manylinux_2_28_x86_64.whl", "upload-time": "2026-12-21T10:00:00Z"},
+        {"filename": "pyarrow-27.0.0.tar.gz", "upload-time": "2026-12-21T09:00:00Z"},
+        {"filename": "pyarrow-27.0.0-cp315-cp315-win_amd64.whl"},
+        {"filename": "pyarrow-26.0.2.tar.gz"},
+        {"filename": "pyarrow-26.0.3.tar.gz", "yanked": "broken", "upload-time": "2026-12-01T00:00:00Z"},
+        {"filename": "pyarrow-28.0.0rc1.tar.gz", "upload-time": "2026-12-22T00:00:00Z"},
+        {"filename": "pyarrow-26.0.1.post1.tar.gz", "upload-time": "2026-11-01T00:00:00Z", "yanked": False},
+        {"filename": "notes.txt"},
+        "not a file",
+    ]  # fmt: skip
+    times = lib.pypi_release_times(json.dumps({"files": files}))
+    assert times == {
+        "27.0.0": datetime.datetime(2026, 12, 21, 9, 0, tzinfo=datetime.UTC),
+        "26.0.2": None,
+        "26.0.1.post1": datetime.datetime(2026, 11, 1, tzinfo=datetime.UTC),
+    }
+    assert lib.pypi_release_times("<html>") is None
+    assert lib.pypi_release_times('{"files": {}}') is None
+    assert lib.pypi_release_times("[]") is None
+
+
+def test_npm_packument_asks_for_the_full_document_compressed(
+    url_curl: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answer(monkeypatch, **{"client-ssm": '{"name": "x"}'})
+    assert lib.npm_packument("@aws-sdk/client-ssm").stdout == '{"name": "x"}'
+    assert logged(url_curl) == [
+        [
+            "-fsSL", "--compressed", "--max-time", "30", *lib.SCAN_CURL_RETRY,
+            "https://registry.npmjs.org/@aws-sdk%2Fclient-ssm",
+        ]
+    ]  # fmt: skip
+
+
+def test_npm_release_times_dates_each_final_undeprecated_version() -> None:
+    document = {
+        "versions": {
+            "2.1151.0": {"version": "2.1151.0"},
+            "2.1150.0": {"version": "2.1150.0", "deprecated": "use 2.1151.0"},
+            "2.1152.0-rc.1": {"version": "2.1152.0-rc.1"},
+            "2.1149.0": "not a manifest",
+            "2.1148.0": {},
+        },
+        "time": {"created": "2020-01-01T00:00:00Z", "2.1151.0": "2026-12-20T00:00:00.000Z", "2.1149.0": "x"},
+    }  # fmt: skip
+    assert lib.npm_release_times(json.dumps(document)) == {
+        "2.1151.0": datetime.datetime(2026, 12, 20, tzinfo=datetime.UTC),
+        "2.1149.0": None,
+        "2.1148.0": None,
+    }
+    for body in ("nope", "[]", '{"versions": {}}', '{"versions": [], "time": {}}'):
+        assert lib.npm_release_times(body) is None
+
+
+def _at(days_ago: float) -> datetime.datetime:
+    return NOW - datetime.timedelta(days=days_ago)
+
+
+NOW = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+
+
+def test_choose_release_proposes_the_newest_release_old_enough_and_names_a_younger_one() -> None:
+    releases = {
+        "1.0.0": _at(90),
+        "1.1.0": _at(30),
+        "1.2.0": _at(8),
+        "1.3.0": _at(2),
+        "2.0.0": _at(1),
+    }
+
+    def choose(latest: str = "1.3.0", days: int = 7, held: str = "") -> Any:
+        return lib.choose_release(
+            "1.0.0",
+            latest,
+            releases,
+            now=NOW,
+            cooldown_days=days,
+            covered=lambda version: bool(held) and version.startswith(held),
+        )
+
+    # 2.0.0 is newer than the registry's latest, so it is never considered.
+    assert choose() == lib.ReleaseChoice("1.2.0", "1.3.0", 2)
+    assert choose(days=1) == lib.ReleaseChoice("1.3.0")
+    assert choose(days=0, latest="1.2.0") == lib.ReleaseChoice("1.2.0")
+    assert choose(days=60) == lib.ReleaseChoice("", "1.3.0", 2)
+    # A held release is passed over: the next one is proposed, the hold noted.
+    assert choose(held="1.2") == lib.ReleaseChoice("1.1.0", "1.3.0", 2, ("1.2.0",))
+    assert choose(held="1.") == lib.ReleaseChoice(held=("1.3.0", "1.2.0", "1.1.0"))
+    # A release without a time leaves the choice unmade.
+    releases["1.2.0"] = None
+    assert choose() == lib.ReleaseChoice(undated=("1.2.0",))
+    assert choose(held="1.2") == lib.ReleaseChoice("1.1.0", "1.3.0", 2, ("1.2.0",))
+    assert (
+        lib.choose_release(
+            "9.0.0", "9.1.0", releases, now=NOW, cooldown_days=7, covered=lambda _version: False
+        )
+        == lib.ReleaseChoice()
+    )
