@@ -186,7 +186,7 @@ Claude model precedence is:
 2. `GCO_AUTOPILOT_MODEL`
 3. `context.bedrock.claude_code_default_model_id`
 
-The shipped default is the global Claude Opus 5.5 inference profile. A non-Claude
+The shipped default is the global Claude Opus 5.6 inference profile. A non-Claude
 ID is allowed with a warning because Claude Code is tuned for Claude models.
 `--small-fast-model` and `GCO_AUTOPILOT_SMALL_FAST_MODEL` optionally select a
 background model for Claude Code (and map onto OpenCode's `small_model`, below).

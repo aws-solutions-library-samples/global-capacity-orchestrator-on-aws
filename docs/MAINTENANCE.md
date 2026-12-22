@@ -615,10 +615,10 @@ pull request; see [Dependabot](../.github/CI.md#dependabot) for the split.
 
 GCO's two optional, advisory Bedrock features — Mission sampling (`gco mission
 ...`) and the capacity advisor (`gco capacity ai-recommend` / `predict` and the
-`ai_recommend` MCP tool) — default to **Anthropic Claude Opus 5.5** through its
-global cross-Region inference profile (`global.anthropic.claude-opus-5-5`). The
+`ai_recommend` MCP tool) — default to **Anthropic Claude Opus 5.6** through its
+global cross-Region inference profile (`global.anthropic.claude-opus-5-6`). The
 model id and reasoning preference have one checked-in source: `cdk.json`
-`context.bedrock`, whose stock `generation_reasoning.effort` is `high` (Opus 5.5
+`context.bedrock`, whose stock `generation_reasoning.effort` is `high` (Opus 5.6
 always thinks adaptively; the effort level is its only reasoning control). Mission
 sampling and the capacity advisor resolve both
 values through the lightweight `gco.bedrock` module; the same file is shipped
@@ -733,7 +733,9 @@ Mission refused its first two captures (2026-11-30) with `tool_name_reference_no
 The validator now accepts a read of one result that runs only after a literal tool-name pin on it, and the third capture passed all three directives (`tests/fixtures/scaffold_responses/global_openai_gpt_6_2_sol.json`).
 Codex 0.171.0 and later list 6.2 Sol with `xhigh`, so the effort stays.
 
-Held on 2026-11-30 (the scan reports it again until it moves):
+The Mission, capacity-advisor and Claude Code defaults moved from `global.anthropic.claude-opus-5-5` to `global.anthropic.claude-opus-5-6` on 2026-12-22.
+Opus 5.6 took adaptive thinking with `output_config.effort` and refused `thinking.type = "disabled"`, `temperature` and `topP`, so it joined both Claude allowlists in `gco/bedrock.py`, and its Mission capture passed all three directives (`tests/fixtures/scaffold_responses/global_anthropic_claude_opus_5_6.json`).
+Held on 2026-11-30, and again on 2026-12-22 (the scan reports it again until it moves):
 `global.moonshotai.kimi-k3.1` (Kimi K3.1 Pro - Highspeed) was throttled on its first call because the validation account's tokens-per-minute quota for it is 0, so the OpenCode default stays on `global.moonshotai.kimi-k3` until the quota is raised.
 When it moves, add `moonshotai.kimi-k3.1` to the Moonshot `temperature` allowlist in `gco/bedrock.py` (models.dev marks it `temperature: false`).
 Its list price is a third higher than K3's, and AWS documents a Converse failure when earlier turns' reasoning is replayed.

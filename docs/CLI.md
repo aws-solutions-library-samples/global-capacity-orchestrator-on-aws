@@ -1181,7 +1181,7 @@ instance type once aliases are expanded (`p5` is `p5.48xlarge`; an `ml.` HyperPo
 type or `gb200` is refused) or not a Region name exits 2.
 
 The data is analyzed by the Bedrock model selected by `cdk.json`
-`context.bedrock.capacity_advisor_default_model_id` (Anthropic Claude Opus 5.5's
+`context.bedrock.capacity_advisor_default_model_id` (Anthropic Claude Opus 5.6's
 global inference profile in the stock configuration). The stock
 `context.bedrock.generation_reasoning.effort=high` runs Claude adaptive thinking at
 `high` effort; reasoning tokens are billed as output and can materially
@@ -8998,7 +8998,7 @@ gco stacks bedrock [OPTIONS] COMMAND [ARGS]...
 
 ```bash
 gco stacks bedrock show
-gco stacks bedrock set-mission-model global.anthropic.claude-opus-5-5 -y
+gco stacks bedrock set-mission-model global.anthropic.claude-opus-5-6 -y
 gco stacks bedrock set-capacity-advisor-model us.amazon.nova-2-lite-v1:0 -y
 gco stacks bedrock set-claude-code-model us.anthropic.claude-sonnet-4-6 -y
 gco stacks bedrock set-codex-model global.openai.gpt-6.2-sol -y
@@ -11349,7 +11349,7 @@ Set any threshold to `-1` to disable that health check. This is useful when runn
 | `GCO_ENABLE_ALL_TOOLS` | Umbrella flag that satisfies every per-tool gate including `GCO_ENABLE_MISSION` and `GCO_ENABLE_SWARM`. |
 | *(CLI container)* | The gco-dev `gco` function forwards every `GCO_ENABLE_*` flag, the `GCO_MISSION_*` settings and the variables in this table except the host-path ones into its container, but only once `./scripts/install-cli-container.sh` has been re-run on v9.6.1 or later; see [Troubleshooting](TROUBLESHOOTING.md#cli-container-ignores-an-exported-gco_enable_-flag). |
 | `GCO_MISSION_STATE_BACKEND` | Persistence backend for sessions (`filesystem` or `dynamodb`). Unrecognised values fall back to filesystem with a one-line warning. |
-| `GCO_MISSION_BEDROCK_MODEL_ID` | Override the `cdk.json` `context.bedrock.mission_default_model_id` used by the CLI sampling backend (stock value: Anthropic Claude Opus 5.5, `global.anthropic.claude-opus-5-5`). Explicit overrides do not inherit the stock `generation_reasoning.effort=high` field. See [Customization → Bedrock Model Selection](CUSTOMIZATION.md#bedrock-model-selection). |
+| `GCO_MISSION_BEDROCK_MODEL_ID` | Override the `cdk.json` `context.bedrock.mission_default_model_id` used by the CLI sampling backend (stock value: Anthropic Claude Opus 5.6, `global.anthropic.claude-opus-5-6`). Explicit overrides do not inherit the stock `generation_reasoning.effort=high` field. See [Customization → Bedrock Model Selection](CUSTOMIZATION.md#bedrock-model-selection). |
 | `GCO_MISSION_BEDROCK_REGION` | Override the default Bedrock region (`us-east-1`). |
 
 ## Examples
