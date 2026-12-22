@@ -3934,6 +3934,9 @@ def test_the_committed_agent_manifest_runs_upstreams_daemonsets(in_repo: Path) -
         for accelerator in lib.HMA_ACCELERATED_DAEMONSETS.values()
     } == lib.HMA_ACCELERATED_DAEMONSETS
     assert set(lib.HMA_ACCELERATED_DAEMONSETS) < set(daemonsets)
+    # They select on the label, so the copy keeps no instance-type list.
+    manifest = (in_repo / HMA_MANIFEST).read_text(encoding="utf-8")
+    assert all(lib.hma_instance_types(manifest, daemonset) == [] for daemonset in daemonsets)
 
 
 def test_extract_hma_catalog_families_reads_the_families_by_path(

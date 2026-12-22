@@ -61,6 +61,7 @@ from gco.gateway_health_check_config import (
     GATEWAY_HEALTH_CHECK_TOKENS,
     render_gateway_health_check_defaults,
 )
+from gco.hyperpod_accelerators import ACCELERATOR_LABEL, ACCELERATOR_VALUES, AGENT_DAEMONSETS
 
 
 def _fully_enabled_replacements(manifests_dir: Path) -> dict[str, str]:
@@ -4054,13 +4055,18 @@ class TestQueueingCustomObjectMapConsistency:
         ]
 
     def test_health_monitoring_agents_cover_every_hyperpod_node_once(self) -> None:
-        """One agent DaemonSet per HyperPod node class, each hardened as the header says.
+        """One agent DaemonSet per value of the accelerator label, each hardened as the header says.
 
-        HyperPod's chart (agent 1.0.3557.0 on) runs the agent on NVIDIA types,
-        on Neuron types and on every other HyperPod type; the third
-        DaemonSet's NotIn list must be exactly the other two lists, or a node
-        runs two agents or none. All three share the host network and PID
-        namespaces for the agent's node checker and keep the rest locked down.
+        HyperPod's chart (agent 1.0.3557.0 on) runs the agent on NVIDIA nodes,
+        on Neuron nodes and on every other HyperPod node, told apart by
+        instance-type lists. GCO's copy selects on the ``gco.aws/accelerator``
+        label each HyperPod node gets from its instance group instead, so no
+        list remains: each value is selected by exactly one DaemonSet, named as
+        gco/hyperpod_accelerators.py maps it, and the third DaemonSet's NotIn
+        set is exactly the other two In sets, so a node without the label runs
+        the non-accelerated agent rather than none. All three share the host
+        network and PID namespaces for the agent's node checker and keep the
+        rest locked down.
         """
         path = (
             Path(__file__).parent.parent
@@ -4077,25 +4083,41 @@ class TestQueueingCustomObjectMapConsistency:
             "health-monitoring-agent-non-nvidia",
             "health-monitoring-agent-non-accelerated",
         ]
+        assert list(daemonsets) == list(AGENT_DAEMONSETS.values())
 
         def terms(name: str) -> dict[str, tuple[str, list[str]]]:
             spec = daemonsets[name]["spec"]["template"]["spec"]
+            assert "nodeSelector" not in spec, name
             (term,) = spec["affinity"]["nodeAffinity"][
                 "requiredDuringSchedulingIgnoredDuringExecution"
             ]["nodeSelectorTerms"]
             return {e["key"]: (e["operator"], e["values"]) for e in term["matchExpressions"]}
 
-        nvidia = terms("health-monitoring-agent")
-        neuron = terms("health-monitoring-agent-non-nvidia")
-        other = terms("health-monitoring-agent-non-accelerated")
-        for selector in (nvidia, neuron, other):
-            assert selector["gco.aws/capacity-provider"] == ("In", ["hyperpod"])
-        assert nvidia["node.kubernetes.io/instance-type"][0] == "In"
-        assert neuron["node.kubernetes.io/instance-type"][0] == "In"
-        nvidia_types = nvidia["node.kubernetes.io/instance-type"][1]
-        neuron_types = neuron["node.kubernetes.io/instance-type"][1]
-        assert not set(nvidia_types) & set(neuron_types)
-        assert other["node.kubernetes.io/instance-type"] == ("NotIn", nvidia_types + neuron_types)
+        selectors = {name: terms(name) for name in daemonsets}
+        for name, selector in selectors.items():
+            # The capacity provider and the accelerator label, and no
+            # instance-type list.
+            assert set(selector) == {"gco.aws/capacity-provider", ACCELERATOR_LABEL}, name
+            assert selector["gco.aws/capacity-provider"] == ("In", ["hyperpod"]), name
+        nvidia = selectors["health-monitoring-agent"][ACCELERATOR_LABEL]
+        neuron = selectors["health-monitoring-agent-non-nvidia"][ACCELERATOR_LABEL]
+        other = selectors["health-monitoring-agent-non-accelerated"][ACCELERATOR_LABEL]
+        assert nvidia == ("In", ["nvidia"])
+        assert neuron == ("In", ["neuron"])
+        assert other == ("NotIn", nvidia[1] + neuron[1])
+
+        def selects(expression: tuple[str, list[str]], value: str | None) -> bool:
+            operator, values = expression
+            return value in values if operator == "In" else value not in values
+
+        # Every value of the label, and its absence, is selected exactly once.
+        for value in (*ACCELERATOR_VALUES, None):
+            chosen = [
+                name
+                for name, selector in selectors.items()
+                if selects(selector[ACCELERATOR_LABEL], value)
+            ]
+            assert chosen == [AGENT_DAEMONSETS[value or "none"]], value
 
         for name, daemonset in daemonsets.items():
             pod = daemonset["spec"]["template"]["spec"]

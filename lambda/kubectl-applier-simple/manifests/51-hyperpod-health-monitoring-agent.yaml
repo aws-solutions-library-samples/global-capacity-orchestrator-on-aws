@@ -25,17 +25,27 @@
 # (sagemaker.amazonaws.com/node-health-status) so the service can reboot or
 # replace it (NodeRecovery=Automatic).
 #
-# Three DaemonSets, as in HyperPod's own chart: one for the NVIDIA GPU
-# instance types, one for the Trainium/Inferentia types and one for every
-# other HyperPod instance type (CPU-only nodes), the last two with the NVIDIA
-# runtime hooks disabled. The third excludes both lists, so no node runs two
-# agents; keep its NotIn list the union of the other two lists
-# (tests/test_kubectl_applier.py holds them together). All three bind to
-# nodes labelled gco.aws/capacity-provider=hyperpod only, so they never land
-# on the EKS Auto Mode node pools, and tolerate every taint (the HyperPod
-# taint GCO sets, and the nodes' own pressure taints while unhealthy). The
-# image is the HyperPod team's per-Region ECR image, pinned in
-# gco/hyperpod_config.py ({{HYPERPOD_HMA_IMAGE}}).
+# Three DaemonSets, as in HyperPod's own chart: one for nodes with NVIDIA
+# GPUs, one for nodes with Trainium or Inferentia (AWS Neuron) devices and one
+# for every other HyperPod node (CPU-only instance groups), the last two with
+# the NVIDIA runtime hooks disabled. HyperPod's chart tells the nodes apart by
+# instance-type lists, because node affinity has no prefix match; this copy
+# selects on the gco.aws/accelerator label instead. GCO sets that label on
+# every HyperPod node through its instance group's KubernetesConfig.Labels:
+# nvidia, neuron or none, by the family of the group's instance type in
+# gco/config/accelerator_catalog.json (gco/hyperpod_accelerators.py). So no
+# instance-type list is kept here: a new GPU or Neuron family needs only its
+# catalog entry, which the monthly dependency scan already asks for (it
+# checks the family of every type HyperPod's chart lists against the
+# catalog). The third DaemonSet selects NotIn [nvidia, neuron], which also
+# matches a node without the label (one that joined before GCO set it, until
+# HyperPod applies it), so every HyperPod node runs exactly one agent
+# (tests/test_kubectl_applier.py holds the three selectors together). All
+# three bind to nodes labelled gco.aws/capacity-provider=hyperpod only, so
+# they never land on the EKS Auto Mode node pools, and tolerate every taint
+# (the HyperPod taint GCO sets, and the nodes' own pressure taints while
+# unhealthy). The image is the HyperPod team's per-Region ECR image, pinned
+# in gco/hyperpod_config.py ({{HYPERPOD_HMA_IMAGE}}).
 #
 # The agent reads the kernel ring buffer and the system logs from the host,
 # writes its own logs to the host's /var/log and checks the host's network
@@ -99,62 +109,9 @@ spec:
                   - key: gco.aws/capacity-provider
                     operator: In
                     values: ["hyperpod"]
-                  - key: node.kubernetes.io/instance-type
+                  - key: gco.aws/accelerator
                     operator: In
-                    values:
-                      - ml.p5en.48xlarge
-                      - ml.p5e.48xlarge
-                      - ml.p5.48xlarge
-                      - ml.p5.4xlarge
-                      - ml.p4d.24xlarge
-                      - ml.p4de.24xlarge
-                      - ml.g4dn.xlarge
-                      - ml.g4dn.2xlarge
-                      - ml.g4dn.4xlarge
-                      - ml.g4dn.8xlarge
-                      - ml.g4dn.12xlarge
-                      - ml.g4dn.16xlarge
-                      - ml.g5.xlarge
-                      - ml.g5.2xlarge
-                      - ml.g5.4xlarge
-                      - ml.g5.8xlarge
-                      - ml.g5.12xlarge
-                      - ml.g5.16xlarge
-                      - ml.g5.24xlarge
-                      - ml.g5.48xlarge
-                      - ml.g6.xlarge
-                      - ml.g6.2xlarge
-                      - ml.g6.4xlarge
-                      - ml.g6.8xlarge
-                      - ml.g6.16xlarge
-                      - ml.g6.12xlarge
-                      - ml.g6.24xlarge
-                      - ml.g6.48xlarge
-                      - ml.gr6.4xlarge
-                      - ml.gr6.8xlarge
-                      - ml.g6e.xlarge
-                      - ml.g6e.2xlarge
-                      - ml.g6e.4xlarge
-                      - ml.g6e.8xlarge
-                      - ml.g6e.16xlarge
-                      - ml.g6e.12xlarge
-                      - ml.g6e.24xlarge
-                      - ml.g6e.48xlarge
-                      - ml.g7.2xlarge
-                      - ml.g7.4xlarge
-                      - ml.g7.8xlarge
-                      - ml.g7.12xlarge
-                      - ml.g7.24xlarge
-                      - ml.g7.48xlarge
-                      - ml.g7e.2xlarge
-                      - ml.g7e.4xlarge
-                      - ml.g7e.8xlarge
-                      - ml.g7e.12xlarge
-                      - ml.g7e.24xlarge
-                      - ml.g7e.48xlarge
-                      - ml.p6-b200.48xlarge
-                      - ml.p6-b300.48xlarge
-                      - ml.p6e-gb200.36xlarge
+                    values: ["nvidia"]
       tolerations:
         - effect: NoSchedule
           operator: Exists
@@ -258,17 +215,9 @@ spec:
                   - key: gco.aws/capacity-provider
                     operator: In
                     values: ["hyperpod"]
-                  - key: node.kubernetes.io/instance-type
+                  - key: gco.aws/accelerator
                     operator: In
-                    values:
-                      - ml.inf2.xlarge
-                      - ml.inf2.8xlarge
-                      - ml.inf2.24xlarge
-                      - ml.inf2.48xlarge
-                      - ml.trn1.32xlarge
-                      - ml.trn1n.32xlarge
-                      - ml.trn2.3xlarge
-                      - ml.trn2.48xlarge
+                    values: ["neuron"]
       tolerations:
         - effect: NoSchedule
           operator: Exists
@@ -380,70 +329,9 @@ spec:
                   - key: gco.aws/capacity-provider
                     operator: In
                     values: ["hyperpod"]
-                  - key: node.kubernetes.io/instance-type
+                  - key: gco.aws/accelerator
                     operator: NotIn
-                    values:
-                      - ml.p5en.48xlarge
-                      - ml.p5e.48xlarge
-                      - ml.p5.48xlarge
-                      - ml.p5.4xlarge
-                      - ml.p4d.24xlarge
-                      - ml.p4de.24xlarge
-                      - ml.g4dn.xlarge
-                      - ml.g4dn.2xlarge
-                      - ml.g4dn.4xlarge
-                      - ml.g4dn.8xlarge
-                      - ml.g4dn.12xlarge
-                      - ml.g4dn.16xlarge
-                      - ml.g5.xlarge
-                      - ml.g5.2xlarge
-                      - ml.g5.4xlarge
-                      - ml.g5.8xlarge
-                      - ml.g5.12xlarge
-                      - ml.g5.16xlarge
-                      - ml.g5.24xlarge
-                      - ml.g5.48xlarge
-                      - ml.g6.xlarge
-                      - ml.g6.2xlarge
-                      - ml.g6.4xlarge
-                      - ml.g6.8xlarge
-                      - ml.g6.16xlarge
-                      - ml.g6.12xlarge
-                      - ml.g6.24xlarge
-                      - ml.g6.48xlarge
-                      - ml.gr6.4xlarge
-                      - ml.gr6.8xlarge
-                      - ml.g6e.xlarge
-                      - ml.g6e.2xlarge
-                      - ml.g6e.4xlarge
-                      - ml.g6e.8xlarge
-                      - ml.g6e.16xlarge
-                      - ml.g6e.12xlarge
-                      - ml.g6e.24xlarge
-                      - ml.g6e.48xlarge
-                      - ml.g7.2xlarge
-                      - ml.g7.4xlarge
-                      - ml.g7.8xlarge
-                      - ml.g7.12xlarge
-                      - ml.g7.24xlarge
-                      - ml.g7.48xlarge
-                      - ml.g7e.2xlarge
-                      - ml.g7e.4xlarge
-                      - ml.g7e.8xlarge
-                      - ml.g7e.12xlarge
-                      - ml.g7e.24xlarge
-                      - ml.g7e.48xlarge
-                      - ml.p6-b200.48xlarge
-                      - ml.p6-b300.48xlarge
-                      - ml.p6e-gb200.36xlarge
-                      - ml.inf2.xlarge
-                      - ml.inf2.8xlarge
-                      - ml.inf2.24xlarge
-                      - ml.inf2.48xlarge
-                      - ml.trn1.32xlarge
-                      - ml.trn1n.32xlarge
-                      - ml.trn2.3xlarge
-                      - ml.trn2.48xlarge
+                    values: ["nvidia", "neuron"]
       tolerations:
         - effect: NoSchedule
           operator: Exists

@@ -717,6 +717,24 @@ class TestHealthAgents:
         )
         assert kubectl.calls[1][5] == "app in (g4dn,gpu)"
 
+    def test_a_gpu_node_without_the_label_runs_the_cpu_agent_and_fails_by_name(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # A node HyperPod has not given the instance group's labels yet (an
+        # in-place deploy, before UpdateCluster reaches it) runs the
+        # non-accelerated agent; the check names the missing label and nothing
+        # else, so that agent is the one the manifest selects.
+        monkeypatch.setattr(checks_hyperpod, "_AGENT_TIMEOUT_SECONDS", 0)
+        unlabelled = _k8s_node("hyperpod-i-0abc", "ml.g4dn.xlarge", None)
+        pods = [_agent_pod("hyperpod-i-0abc", _CPU_AGENT), _healthy_agents()[1][1]]
+        kubectl = _FakeKubectl(([unlabelled, _CPU_K8S], pods))
+        with pytest.raises(checks_hyperpod.HyperpodValidationError) as excinfo:
+            checks_hyperpod.check_health_agents(_ctx(), _REGION, kubectl, expected_nodes=2)
+        assert str(excinfo.value) == (
+            f"{_REGION}: node hyperpod-i-0abc (ml.g4dn.xlarge) has no gco.aws/accelerator "
+            "label, expected nvidia: HyperPod has not applied the instance group's labels"
+        )
+
     def test_a_node_without_the_label_runs_the_cpu_agent_and_fails_by_name(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
