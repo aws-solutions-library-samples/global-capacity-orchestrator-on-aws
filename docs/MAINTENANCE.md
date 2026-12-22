@@ -562,6 +562,9 @@ To act on the report:
    Held on 2026-12-22: the `pytorch` default image stays on `2.15.0-cuda13.4-cudnn9-runtime`, so the scan's `2.16.0-cuda13.4-cudnn9-runtime` row recurs.
    It is the image of the `torch-distributed` runtime the pinned `kubeflow-trainer` chart ships, and Kubeflow Trainer v2.4.0 (the newest release) and its main branch still ship 2.15.0 there; `validate_helm_charts.py` fails while the pin and the runtime differ.
    Take 2.16 with the first `kubeflow-trainer` chart whose `torch-distributed` runtime ships it.
+   Held on 2026-12-22: Aurora PostgreSQL stays on 17.11 (`AURORA_POSTGRES_VERSION`), so the scan's 17.12 row recurs.
+   RDS lists 17.12 in every Region, but cfn-lint 1.64.0, the newest release and the version `unit:cdk:partitions` pins, does not, so its E9006 check fails the nag and partition jobs on the cluster's `EngineVersion`.
+   Take it with the first cfn-lint release that lists 17.12, moving `CFN_LINT_VERSION` in `.github/workflows/unit-tests.yml` in the same change.
 3. Regenerate the lock that belongs to the changed graph:
    - Python: regenerate `requirements-lock.txt` with the supported container
      workflow documented below.

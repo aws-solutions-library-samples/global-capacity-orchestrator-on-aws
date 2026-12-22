@@ -108,7 +108,6 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [The MCP submission tools take a Region or `auto_region`, and `stay_or_move` is new](#the-mcp-submission-tools-take-a-region-or-auto_region-and-stay_or_move-is-new)
   - [SageMaker HyperPod health-monitoring agent 1.0.3557.0](#sagemaker-hyperpod-health-monitoring-agent-1035570)
   - [EKS add-ons: EFS CSI driver 4, FSx CSI driver 1.12, metrics-server 0.9.2](#eks-add-ons-efs-csi-driver-4-fsx-csi-driver-112-metrics-server-092)
-  - [Aurora PostgreSQL 17.12](#aurora-postgresql-1712)
   - [The Bedrock defaults move to Claude Opus 5.6](#the-bedrock-defaults-move-to-claude-opus-56)
   - [AWS Load Balancer Controller 3.8.0](#aws-load-balancer-controller-380)
   - [cert-manager 1.22](#cert-manager-122)
@@ -2946,13 +2945,6 @@ The next deploy moves these EKS add-ons, and EKS updates each in place:
 - **`aws-fsx-csi-driver` v1.11.0-eksbuild.1 → v1.12.0-eksbuild.2**, a dependency and sidecar update; its pods roll once.
 - **`metrics-server` v0.9.1-eksbuild.2 → v0.9.2-eksbuild.1.** It still serves only `metrics.k8s.io/v1beta1`.
 - **With `hyperpod.enabled`:** `vpc-cni` v1.23.3-eksbuild.2 → v1.23.4-eksbuild.3 and `coredns` v1.14.7-eksbuild.35 → v1.14.7-eksbuild.48, and `kube-proxy` moves to the newer build for the cluster's minor (v1.37.0-eksbuild.49, v1.36.0-eksbuild.75 or v1.35.3-eksbuild.79); the `aws-node` and `kube-proxy` DaemonSets on the HyperPod nodes roll once.
-
-### Aurora PostgreSQL 17.12
-
-Since the release after v9.13.0.
-With the pgvector database on, the regional stack's Aurora PostgreSQL cluster moves from 17.11 to 17.12, a minor release of the same major.
-CloudFormation applies it as an in-place minor engine upgrade on the next deploy: the cluster restarts and is unavailable for a few minutes, and its data is kept.
-Take a manual snapshot first if you want a restore point.
 
 ### The Bedrock defaults move to Claude Opus 5.6
 

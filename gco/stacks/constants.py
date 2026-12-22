@@ -464,7 +464,7 @@ restriction. Keep in sync with the AWS EKS networking requirements doc.
 # ``aws rds describe-db-engine-versions`` monthly for newer releases
 # within the same major line.
 
-AURORA_POSTGRES_VERSION = "17.12"
+AURORA_POSTGRES_VERSION = "17.11"
 """Aurora PostgreSQL engine version, applied via ``rds.AuroraPostgresEngineVersion.of()``.
 
 A plain ``major.minor`` string rather than a CDK enum name: enum members lag
