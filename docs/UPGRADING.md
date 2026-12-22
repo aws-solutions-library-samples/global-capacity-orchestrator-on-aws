@@ -3093,6 +3093,7 @@ An in-place `gco stacks deploy-all` changes running deployments in these ways:
   An upload that fails now fails the Job: AWS CLI 2.44.5 fixed `aws s3 cp` exiting 0 after some failed uploads.
 - **A Ray 2.61 client needs `RAY_AUTH_MODE=disabled` for the example cluster.** The RayCluster example moves to `rayproject/ray:2.61.0`, and Ray 2.61 turns token authentication on by default; the KubeRay 1.8.0 operator turns it off on a RayCluster without `spec.authOptions`, such as the example, so run `ray job submit` against it with `RAY_AUTH_MODE=disabled` ([KUBERAY.md](KUBERAY.md)).
   A RayCluster you already run keeps its image.
+
 ### `gco autopilot --engine opencode` starts again with Kimi K3
 
 Since the release after v9.13.0.
