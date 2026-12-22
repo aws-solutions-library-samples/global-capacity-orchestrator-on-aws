@@ -614,17 +614,27 @@ def opencode_model_declaration(model: str) -> dict[str, object]:
 
     Every selected model is declared so a brand-new inference profile that
     OpenCode's models.dev catalog has not picked up yet still launches instead
-    of failing with ``ModelNotFoundError``. Catalogued models get an empty
-    declaration, which OpenCode merges over its own entry field by field, so
-    nothing changes for them. Lines listed in
-    :data:`_OPENCODE_BEDROCK_MODEL_METADATA` carry their full metadata, with
-    the geography folded into the display name the way models.dev does.
+    of failing with ``ModelNotFoundError``. OpenCode merges a declaration over
+    its catalog entry field by field, so a catalogued model keeps the
+    catalog's card. Lines listed in :data:`_OPENCODE_BEDROCK_MODEL_METADATA`
+    carry their full metadata, with the geography folded into the display name
+    the way models.dev does.
+
+    Every declaration sets ``status`` to ``active``. OpenCode removes a model
+    whose catalog status is ``deprecated`` unless the config says otherwise
+    (``provider.ts`` in OpenCode 1.19.6), and models.dev marks a line
+    deprecated while Bedrock still serves it: on 2026-12-22 it deprecated
+    Kimi K3, the shipped default, which Bedrock reported ``ACTIVE``, and every
+    session failed with ``ProviderModelNotFoundError``. The model was chosen
+    explicitly, and Bedrock's own answer is the one that matters, so a model
+    Bedrock has retired fails there with Bedrock's error.
     """
     base = INFERENCE_PROFILE_GEO_PREFIX_RE.sub("", model)
     metadata = _OPENCODE_BEDROCK_MODEL_METADATA.get(base)
     if metadata is None:
-        return {}
+        return {"status": "active"}
     declaration: dict[str, object] = json.loads(json.dumps(metadata))
+    declaration["status"] = "active"
     geography = model[: len(model) - len(base)].rstrip(".")
     if geography:
         label = geography.capitalize() if geography == "global" else geography.upper()
