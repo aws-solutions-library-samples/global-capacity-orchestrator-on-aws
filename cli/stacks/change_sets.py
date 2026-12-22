@@ -389,7 +389,6 @@ class ChangeSetMixin(CloudFormationMixin):
             and the exact expected stack is healthy: the stack is then
             authorized and there is nothing to execute.
         """
-        change_set: dict[str, Any] = {}
         inspection_attempts = (
             _STRICT_CHANGE_SET_INSPECTION_ATTEMPTS
             if expected_stack_id is None and not prepared_change_sets
@@ -398,7 +397,7 @@ class ChangeSetMixin(CloudFormationMixin):
         inspection_attempt = 0
         while True:
             try:
-                change_set = cfn.describe_change_set(
+                change_set: dict[str, Any] = cfn.describe_change_set(
                     ChangeSetName=change_set_name,
                     StackName=stack_name,
                 )
