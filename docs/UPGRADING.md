@@ -436,7 +436,7 @@ Since the release after v9.13.0.
 | `metrics-server` EKS add-on | `v0.9.1-eksbuild.2` | `v0.9.2-eksbuild.1` | EKS updates it in place; it still serves only `metrics.k8s.io/v1beta1`. |
 | `vpc-cni` EKS add-on, with `hyperpod.enabled` | `v1.23.3-eksbuild.2` | `v1.23.4-eksbuild.3` | The `aws-node` DaemonSet on the HyperPod nodes rolls once. |
 | `coredns` EKS add-on, with `hyperpod.enabled` | `v1.14.7-eksbuild.35` | `v1.14.7-eksbuild.48` | EKS updates it in place. |
-| `kube-proxy` EKS add-on, with `hyperpod.enabled` | `v1.37.0-eksbuild.39`, `v1.36.0-eksbuild.65` or `v1.35.3-eksbuild.69` | `v1.37.0-eksbuild.49`, `v1.36.0-eksbuild.75` or `v1.35.3-eksbuild.79` | The newer build for the cluster's Kubernetes minor; the `kube-proxy` DaemonSet on the HyperPod nodes rolls once. |
+| `kube-proxy` EKS add-on, with `hyperpod.enabled` | `v1.37.0-eksbuild.39`, `v1.36.0-eksbuild.65` or `v1.35.3-eksbuild.69` | `v1.37.0-eksbuild.51`, `v1.36.0-eksbuild.77` or `v1.35.3-eksbuild.81` | The newer build for the cluster's Kubernetes minor; the `kube-proxy` DaemonSet on the HyperPod nodes rolls once. |
 | `keda` chart | 2.21.1 | 2.21.2 | KEDA rolls once. The security release rejects a MySQL trigger whose `connectionString` sets `allowAllFiles=true`, lets only `ClusterTriggerAuthentication` objects and TriggerAuthentications in the `keda` namespace read Secrets when `KEDA_RESTRICT_SECRET_ACCESS` is on, and wants a custom KEDA certificate's issuing CA in `ca.crt`. GCO uses none of these; ScaledObjects or ScaledJobs of your own might ([release notes](https://github.com/kedacore/keda/releases/tag/v2.21.2)). |
 | `argo-cd` chart, with `helm.argocd` on | 10.20.2 | 10.20.13 | Argo CD v3.6.7, with the 2026-12-15 security fixes, rolls once. Its repo server runs Helm 4.3.3, which refuses `http://`, `https://` and `file://` `$ref` entries in a chart's `values.schema.json`, so an Application that syncs such a chart fails to render. |
 | `opencost` chart | 2.5.35 | 2.5.37 | OpenCost 1.122.0 rolls once. It rejects allocation windows that are not valid RFC3339 timestamps; GCO's cost monitor sends valid ones, so only direct calls of your own to OpenCost's API can meet this. |
@@ -449,10 +449,21 @@ Since the release after v9.13.0.
 
 Since the release after v9.13.0.
 With `hyperpod.enabled`, the health-monitoring agent moves from `1.0.2710.0_1.0.501.0` to `1.0.3557.0_1.0.529.0` (aws/sagemaker-hyperpod-cli [#490](https://github.com/aws/sagemaker-hyperpod-cli/pull/490)), and the next deploy rolls its DaemonSets in `aws-hyperpod` one node at a time.
+HyperPod nodes also get a new label, `gco.aws/accelerator`, and the agent DaemonSets select on it.
 
+- **Every HyperPod node carries `gco.aws/accelerator`.**
+  Each instance group's nodes get `nvidia`, `neuron` or `none`, by the family of the group's instance type in `gco/config/accelerator_catalog.json`; a family the catalog does not name, such as `m5`, is `none`.
+  GCO sets it with the instance group's other Kubernetes labels, `gco.aws/capacity-provider` and `gco.aws/hyperpod-instance-group`.
+- **The agents select on the label instead of instance-type lists.**
+  `health-monitoring-agent` runs on `nvidia` nodes, `health-monitoring-agent-non-nvidia` on `neuron` nodes, and `health-monitoring-agent-non-accelerated` on every other HyperPod node, a node without the label included, so every HyperPod node runs exactly one agent.
+  GCO's copy of the chart no longer keeps HyperPod's lists of NVIDIA and Neuron instance types: a new GPU or Neuron family needs only its catalog entry.
 - **CPU-only HyperPod nodes are monitored too.**
-  A third DaemonSet, `health-monitoring-agent-non-accelerated`, runs the agent on HyperPod nodes whose instance type is neither an NVIDIA nor a Neuron type; until now those nodes ran no agent.
-  It excludes both other lists, so no node runs two agents.
+  `health-monitoring-agent-non-accelerated` is new; until now HyperPod nodes without NVIDIA or Neuron devices ran no agent.
+- **An in-place deploy moves a running cluster's GPU and Neuron nodes to their agent in two steps.**
+  `gco stacks deploy` and `gco upgrade --in-place` update the running HyperPod cluster in place (`UpdateCluster`), and HyperPod then applies the label to every existing node of each instance group; until it has, `aws sagemaker describe-cluster` reports the group's `KubernetesConfig.CurrentLabels` without the label and its `DesiredLabels` with it.
+  The new DaemonSets can reach a node before the label does: until the node has it, the non-accelerated agent runs there, so a GPU or Neuron node is watched for kernel and network faults but not for GPU or Neuron ones.
+  The GPU and Neuron checks resume when the label lands and the node's own agent replaces the non-accelerated one.
+  Nodes that join later, and every node of a cluster `gco upgrade` recreates, carry the label from the start.
 - **The agent shares each node's network and PID namespaces.**
   Its new node checker reads the host's network interfaces and the VPC CNI's introspection endpoint and looks for the `aws-k8s-agent` process, so all three DaemonSets now set `hostNetwork` and `hostPID`, as HyperPod's own chart does.
   The rest of GCO's hardening stays: non-root, no capabilities, no privilege escalation, `RuntimeDefault` seccomp and a read-only root filesystem.
@@ -480,10 +491,10 @@ Since the release after v9.13.0.
 Since the release after v9.13.0.
 The `aws-load-balancer-controller` chart moves from 3.7.0 to 3.8.0, and the next deploy rolls the controller once onto `public.ecr.aws/eks/aws-load-balancer-controller:v3.8.0`.
 
-- **The controller's IAM policy gains `secretsmanager:CreateSecret`.**
-  The new statement allows only `arn:<partition>:secretsmanager:*:*:secret:elasticloadbalancing-nlb*`, the secret a Network Load Balancer creates for QUIC connection ID encryption ([#5006](https://github.com/kubernetes-sigs/aws-load-balancer-controller/pull/5006)).
-  GCO's `AwsLoadBalancerControllerPolicy` is upstream's v3.8.0 `iam_policy.json`, which differs from v3.7.0's only by that statement, and the deploy updates the inline policy in place.
-  GCO creates no Network Load Balancers, so nothing in a GCO cluster uses it.
+- **The controller's IAM policy does not change.**
+  Upstream's v3.8.0 `iam_policy.json` adds one statement to v3.7.0's, `secretsmanager:CreateSecret` on `elasticloadbalancing-nlb*` secrets, which a Network Load Balancer creates for QUIC connection ID encryption ([#5006](https://github.com/kubernetes-sigs/aws-load-balancer-controller/pull/5006)).
+  GCO creates no Network Load Balancers, so its `AwsLoadBalancerControllerPolicy` leaves that statement out.
+  If you use the controller for Network Load Balancers of your own with QUIC connection ID encryption, grant it yourself.
 - **The CRDs move to v3.8.0 before the controller.**
   The helm installer applies the controller's `gateway-crds.yaml` and the chart's `crds.yaml` from the v3.8.0 tag before it upgrades the chart.
   Both add only the QUIC connection ID encryption fields, every CRD keeps its served and storage versions, and the Gateway API standard CRDs stay at v1.6.0.
