@@ -1090,15 +1090,28 @@ Text a generator writes, between a pair of BEGIN and END marker comments or in a
 
 ### Release Notes for Running Deployments
 
-A note under [Release notes for running deployments](docs/UPGRADING.md#release-notes-for-running-deployments) opens with the release it first ships in, as `Since vX.Y.Z.` on the line under its heading.
-Until that release is tagged, write `Since the release after vX.Y.Z.` with the latest tag, and leave it: `scripts/bump_version.py` rewrites that line to `Since v<new version>.` when the release is cut.
-A note merged while a release pull request is open misses that bump and ships in that release with its line; the next bump finds the release tag after the version the line names and writes that release instead.
-It rewrites only that first line of a note, so the phrase in a note's prose stays as written.
-`tests/test_upgrade_notes_versioned.py` fails for a note without the line.
+[Release notes for running deployments](docs/UPGRADING.md#release-notes-for-running-deployments) tells operators what a release changes on a deployment updated in place: one `###` group per release, newest first, each holding the `####` notes that release shipped.
+A change an operator of a running deployment or an upgrade will see gets a note; one only contributors see belongs in this guide or in the doc that owns its topic.
+
+To add a note, write a `####` heading under `### Unreleased`, the section's first group, and add that group at the top of the section, above the newest release's group, when it is missing.
+The note's first line, under its heading, is `Since the release after vX.Y.Z.` with the latest tag (the version in `VERSION`); leave it as it is.
+When the release is cut, `scripts/bump_version.py` rewrites that line to `Since v<new version>.` and moves the note into the new release's group, which takes the place of `### Unreleased`.
+A note merged while a release pull request is open misses that bump and ships in that release with its line; the next bump finds the release tag after the version the line names, writes that release instead and moves the note into that release's group.
+Rebase a pull request that is still open when a release ships, and change its notes' first lines to name the new `VERSION`: a note left naming the older release would be dated to the release it missed.
+The bump rewrites only a note's first line, so the phrase in a note's prose stays as written.
 
 A routine component bump gets a row, not a note: each release group can open with one `#### Component updates` table, `| Component | From | To | On the next deploy |`, with a row for each chart, EKS add-on, image or agent whose new version needs nothing from the operator.
 Its last column says what the next deploy does (which pods roll) and, in a few words with a link to the upstream release notes, any change that reaches only resources of the operator's own.
+Add the row to the table of `### Unreleased`; when the group has none, start one as its first note, `#### Component updates`, with the same first line as any other note.
 A component gets a note of its own when the operator must act before or after the deploy, can lose data or cannot roll back, will see downtime, or when a behavior of the deployment they rely on changes: an MLflow database migration, launch flags an image removes, or a changed IAM policy.
+
+Never rename a note's heading once a release has shipped it: other files and published GitHub release notices link the anchor GitHub derives from the heading's text, and the bump's moves keep it.
+Link to a note or to a release's group (`docs/UPGRADING.md#v9130`), not to a Component updates table, whose anchor GitHub numbers by its place on the page.
+The contents list at the top of the guide is generated from its headings, so never edit it: `python scripts/generate_doc_indexes.py --write upgrade-notes` rewrites it, and `tests/test_docs_coverage.py` fails while it is stale.
+`tests/test_upgrade_notes_versioned.py` fails for a note without its first line, outside a group, or in another group than the one its first line names.
+
+On a major release (`X.0.0`) the bump also moves the groups of every earlier major to the top of [docs/UPGRADING_ARCHIVE.md](docs/UPGRADING_ARCHIVE.md), so the guide keeps the current major's notes, and repoints the links between the two guides to the moved headings.
+A link from any other file into the archived notes has to name `UPGRADING_ARCHIVE.md` on that release's pull request; `tests/test_markdown_links.py` names each one.
 
 ## Code Review Guidelines
 
@@ -1152,7 +1165,9 @@ including the release automation, pushes to it directly.
 3. Stage 1 (`release.yml`) bumps the version files on a `release/vX.Y.Z`
    branch, dates the upgrade notes written for the release (in
    `docs/UPGRADING.md`, a note's first line
-   `Since the release after v<latest tag>.` becomes `Since vX.Y.Z.`), opens
+   `Since the release after v<latest tag>.` becomes `Since vX.Y.Z.`, and the
+   note moves into the release's group; a major release also moves the
+   earlier majors' groups to `docs/UPGRADING_ARCHIVE.md`), opens
    a pull request titled `Release vX.Y.Z`, and dispatches the PR-gating CI
    workflows against that branch (required checks appear on the PR as those
    runs finish).

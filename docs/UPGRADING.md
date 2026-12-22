@@ -421,6 +421,7 @@ Each note also opens with the release it first shipped in.
 
 A group can open with a Component updates table: one row for each routine bump of a chart, an EKS add-on, an image or an agent that needs nothing from the operator, saying what the next deploy does and, in a few words, any change that reaches only resources of the operator's own.
 A component gets a note of its own when the operator must act, can lose data or cannot roll back, will see downtime, or when a behavior they rely on changes, such as a database migration, launch flags an image removes, or a changed IAM policy.
+[CONTRIBUTING.md → Release Notes for Running Deployments](../CONTRIBUTING.md#release-notes-for-running-deployments) says how to add a note.
 
 ### Unreleased
 

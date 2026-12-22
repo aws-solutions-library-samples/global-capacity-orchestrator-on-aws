@@ -1085,8 +1085,10 @@ Semantic Versioning (`MAJOR.MINOR.PATCH`). `VERSION` is the source of truth;
 (`version = {attr = "gco._version.__version__"}`). `gco_mcp` reports the same
 version, so there is no second number to bump.
 
-The bump also dates the upgrade notes written for the release: in `docs/UPGRADING.md`, a note's first line `Since the release after v<latest tag>.` becomes `Since v<new version>.`.
-A line that names an older release belongs to a note merged while the release after it was being cut, so it becomes that release's version, read from the release tags (the release workflow checks out the whole history).
+The bump also dates the upgrade notes written for the release: in `docs/UPGRADING.md`, a note's first line `Since the release after v<latest tag>.` becomes `Since v<new version>.`, and the note moves from `### Unreleased` into the new release's group.
+A line that names an older release belongs to a note merged while the release after it was being cut, so it becomes that release's version, read from the release tags (the release workflow checks out the whole history), and the note joins that release's group.
+On a major release the bump moves the groups of every earlier major to `docs/UPGRADING_ARCHIVE.md` and repoints the links between the two guides; a link from another file into those notes fails `tests/test_markdown_links.py` on the release pull request until it names `UPGRADING_ARCHIVE.md`.
+How to write a note is in [CONTRIBUTING.md → Release Notes for Running Deployments](../CONTRIBUTING.md#release-notes-for-running-deployments).
 `python scripts/bump_version.py` with no argument lists every file it writes.
 
 ### Cadence
