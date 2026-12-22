@@ -51,6 +51,7 @@ REGION_COORDINATES: dict[str, tuple[float, float]] = {
     "me-south-1": (26.23, 50.59),
     "mx-central-1": (20.59, -100.39),
     "sa-east-1": (-23.55, -46.63),
+    "sa-west-1": (-33.45, -70.67),
     "us-east-1": (39.04, -77.49),
     "us-east-2": (39.96, -83.00),
     "us-gov-east-1": (40.42, -82.91),
