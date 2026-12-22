@@ -28,6 +28,12 @@ code it describes:
     and one per Python module (the first paragraph of its docstring), between
     the ``BEGIN FILE INDEX`` and ``END FILE INDEX`` markers. Any other file in
     the directory has to be named, in backticks, in the README's own text.
+``upgrade-notes``
+    The contents lists of ``docs/UPGRADING.md`` and ``docs/UPGRADING_ARCHIVE.md``:
+    a line per ``##`` heading and, nested under it, one per ``###`` heading
+    (the release groups of the release notes among them), between the
+    ``BEGIN CONTENTS`` and ``END CONTENTS`` markers, from
+    ``scripts/upgrade_notes.py``, which ``scripts/bump_version.py`` also uses.
 
 Usage::
 
@@ -38,8 +44,9 @@ Usage::
 ``--check`` writes nothing and exits 1 with a short diff for every stale file.
 ``--write`` rewrites the stale files. Both exit 1, naming the file to edit,
 when the inputs cannot produce an index: a module without a docstring, a test
-module without a category, a doc whose count sentence was reworded, or a file
-a package README does not describe.
+module without a category, a doc whose count sentence was reworded, a file
+a package README does not describe, or an upgrade guide without its contents
+markers.
 """
 
 from __future__ import annotations
@@ -59,6 +66,14 @@ from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+
+if not __package__:
+    # Run as ``python scripts/generate_doc_indexes.py``: Python put scripts/
+    # first on sys.path, not the checkout's root, so put the root first to
+    # import the notes module of this checkout through its package.
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from scripts import upgrade_notes
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -678,6 +693,27 @@ def file_index(root: Path) -> list[Rendered]:
     return rendered
 
 
+# ─── upgrade-notes ───────────────────────────────────────────────────────────
+
+#: The guides whose contents list ``upgrade_notes.with_contents`` generates.
+UPGRADE_GUIDES: tuple[str, ...] = ("docs/UPGRADING.md",)
+
+
+def upgrade_guides(root: Path) -> list[Rendered]:
+    """Render each guide of ``UPGRADE_GUIDES`` with its contents list rebuilt from its headings."""
+    rendered: list[Rendered] = []
+    problems: list[str] = []
+    for guide in UPGRADE_GUIDES:
+        text = (root / guide).read_text(encoding="utf-8")
+        try:
+            rendered.append(Rendered(guide, upgrade_notes.with_contents(text)))
+        except upgrade_notes.NotesError as exc:
+            problems.append(f"{guide}: {exc}")
+    if problems:
+        raise DocIndexError("\n".join(problems))
+    return rendered
+
+
 # ─── command line ────────────────────────────────────────────────────────────
 
 TARGETS: dict[str, Callable[[Path], list[Rendered]]] = {
@@ -685,6 +721,7 @@ TARGETS: dict[str, Callable[[Path], list[Rendered]]] = {
     "bats-index": bats_index,
     "mcp-counts": mcp_counts,
     "file-index": file_index,
+    "upgrade-notes": upgrade_guides,
 }
 
 

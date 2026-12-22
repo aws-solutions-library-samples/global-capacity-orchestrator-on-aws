@@ -36,12 +36,33 @@ import bump_version
 
 REAL_UPGRADING = Path(__file__).resolve().parent.parent / "docs" / "UPGRADING.md"
 
+CONTENTS_BEGIN = bump_version.upgrade_notes.CONTENTS_BEGIN
+CONTENTS_END = bump_version.upgrade_notes.CONTENTS_END
+
 #: An UPGRADING.md with every shape the dating must tell apart: the phrase as a
 #: note's first line inside the section (dated), as a released note's line or in
-#: a sentence (kept), in a code block, and under headings outside the section.
+#: a sentence (kept), in a code block, and under headings outside the section;
+#: the two notes waiting under "Unreleased" move into the group of the release
+#: that ships them, and the contents list follows.
 UPGRADING_SAMPLE = "\n".join(
     [
         "# Upgrading",
+        "",
+        "## Table of Contents",
+        "",
+        CONTENTS_BEGIN,
+        "",
+        "- [Before the section](#before-the-section)",
+        "  - [A heading before the section](#a-heading-before-the-section)",
+        "- [Release notes for running deployments](#release-notes-for-running-deployments)",
+        "  - [Unreleased](#unreleased)",
+        "  - [v1.2.0](#v120)",
+        "- [After the section](#after-the-section)",
+        "  - [Not a note](#not-a-note)",
+        "",
+        CONTENTS_END,
+        "",
+        "## Before the section",
         "",
         "### A heading before the section",
         "",
@@ -51,23 +72,27 @@ UPGRADING_SAMPLE = "\n".join(
         "",
         "Each note opens with the release it first shipped in.",
         "",
-        "### Shipped earlier",
+        "### Unreleased",
         "",
-        "Since v1.2.0.",
-        "",
-        "From the release after v1.1.0, this sentence names a release and stays.",
-        "",
-        "### Written for this release",
+        "#### Written for this release",
         "",
         "Since the release after v1.2.3.",
         "",
         "```text",
-        "### a code comment, not a heading",
+        "#### a code comment, not a heading",
         "Since the release after v1.2.3.",
         "```",
         "",
-        "### Written before the last release was cut",
+        "#### Written before the last release was cut",
         "Since the release after v1.1.0.",
+        "",
+        "### v1.2.0",
+        "",
+        "#### Shipped earlier",
+        "",
+        "Since v1.2.0.",
+        "",
+        "From the release after v1.1.0, this sentence names a release and stays.",
         "",
         "## After the section",
         "",
@@ -80,11 +105,20 @@ UPGRADING_SAMPLE = "\n".join(
 
 
 def _dated(text: str, version: str) -> str:
-    """``UPGRADING_SAMPLE`` as the bump to ``version`` must leave it."""
+    """``UPGRADING_SAMPLE`` as the bump to ``version`` must leave it, with no release tags.
+
+    Both notes under "Unreleased" open ``Since v<version>.`` and form that
+    release's group, which takes the place of "Unreleased" in the section and
+    in the contents list.
+    """
     lines = text.split("\n")
-    for index in (18, 26):
+    for index in (30, 38):
         assert lines[index].startswith("Since the release after v"), lines[index]
         lines[index] = f"Since v{version}."
+    assert lines[26] == "### Unreleased"
+    lines[26] = f"### v{version}"
+    assert lines[9] == "  - [Unreleased](#unreleased)"
+    lines[9] = f"  - [v{version}](#v{version.replace('.', '')})"
     return "\n".join(lines)
 
 
@@ -353,42 +387,48 @@ class TestUpdateRootReadmeInstallTable:
 
 
 class TestUpdateUpgradeNotes:
-    """A release names itself in the notes written for it, not "the release after" the last one."""
+    """A release names itself in the notes written for it, and they form its group."""
 
-    def test_dates_only_the_first_line_of_each_unreleased_note(self, version_files, capsys):
+    def test_dates_the_unreleased_notes_and_moves_them_into_the_new_group(
+        self, version_files, capsys
+    ):
         root, _, _, _ = version_files
         guide = root / "docs" / "UPGRADING.md"
 
-        bump_version.update_upgrade_notes("2.0.0")
+        bump_version.update_upgrade_notes("1.3.0")
 
-        assert guide.read_text(encoding="utf-8") == _dated(UPGRADING_SAMPLE, "2.0.0")
+        assert guide.read_text(encoding="utf-8") == _dated(UPGRADING_SAMPLE, "1.3.0")
         out = capsys.readouterr().out
-        assert 'Updated docs/UPGRADING.md (2 upgrade notes now open "Since v2.0.0.")' in out
+        assert 'Updated docs/UPGRADING.md (2 upgrade notes now open "Since v1.3.0.")' in out
 
     def test_one_note_is_counted_in_the_singular(self, version_files, capsys):
         root, _, _, _ = version_files
         guide = root / "docs" / "UPGRADING.md"
         guide.write_text(
-            "## Release notes for running deployments\n\n### Note\n\n"
-            "Since the release after v1.2.3.\n",
+            "## Release notes for running deployments\n\n### Unreleased\n\n#### Note\n\n"
+            "Since the release after v1.2.3.\n\n"
+            f"## Table of Contents\n\n{CONTENTS_BEGIN}\n{CONTENTS_END}\n",
             encoding="utf-8",
         )
 
         bump_version.update_upgrade_notes("1.3.0")
 
-        assert guide.read_text(encoding="utf-8").endswith("### Note\n\nSince v1.3.0.\n")
+        assert guide.read_text(encoding="utf-8").startswith(
+            "## Release notes for running deployments\n\n### v1.3.0\n\n#### Note\n\n"
+            "Since v1.3.0.\n\n"
+        )
         assert '(1 upgrade note now open "Since v1.3.0.")' in capsys.readouterr().out
 
     def test_dry_run_counts_the_notes_and_writes_nothing(self, version_files, capsys):
         root, _, _, _ = version_files
         guide = root / "docs" / "UPGRADING.md"
 
-        bump_version.update_upgrade_notes("2.0.0", dry_run=True)
+        bump_version.update_upgrade_notes("1.3.0", dry_run=True)
 
         assert guide.read_text(encoding="utf-8") == UPGRADING_SAMPLE
         out = capsys.readouterr().out
         assert (
-            '[dry-run] Would update docs/UPGRADING.md (2 upgrade notes to open "Since v2.0.0.")'
+            '[dry-run] Would update docs/UPGRADING.md (2 upgrade notes to open "Since v1.3.0.")'
             in out
         )
 
@@ -400,22 +440,50 @@ class TestUpdateUpgradeNotes:
         guide.write_text(released, encoding="utf-8")
         before = guide.stat().st_mtime_ns
 
-        bump_version.update_upgrade_notes("2.0.0", dry_run=dry_run)
+        bump_version.update_upgrade_notes("1.3.0", dry_run=dry_run)
 
         assert guide.read_text(encoding="utf-8") == released
         assert guide.stat().st_mtime_ns == before
         out = capsys.readouterr().out
         assert 'docs/UPGRADING.md: no upgrade note opens "Since the release after vX.Y.Z."' in out
 
+    @pytest.mark.parametrize(
+        ("dry_run", "summary"),
+        [
+            (False, "✓ Updated docs/UPGRADING.md (release groups and contents list refreshed)"),
+            (
+                True,
+                "[dry-run] Would update docs/UPGRADING.md "
+                "(release groups and contents list to refresh)",
+            ),
+        ],
+    )
+    def test_a_misplaced_note_and_a_stale_contents_list_are_put_right(
+        self, version_files, capsys, dry_run, summary
+    ):
+        """With nothing to date, the bump still leaves the guide in its release-group shape."""
+        root, _, _, _ = version_files
+        guide = root / "docs" / "UPGRADING.md"
+        released = _dated(UPGRADING_SAMPLE, "1.2.3")
+        # "Shipped earlier" lost its group heading, so it sits under v1.2.3, and
+        # the contents list names a group the guide no longer has.
+        misplaced = released.replace("### v1.2.0\n\n", "", 1)
+        guide.write_text(misplaced, encoding="utf-8")
+
+        bump_version.update_upgrade_notes("1.3.0", dry_run=dry_run)
+
+        assert summary in capsys.readouterr().out
+        assert guide.read_text(encoding="utf-8") == (misplaced if dry_run else released)
+
     def test_line_endings_are_kept(self, version_files):
         root, _, _, _ = version_files
         guide = root / "docs" / "UPGRADING.md"
         guide.write_bytes(UPGRADING_SAMPLE.replace("\n", "\r\n").encode("utf-8"))
 
-        bump_version.update_upgrade_notes("2.0.0")
+        bump_version.update_upgrade_notes("1.3.0")
 
         assert guide.read_bytes() == (
-            _dated(UPGRADING_SAMPLE, "2.0.0").replace("\n", "\r\n").encode("utf-8")
+            _dated(UPGRADING_SAMPLE, "1.3.0").replace("\n", "\r\n").encode("utf-8")
         )
 
     def test_a_guide_without_the_section_fails_the_bump(self, version_files):
@@ -460,11 +528,34 @@ class TestUpdateUpgradeNotes:
         assert "From\n  the release after v8.13.0, `invoke` also names" in text
         assert "From\n  the release after v8.13.0, `invoke` also names" in dated
 
+    def test_the_real_guide_regroups_into_the_release_being_cut(self):
+        """The Unreleased notes become the new release's group, first, in their order."""
+        upgrade_notes = bump_version.upgrade_notes
+        text = REAL_UPGRADING.read_text(encoding="utf-8")
+        before = upgrade_notes.parse(text).groups
+        waiting = [
+            note.heading
+            for group in before
+            if group.title == upgrade_notes.UNRELEASED
+            for note in group.notes
+        ]
+
+        dated, _counts = bump_version.date_unreleased_upgrade_notes(text, "99.0.0")
+        after = upgrade_notes.parse(upgrade_notes.with_contents(upgrade_notes.regroup(dated)))
+
+        released = [group for group in before if group.title != upgrade_notes.UNRELEASED]
+        if waiting:
+            assert after.groups[0].title == "v99.0.0"
+            assert [note.heading for note in after.groups[0].notes] == waiting
+            assert after.groups[1:] == released
+        else:
+            assert after.groups == released
+
 
 class TestReleaseTags:
     """Which release a "Since the release after vX.Y.Z." note shipped in, from the release tags."""
 
-    def test_a_note_merged_while_its_release_was_cut_gets_that_release(self, version_files):
+    def test_a_note_merged_while_its_release_was_cut_joins_that_release(self, version_files):
         root, _, _, _ = version_files
         guide = root / "docs" / "UPGRADING.md"
 
@@ -473,11 +564,14 @@ class TestReleaseTags:
         ):
             bump_version.update_upgrade_notes("1.3.0")
 
-        lines = guide.read_text(encoding="utf-8").split("\n")
+        groups = bump_version.upgrade_notes.parse(guide.read_text(encoding="utf-8")).groups
+        notes = {group.title: [note.heading for note in group.notes] for group in groups}
         # "after v1.2.3": no later tag, so the release being cut.
-        assert lines[18] == "Since v1.3.0."
+        assert notes["v1.3.0"] == ["Written for this release"]
         # "after v1.1.0": v1.2.0 was cut after it and shipped the note.
-        assert lines[26] == "Since v1.2.0."
+        assert notes["v1.2.0"] == ["Shipped earlier", "Written before the last release was cut"]
+        assert [group.title for group in groups] == ["v1.3.0", "v1.2.0"]
+        assert groups[1].notes[1].first_line == "Since v1.2.0."
 
     def test_the_summary_names_every_release_it_dated_notes_to(self, version_files, capsys):
         with patch.object(bump_version, "released_versions", return_value=["1.1.0", "1.2.0"]):
@@ -493,10 +587,12 @@ class TestReleaseTags:
         self, version_files, capsys
     ):
         root, _, _, _ = version_files
-        (root / "docs" / "UPGRADING.md").write_text(
-            "## Release notes for running deployments\n\n"
-            "### One\n\nSince the release after v1.0.0.\n\n"
-            "### Two\n\nSince the release after v1.1.0.\n",
+        guide = root / "docs" / "UPGRADING.md"
+        guide.write_text(
+            f"## Table of Contents\n\n{CONTENTS_BEGIN}\n{CONTENTS_END}\n\n"
+            "## Release notes for running deployments\n\n### Unreleased\n\n"
+            "#### One\n\nSince the release after v1.0.0.\n\n"
+            "#### Two\n\nSince the release after v1.1.0.\n",
             encoding="utf-8",
         )
 
@@ -509,6 +605,8 @@ class TestReleaseTags:
         assert (
             'Updated docs/UPGRADING.md (1 upgrade note now open "Since v1.2.0.", 1 "Since v1.1.0.")'
         ) in out
+        groups = bump_version.upgrade_notes.parse(guide.read_text(encoding="utf-8")).groups
+        assert [group.title for group in groups] == ["v1.2.0", "v1.1.0"]
 
     @pytest.mark.parametrize(
         ("named", "released", "shipped"),

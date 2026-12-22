@@ -20,7 +20,11 @@ in sync, and dates the upgrade notes written for the release:
                                 ``Since the release after vX.Y.Z.``; that first line
                                 becomes ``Since v<new version>.``, or the first
                                 tagged release after vX.Y.Z when one exists, and
-                                the phrase anywhere else stays as written)
+                                the phrase anywhere else stays as written; every
+                                note then moves into the ``###`` group of the
+                                release it names, the emptied ``### Unreleased``
+                                group goes, and the contents list is regenerated,
+                                with ``scripts/upgrade_notes.py``)
 
 ``gco._version.__version__`` reads its value at import time and should always
 match ``VERSION`` on a clean checkout.
@@ -53,6 +57,15 @@ import urllib.parse
 from collections.abc import Sequence
 from pathlib import Path
 
+if not __package__:
+    # Run as ``python scripts/bump_version.py`` (the release workflow does), or
+    # imported with scripts/ on sys.path: Python put scripts/ first on sys.path,
+    # not the checkout's root, so put the root first to import the notes module
+    # of this checkout through its package.
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from scripts import upgrade_notes
+
 # File paths relative to project root
 PROJECT_ROOT = Path(__file__).parent.parent
 VERSION_FILE = PROJECT_ROOT / "VERSION"
@@ -64,16 +77,16 @@ ROOT_README_FILE = PROJECT_ROOT / "README.md"
 UPGRADING_FILE = PROJECT_ROOT / "docs" / "UPGRADING.md"
 
 # The section of docs/UPGRADING.md whose notes each open with the release they
-# first ship in, on the first line under their ``###`` heading
-# (tests/test_upgrade_notes_versioned.py holds every note to it).
-RELEASE_NOTES_SECTION = "## Release notes for running deployments"
+# first ship in, on the first line under their ``####`` heading, grouped under
+# a ``###`` heading per release (tests/test_upgrade_notes_versioned.py holds
+# every note to it; scripts/upgrade_notes.py reads and regroups them).
+RELEASE_NOTES_SECTION = upgrade_notes.SECTION
 # That first line: ``Since vX.Y.Z.``, or ``Since the release after vX.Y.Z.``
 # (the latest tag) until the release that ships the note is cut.
-SINCE_LINE = re.compile(r"Since (?:the release after )?v(?P<version>\d+\.\d+\.\d+)\.")
-UNRELEASED_SINCE_LINE = re.compile(r"Since the release after v(?P<named>\d+\.\d+\.\d+)\.")
+SINCE_LINE = upgrade_notes.SINCE_LINE
+UNRELEASED_SINCE_LINE = upgrade_notes.UNRELEASED_SINCE_LINE
 #: A release tag: ``v`` and ``MAJOR.MINOR.PATCH``.
 _RELEASE_TAG = re.compile(r"v(\d+\.\d+\.\d+)")
-_FENCE = re.compile(r"^\s*(```|~~~)")
 
 # Markers delimiting the auto-generated one-click MCP install table in the
 # top-level README. Everything between them is owned by this script.
@@ -267,35 +280,14 @@ def update_root_readme_install_table(version: str, dry_run: bool = False) -> Non
 def release_note_first_lines(lines: Sequence[str]) -> list[tuple[str, int | None]]:
     """``(heading, index of the first non-blank line under it)`` for every upgrade note.
 
-    The notes are the ``###`` headings of :data:`RELEASE_NOTES_SECTION`, up to
+    The notes are the ``####`` headings of :data:`RELEASE_NOTES_SECTION`, up to
     the next ``##`` heading, outside fenced code blocks; the index is ``None``
-    for a heading with no line under it.
+    for a note with no line before the next heading.
 
     Raises:
         ValueError: If ``lines`` has no :data:`RELEASE_NOTES_SECTION` line.
     """
-    try:
-        start = lines.index(RELEASE_NOTES_SECTION)
-    except ValueError:
-        raise ValueError(f"no {RELEASE_NOTES_SECTION!r} line") from None
-    notes: list[tuple[str, int | None]] = []
-    fence = ""
-    for index in range(start + 1, len(lines)):
-        line = lines[index]
-        opened = _FENCE.match(line)
-        if opened and (not fence or opened.group(1) == fence):
-            fence = "" if fence else opened.group(1)
-            continue
-        if fence:
-            continue
-        if line.startswith("## "):
-            break
-        if line.startswith("### "):
-            first = next(
-                (below for below in range(index + 1, len(lines)) if lines[below].strip()), None
-            )
-            notes.append((line.removeprefix("### "), first))
-    return notes
+    return upgrade_notes.first_lines(lines)
 
 
 def release_notes(text: str) -> list[tuple[str, str]]:
@@ -305,10 +297,6 @@ def release_notes(text: str) -> list[tuple[str, str]]:
         (heading, "" if first is None else lines[first])
         for heading, first in release_note_first_lines(lines)
     ]
-
-
-def _release_key(version: str) -> tuple[int, ...]:
-    return tuple(int(part) for part in version.split("."))
 
 
 def released_versions(root: Path | None = None) -> list[str]:
@@ -340,8 +328,12 @@ def release_shipping(named: str, version: str, released: Sequence[str]) -> str:
     run, so the line was left for the next bump. Otherwise the release being
     cut, ``version``.
     """
-    later = [release for release in released if _release_key(release) > _release_key(named)]
-    return min(later, key=_release_key) if later else version
+    later = [
+        release
+        for release in released
+        if upgrade_notes.release_key(release) > upgrade_notes.release_key(named)
+    ]
+    return min(later, key=upgrade_notes.release_key) if later else version
 
 
 def date_unreleased_upgrade_notes(
@@ -369,34 +361,42 @@ def date_unreleased_upgrade_notes(
 
 
 def update_upgrade_notes(version: str, dry_run: bool = False) -> None:
-    """Date the upgrade notes this release ships: ``Since v<version>.``.
+    """Date the upgrade notes this release ships, ``Since v<version>.``, and regroup them.
 
     A note written before its release is cut opens with ``Since the release
     after vX.Y.Z.``, naming the latest tag (CONTRIBUTING.md); this bump cuts
     that release. A note that names an older release was merged while the
     release after it was being cut, so it gets that release's version
     (:func:`release_shipping`, which needs the release tags: the release
-    workflow checks out the whole history).
+    workflow checks out the whole history). Every note then moves into the
+    ``###`` group of the release its first line names, the emptied
+    ``### Unreleased`` group goes (``upgrade_notes.regroup``), and the guide's
+    contents list is regenerated from its headings.
     """
     path = UPGRADING_FILE.relative_to(PROJECT_ROOT)
     content = UPGRADING_FILE.read_text(encoding="utf-8", newline="")
     try:
-        new_content, dated = date_unreleased_upgrade_notes(content, version, released_versions())
+        dated_content, dated = date_unreleased_upgrade_notes(content, version, released_versions())
+        new_content = upgrade_notes.with_contents(upgrade_notes.regroup(dated_content))
     except ValueError as exc:
         raise ValueError(f"{path}: {exc}; its upgrade notes cannot be dated.") from exc
-    if not dated:
+    if new_content == content:
         print(f'  - {path}: no upgrade note opens "Since the release after vX.Y.Z."')
         return
-    (newest, count), *older = sorted(
-        dated.items(), key=lambda item: _release_key(item[0]), reverse=True
-    )
-    notes = f"{count} upgrade note{'' if count == 1 else 's'}"
-    also = "".join(f', {older_count} "Since v{release}."' for release, older_count in older)
+    if dated:
+        (newest, count), *older = sorted(
+            dated.items(), key=lambda item: upgrade_notes.release_key(item[0]), reverse=True
+        )
+        notes = f"{count} upgrade note{'' if count == 1 else 's'}"
+        also = "".join(f', {older_count} "Since v{release}."' for release, older_count in older)
+        done = f'{notes} {"to open" if dry_run else "now open"} "Since v{newest}."{also}'
+    else:
+        done = "release groups and contents list " + ("to refresh" if dry_run else "refreshed")
     if dry_run:
-        print(f'  [dry-run] Would update {path} ({notes} to open "Since v{newest}."{also})')
+        print(f"  [dry-run] Would update {path} ({done})")
         return
     UPGRADING_FILE.write_text(new_content, encoding="utf-8", newline="")
-    print(f'  ✓ Updated {path} ({notes} now open "Since v{newest}."{also})')
+    print(f"  ✓ Updated {path} ({done})")
 
 
 def version_locations() -> list[tuple[Path, str]]:

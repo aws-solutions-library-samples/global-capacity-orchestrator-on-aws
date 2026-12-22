@@ -1,10 +1,11 @@
-"""Documentation-coverage guards: the generated test index, BATS counts and
-package file tables are current, every `gco` Click command is documented in
-`docs/CLI.md`, every registered MCP tool appears in `gco_mcp/tools/README.md`,
-every documented `uvx` / `uv tool install` snippet pins the project's minimum
-Python, and the wiki's copy-paste commands and example paths exist.
+"""Documentation-coverage guards: the generated test index, BATS counts,
+package file tables and upgrade-guide contents list are current, every `gco`
+Click command is documented in `docs/CLI.md`, every registered MCP tool
+appears in `gco_mcp/tools/README.md`, every documented `uvx` /
+`uv tool install` snippet pins the project's minimum Python, and the wiki's
+copy-paste commands and example paths exist.
 
-Eight checks fail CI when reference docs fall behind the code they describe:
+Nine checks fail CI when reference docs fall behind the code they describe:
 
 * test_tests_readme_index_is_current: tests/README.md's per-module index is
   what scripts/generate_doc_indexes.py renders from the module docstrings and
@@ -16,6 +17,9 @@ Eight checks fail CI when reference docs fall behind the code they describe:
   README in generate_doc_indexes.FILE_INDEX_READMES is what the module
   docstrings and the subdirectories' READMEs render, so a new module or
   subdirectory there has a description and a current row.
+* test_upgrade_guides_contents_are_current: the contents list of
+  docs/UPGRADING.md is the one scripts/upgrade_notes.py generates from its
+  headings, the release groups of its release notes included.
 * test_every_cli_command_is_documented: every command in the gco Click tree is
   documented in docs/CLI.md (matched as `gco <path>`).
 * test_every_mcp_tool_is_documented: every registered MCP tool (all feature
@@ -90,6 +94,11 @@ def test_package_file_indexes_are_current() -> None:
         assert listed == modules, f"{readme}: rows {sorted(listed ^ modules)} do not match"
         rows += len(listed)
     assert rows > 50, f"sanity floor: only {rows} module rows across the package READMEs"
+
+
+def test_upgrade_guides_contents_are_current() -> None:
+    _assert_generated_docs_current("upgrade-notes")
+    assert generate_doc_indexes.UPGRADE_GUIDES, "sanity floor: no upgrade guide is listed"
 
 
 def _iter_cli_commands(cmd: object, prefix: str = "") -> list[str]:

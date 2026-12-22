@@ -1,49 +1,48 @@
-"""Every note under "Release notes for running deployments" in `docs/UPGRADING.md` opens with the release it first shipped in and has an entry in the guide's contents list.
+"""The release notes in `docs/UPGRADING.md` sit in one group per release, newest first, each note opening with the release it first shipped in, under a generated contents list.
 
-The first line under each ``###`` note heading of that section is
-``Since vX.Y.Z.``, so an operator can tell which notes are new since the
-release a deployment runs. A note written before its release is tagged says
-``Since the release after vX.Y.Z.``, naming the latest tag, and
-``scripts/bump_version.py`` rewrites that line to ``Since v<new version>.``
-when the release is cut; the notes are read with the same parser the bump
-uses. Either way the version is no newer than ``VERSION``, and where the
-checkout has its release tags (a clone does; CI's one-commit checkout does
-not) it is one of them, or the ``VERSION`` a release pull request prepares.
+Under "Release notes for running deployments", every ``####`` note sits in a
+``###`` group: ``### Unreleased`` on top while notes wait for the next release,
+then ``### vX.Y.Z`` per release, newest first, none of them empty. The first
+line under each note heading is ``Since vX.Y.Z.``, the release whose group
+holds the note, so an operator can read the groups above the release a
+deployment runs and stop. A note written before its release is tagged says
+``Since the release after vX.Y.Z.``, naming the latest tag, and sits under
+``### Unreleased``; ``scripts/bump_version.py`` rewrites that line to
+``Since v<new version>.`` when the release is cut and moves the note into the
+new release's group. Either way the version is no newer than ``VERSION``, and
+where the checkout has its release tags (a clone does; CI's one-commit
+checkout does not) it is one of them, or the ``VERSION`` a release pull
+request prepares. A group may open with one ``#### Component updates`` note,
+a table with a row per routine component bump.
 
-The guide's contents list nests one entry under the section's own entry for
-each note, in the notes' order, with the note's heading as its text and the
-anchor GitHub gives that heading (``tests/test_markdown_links.py``'s slug
-rules, a repeated slug numbered ``-1``, ``-2``, ...), so a note added without
-its entry, or an entry left behind by a renamed or removed note, fails here.
+The guide's contents list is what ``scripts/upgrade_notes.py`` generates from
+its headings (``python scripts/generate_doc_indexes.py --write upgrade-notes``),
+with the anchors GitHub gives them.
 """
 
 from __future__ import annotations
 
-import re
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from scripts.bump_version import RELEASE_NOTES_SECTION as SECTION
-from scripts.bump_version import SINCE_LINE as SINCE
+from scripts import upgrade_notes
 from scripts.bump_version import release_notes
-from tests.test_markdown_links import github_slug, heading_lines
+from tests.test_markdown_links import anchors_in, github_slug, heading_lines
 
 ROOT = Path(__file__).resolve().parent.parent
 GUIDE = ROOT / "docs" / "UPGRADING.md"
+SINCE = upgrade_notes.SINCE_LINE
 HOW = (
     "Add the line under the heading: 'Since vX.Y.Z.' with the first release "
     "that carries the note, or 'Since the release after vX.Y.Z.' with the "
     "latest tag while the note's release is not tagged yet."
 )
-SECTION_TITLE = SECTION.removeprefix("## ")
-#: The contents list's entry for the section; the notes' entries follow it.
-SECTION_ENTRY = f"- [{SECTION_TITLE}](#{github_slug(SECTION_TITLE)})"
-NOTE_ENTRY = re.compile(r"  - \[(?P<text>.+)\]\(#(?P<anchor>[^)\s]+)\)")
-HOW_LISTED = (
-    f"List each note under '{SECTION_ENTRY}' in the contents list at the top "
-    "of the guide, in the notes' order, as '  - [<heading>](#<anchor>)'."
+HOW_GROUPED = (
+    "Put each note, a '#### <heading>' with its first line, under the '### vX.Y.Z' group "
+    "its first line names, or under '### Unreleased' (the first group) while it says "
+    "'Since the release after vX.Y.Z.'; groups go newest first."
 )
 
 
@@ -55,10 +54,22 @@ def _current_version() -> str:
     return (ROOT / "VERSION").read_text(encoding="utf-8").strip()
 
 
+def _text() -> str:
+    return GUIDE.read_text(encoding="utf-8")
+
+
+def _groups() -> list[upgrade_notes.Group]:
+    return upgrade_notes.parse(_text()).groups
+
+
+def _release_groups() -> list[upgrade_notes.Group]:
+    return [group for group in _groups() if group.title != upgrade_notes.ARCHIVE_POINTER]
+
+
 def _named_versions() -> dict[str, str]:
     """``{heading: version}`` for every note whose first line has the right shape."""
     named = {}
-    for heading, first in release_notes(GUIDE.read_text(encoding="utf-8")):
+    for heading, first in release_notes(_text()):
         match = SINCE.fullmatch(first)
         if match:
             named[heading] = match["version"]
@@ -67,13 +78,14 @@ def _named_versions() -> dict[str, str]:
 
 def test_the_section_holds_notes() -> None:
     """A renamed section or heading level would leave the other checks nothing to check."""
-    assert len(release_notes(GUIDE.read_text(encoding="utf-8"))) >= 10
+    assert len(release_notes(_text())) >= 10
+    assert len(_release_groups()) >= 5
 
 
 def test_every_note_opens_with_its_release() -> None:
     missing = [
-        f"### {heading} (first line: {first!r})"
-        for heading, first in release_notes(GUIDE.read_text(encoding="utf-8"))
+        f"#### {heading} (first line: {first!r})"
+        for heading, first in release_notes(_text())
         if not SINCE.fullmatch(first)
     ]
     assert not missing, f"{GUIDE.relative_to(ROOT)}: {HOW}\n" + "\n".join(missing)
@@ -82,7 +94,7 @@ def test_every_note_opens_with_its_release() -> None:
 def test_no_note_names_a_release_after_version() -> None:
     current = _current_version()
     newer = [
-        f"### {heading}: v{version}"
+        f"#### {heading}: v{version}"
         for heading, version in _named_versions().items()
         if _release(version) > _release(current)
     ]
@@ -100,11 +112,96 @@ def test_every_named_release_is_tagged() -> None:
         pytest.skip("this checkout has no release tags (a shallow CI checkout fetches none)")
     allowed = tags | {f"v{_current_version()}"}
     unknown = [
-        f"### {heading}: v{version}"
+        f"#### {heading}: v{version}"
         for heading, version in _named_versions().items()
         if f"v{version}" not in allowed
     ]
     assert not unknown, "these notes name a release that has no tag:\n" + "\n".join(unknown)
+
+
+def test_every_group_is_a_release() -> None:
+    titles = [group.title for group in _release_groups()]
+    wrong = [
+        title
+        for title in titles
+        if title != upgrade_notes.UNRELEASED and not upgrade_notes.RELEASE_TITLE.fullmatch(title)
+    ]
+    assert not wrong, f"these ### headings name no release: {wrong}. {HOW_GROUPED}"
+    assert len(set(titles)) == len(titles), f"a release has two groups: {titles}"
+
+
+def test_the_groups_are_newest_first_with_unreleased_on_top() -> None:
+    titles = [group.title for group in _release_groups()]
+    releases = [title for title in titles if title != upgrade_notes.UNRELEASED]
+    assert releases == sorted(releases, key=lambda title: _release(title[1:]), reverse=True), (
+        f"the release groups are not newest first: {releases}"
+    )
+    if upgrade_notes.UNRELEASED in titles:
+        assert titles[0] == upgrade_notes.UNRELEASED, f"### Unreleased must come first: {titles}"
+
+
+def test_every_note_sits_in_the_group_its_first_line_names() -> None:
+    misplaced = [
+        f"#### {note.heading} is under ### {group.title} but opens {note.first_line!r}"
+        for group in _release_groups()
+        for note in group.notes
+        if note.target() != group.title
+    ]
+    assert not misplaced, f"{GUIDE.relative_to(ROOT)}: {HOW_GROUPED}\n" + "\n".join(misplaced)
+
+
+def test_no_group_is_empty_or_holds_text_outside_its_notes() -> None:
+    empty = [group.title for group in _release_groups() if not group.notes]
+    assert not empty, f"these groups hold no note; remove them: {empty}"
+    loose = [group.title for group in _release_groups() if not group.bare]
+    assert not loose, f"these groups hold text before their first note; put it in a note: {loose}"
+
+
+def test_component_updates_open_their_group_as_one_table() -> None:
+    """A group's routine component bumps are one table, the group's first note."""
+    for group in _release_groups():
+        tables = [note for note in group.notes if note.heading == upgrade_notes.COMPONENT_UPDATES]
+        if not tables:
+            continue
+        assert len(tables) == 1, f"### {group.title} has {len(tables)} Component updates notes"
+        assert group.notes[0] is tables[0], f"### {group.title}: Component updates must be first"
+        body = [line.rstrip("\n") for line in tables[0].lines[1:] if line.strip()]
+        assert body[0] == tables[0].first_line
+        header, separator, *rows = body[1:]
+        assert header == upgrade_notes.COMPONENT_UPDATES_HEADER, header
+        assert separator.replace(" ", "") == "|---|---|---|---|", separator
+        assert rows, f"### {group.title}: the Component updates table has no rows"
+        for row in rows:
+            cells = row.split(" | ")
+            assert row.startswith("| ") and row.endswith(" |") and len(cells) == 4, row
+
+
+def test_the_guide_needs_no_regrouping() -> None:
+    """What the release script would leave of the guide is the guide."""
+    text = _text()
+    assert upgrade_notes.regroup(text) == text, HOW_GROUPED
+
+
+def test_the_contents_list_is_the_generated_one() -> None:
+    text = _text()
+    assert upgrade_notes.with_contents(text) == text, (
+        "the contents list is generated: run python scripts/generate_doc_indexes.py "
+        "--write upgrade-notes"
+    )
+    groups = [group.title for group in _groups()]
+    listed = [entry for entry in upgrade_notes.contents(text) if entry.startswith("  - [")]
+    assert all(any(entry.startswith(f"  - [{title}](") for entry in listed) for title in groups)
+
+
+def test_the_contents_anchors_are_the_ones_github_renders() -> None:
+    """The generated anchors agree with the slug rules the link check uses."""
+    text = _text()
+    headings = heading_lines(text)
+    assert [heading for _level, heading, _anchor in upgrade_notes.heading_anchors(text)] == headings
+    for heading in headings:
+        assert upgrade_notes.github_slug(heading) == github_slug(heading), heading
+    anchors = {anchor for _level, _heading, anchor in upgrade_notes.heading_anchors(text)}
+    assert anchors == set(anchors_in(GUIDE))
 
 
 @pytest.mark.parametrize(
@@ -140,23 +237,24 @@ def test_release_notes_reads_only_the_section_and_skips_code() -> None:
     text = "\n".join(
         [
             "## Before",
-            "### Not a note",
-            SECTION,
+            "#### Not a note",
+            upgrade_notes.SECTION,
             "Intro.",
-            "### First note",
+            "### v1.2.3",
+            "#### First note",
             "",
             "Since v1.2.3.",
             "```bash",
-            "### a shell comment, not a heading",
+            "#### a shell comment, not a heading",
             "```",
             "~~~",
             "```",
-            "### still code: a backtick line does not close a tilde fence",
+            "#### still code: a backtick line does not close a tilde fence",
             "~~~",
-            "### Second note",
+            "#### Second note",
             "Body without the line.",
             "## After",
-            "### Not a note either",
+            "#### Not a note either",
         ]
     )
     assert release_notes(text) == [
@@ -165,101 +263,6 @@ def test_release_notes_reads_only_the_section_and_skips_code() -> None:
     ]
 
 
-def test_a_note_at_the_end_with_nothing_under_it_has_an_empty_first_line() -> None:
-    assert release_notes(f"{SECTION}\n### Last note\n\n") == [("Last note", "")]
-
-
-def _note_anchors(text: str) -> list[tuple[str, str]]:
-    """``(heading, anchor)`` for every note of ``text``, in order.
-
-    Anchors are numbered as on GitHub: a slug that an earlier heading of the
-    page already has gets ``-1``, ``-2``, ... The notes are the ``###``
-    headings after the section's heading, and the section holds no other
-    heading level, so they are the headings that follow it on the page.
-    """
-    seen: dict[str, int] = {}
-    page: list[tuple[str, str]] = []
-    for heading in heading_lines(text):
-        slug = github_slug(heading)
-        count = seen.get(slug, 0)
-        seen[slug] = count + 1
-        page.append((heading, slug if count == 0 else f"{slug}-{count}"))
-    notes = [heading for heading, _first in release_notes(text)]
-    start = page.index((SECTION_TITLE, github_slug(SECTION_TITLE))) + 1
-    anchors = page[start : start + len(notes)]
-    assert [heading for heading, _anchor in anchors] == notes
-    return anchors
-
-
-def _listed_notes(text: str) -> list[tuple[str, str]]:
-    """``(text, anchor)`` for every entry the contents list nests under the section's entry."""
-    lines = text.splitlines()
-    assert SECTION_ENTRY in lines, f"no '{SECTION_ENTRY}' line: {HOW_LISTED}"
-    entries = []
-    for line in lines[lines.index(SECTION_ENTRY) + 1 :]:
-        match = NOTE_ENTRY.fullmatch(line)
-        if match is None:
-            break
-        entries.append((match["text"], match["anchor"]))
-    return entries
-
-
-def test_every_note_has_an_entry_in_the_contents_list() -> None:
-    text = GUIDE.read_text(encoding="utf-8")
-    listed = set(_listed_notes(text))
-    missing = [
-        f"  - [{heading}](#{anchor})"
-        for heading, anchor in _note_anchors(text)
-        if (heading, anchor) not in listed
-    ]
-    assert not missing, f"{GUIDE.relative_to(ROOT)}: {HOW_LISTED}\n" + "\n".join(missing)
-
-
-def test_every_entry_of_the_contents_list_names_a_note() -> None:
-    text = GUIDE.read_text(encoding="utf-8")
-    notes = set(_note_anchors(text))
-    stale = [
-        f"  - [{entry}](#{anchor})"
-        for entry, anchor in _listed_notes(text)
-        if (entry, anchor) not in notes
-    ]
-    assert not stale, (
-        f"{GUIDE.relative_to(ROOT)}: these contents entries name no note heading "
-        "of the section; fix or remove them:\n" + "\n".join(stale)
-    )
-
-
-def test_the_contents_list_keeps_the_notes_order() -> None:
-    text = GUIDE.read_text(encoding="utf-8")
-    assert _listed_notes(text) == _note_anchors(text), HOW_LISTED
-
-
-def test_the_contents_helpers_read_entries_and_number_repeated_anchors() -> None:
-    text = "\n".join(
-        [
-            "# Guide",
-            "## Contents",
-            "- [Intro](#intro)",
-            SECTION_ENTRY,
-            "  - [First note](#first-note)",
-            "  - [`gco` runs here](#gco-runs-here-1)",
-            "- [After](#after)",
-            "  - [Not a note](#not-a-note)",
-            "## Intro",
-            "### `gco` runs here",
-            SECTION,
-            "### First note",
-            "Since v1.2.3.",
-            "### `gco` runs here",
-            "Since v1.2.3.",
-            "## After",
-        ]
-    )
-    assert _listed_notes(text) == [
-        ("First note", "first-note"),
-        ("`gco` runs here", "gco-runs-here-1"),
-    ]
-    assert _note_anchors(text) == [
-        ("First note", "first-note"),
-        ("`gco` runs here", "gco-runs-here-1"),
-    ]
+def test_a_note_with_nothing_under_it_has_an_empty_first_line() -> None:
+    text = f"{upgrade_notes.SECTION}\n### Unreleased\n#### Empty\n#### Last note\n\n"
+    assert release_notes(text) == [("Empty", ""), ("Last note", "")]
