@@ -3211,11 +3211,13 @@ def hyperpod_preflight_command(config: Any, region: Any, all_regions: bool) -> N
 
     Per region: HyperPod publishes a health-monitoring agent image there,
     the account's '<instance type> for cluster usage' quotas cover every
-    instance group, each training plan exists and fits its group, the
-    configured zone exists, the EKS cluster (once deployed) is ACTIVE with
-    access entries, and the cluster name is free or already this project's.
-    AWS errors are warnings, never failures. Exits 1 when a region has a
-    failure.
+    instance group, each group's instance type is one botocore's SageMaker
+    model offers HyperPod (a warning otherwise; the check names the
+    gco.aws/accelerator label and health-monitoring agent the group's nodes
+    get), each training plan exists and fits its group, the configured zone
+    exists, the EKS cluster (once deployed) is ACTIVE with access entries,
+    and the cluster name is free or already this project's. AWS errors are
+    warnings, never failures. Exits 1 when a region has a failure.
 
     \b
     Examples:

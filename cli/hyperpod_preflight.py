@@ -30,6 +30,13 @@ Checks, per Region:
   Service Quota covers its ``instance_count``: the account's applied value,
   else AWS's default for a quota never changed; a type with neither is not a
   HyperPod type in this Region.
+- ``health-agent``: per instance group, the ``gco.aws/accelerator`` value its
+  type gets from the accelerator catalog, and so which health-monitoring
+  agent DaemonSet its nodes run (:mod:`gco.hyperpod_accelerators`). A type
+  the installed botocore's SageMaker model does not list in
+  ``ClusterInstanceType`` (a typo, or a type HyperPod does not offer, such as
+  ``ml.inf2.*``) is a warning: ``CreateCluster`` would refuse it an hour into
+  the deploy, but a botocore older than the service can lag a new type.
 - ``training-plans``: every ``training_plan_arn`` names a plan that exists,
   is usable by a HyperPod cluster, is ``Active`` or ``Scheduled``, reserves
   the group's instance type and sits in the configured zone.
@@ -49,9 +56,17 @@ from pathlib import Path
 from typing import Any
 
 import boto3
+import botocore
 from botocore.exceptions import BotoCoreError, ClientError
 
 from gco.config_blocks import deep_merge
+from gco.hyperpod_accelerators import (
+    ACCELERATOR_LABEL,
+    AGENT_DAEMONSETS,
+    AcceleratorCatalogError,
+    accelerator_class,
+    hyperpod_instance_types,
+)
 from gco.hyperpod_config import (
     HEALTH_MONITORING_AGENT_ACCOUNTS,
     HYPERPOD_FEATURE_KEY,
@@ -483,6 +498,59 @@ def _check_instance_types(checker: _Checker, config: Mapping[str, Any]) -> None:
             )
 
 
+def _check_health_agents(checker: _Checker, config: Mapping[str, Any]) -> None:
+    """Per instance group: its type's accelerator class, so the agent its nodes run.
+
+    The class is the ``gco.aws/accelerator`` value the regional stack labels
+    the group's nodes with, and the agent DaemonSet that selects it follows.
+    A type botocore's SageMaker model does not offer HyperPod warns instead.
+    """
+    groups = list(config["instance_groups"])
+    if not groups:
+        checker.add("health-agent", SKIP, "no instance groups")
+        return
+    try:
+        classes = {
+            str(g["instance_type"]): accelerator_class(str(g["instance_type"])) for g in groups
+        }
+    except AcceleratorCatalogError as exc:
+        checker.add(
+            "health-agent",
+            FAIL,
+            f"{exc}; the regional stack labels HyperPod nodes from it, so synthesis would fail",
+        )
+        return
+    offered: frozenset[str] | None
+    try:
+        offered, unread = hyperpod_instance_types(), ""
+    except Exception as exc:  # a botocore without the SageMaker model or the shape
+        offered, unread = None, _error_text(exc)
+    for group in groups:
+        name, instance_type = str(group["name"]), str(group["instance_type"])
+        if offered is not None and instance_type not in offered:
+            checker.add(
+                "health-agent",
+                WARN,
+                f"{name}: {instance_type} is not in botocore {botocore.__version__}'s SageMaker "
+                "ClusterInstanceType list: a typo, or a type HyperPod does not offer, which "
+                "CreateCluster would refuse (or a type newer than this botocore)",
+            )
+            continue
+        accelerator = classes[instance_type]
+        detail = (
+            f"{name}: {instance_type} is {ACCELERATOR_LABEL}={accelerator}, so its nodes run "
+            f"{AGENT_DAEMONSETS[accelerator]}"
+        )
+        if offered is None:
+            checker.add(
+                "health-agent",
+                WARN,
+                f"{detail}; could not read the HyperPod instance types from botocore: {unread}",
+            )
+        else:
+            checker.add("health-agent", PASS, detail)
+
+
 def _plan_name(arn: str) -> str:
     return arn.rsplit("/", 1)[-1]
 
@@ -663,6 +731,7 @@ def run_preflight(
     _check_agent_image(checker)
     _check_kubernetes_version(checker, kubernetes_version, lookup, eks_cluster_name)
     _check_instance_types(checker, config)
+    _check_health_agents(checker, config)
     _check_training_plans(checker, config)
     _check_availability_zone(checker, config)
     _check_eks_cluster(checker, eks_cluster_name, lookup)
