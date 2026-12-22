@@ -86,7 +86,7 @@ _STRUCTURED_DECISION_ROLES: dict[Framework, tuple[str, ...]] = {"vllm": ("baseli
 STRUCTURED_DECISION_LOGPROBS_MODE = "raw_logprobs"
 #: Model ids both decision APIs serve: the Qwen3 / Qwen3.5 families and
 #: LiquidAI's d1. vLLM registers a read strategy per architecture
-#: (``READ_STRATEGIES``; in v0.34.0 it lives in
+#: (``READ_STRATEGIES``; in v0.35.0 it lives in
 #: vllm/entrypoints/openai/decisions/strategies.py and also registers
 #: Clef-Omni, ClefFlash, D3 and Gemma 4, which the matrix does not use), and
 #: ``/v1/decisions`` is served only when that strategy generates
@@ -127,7 +127,7 @@ _STRUCTURED_DECISION_RESPONSE_CONTRACT = (
 #: read strategies as ``/v1/systemone``. The scenarios that ask
 #: ``/v1/systemone`` then ask ``/v1/decisions`` the same three questions about
 #: the same state in OpenAI's shape, which proves the inference proxy forwards
-#: the second route and the pinned image serves it. The shapes are v0.34.0's
+#: the second route and the pinned image serves it. The shapes are v0.35.0's
 #: vllm/entrypoints/openai/decisions/protocol.py: ``DecisionRequest`` forbids
 #: extra fields, and ``DecisionResponse`` is ``model``, ``answers`` and
 #: ``usage``, with no ``object`` field.

@@ -41,7 +41,7 @@ from lib_demo import STYLE, DemoExit, Features, Preflight, out
 CDK_JSON = "cdk.json"
 #: The vLLM image the demo deploys: the pin in gco/stacks/default_images.json,
 #: which scripts/sync_image_refs.py keeps this copy on.
-INFERENCE_IMAGE = "vllm/vllm-openai:v0.34.0"
+INFERENCE_IMAGE = "vllm/vllm-openai:v0.35.0"
 INFERENCE_NAME = "demo-llm"
 #: The EFS example's results are downloaded here; the narration shows the path.
 RESULTS_DIR = "/tmp/gco-demo-results"  # nosec B108  # a fixed demo path shown on screen

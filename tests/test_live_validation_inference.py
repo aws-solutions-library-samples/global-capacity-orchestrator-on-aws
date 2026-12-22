@@ -119,7 +119,7 @@ TRITON_ECHO = {
     "outputs": [{"name": "OUTPUT0", "datatype": "FP32", "shape": [3], "data": [1.0, 2.0, 3.0]}],
 }
 #: vLLM's /v1/systemone answer to the harness's three questions, in the shape
-#: vllm/entrypoints/openai/decisions/question_types.py builds (v0.34.0; the
+#: vllm/entrypoints/openai/decisions/question_types.py builds (v0.35.0; the
 #: module was vllm/entrypoints/generate/structured_decisions/ in v0.32.0, with
 #: the same answers).
 STRUCTURED_DECISION_RESPONSE: dict[str, Any] = {
@@ -155,7 +155,7 @@ STRUCTURED_DECISION_RESPONSE: dict[str, Any] = {
         "urgency": {"label_mass": 0.92, "argmax_is_label": True},
     },
 }
-#: vLLM's /v1/decisions answer to the same questions, exactly as v0.34.0's
+#: vLLM's /v1/decisions answer to the same questions, exactly as v0.35.0's
 #: vllm/entrypoints/openai/decisions/protocol.py ``DecisionResponse`` dumps
 #: it (serving.py and adapters.make_answer): the model, the answers in
 #: question order with their names, and the usage summed over the three
@@ -4770,7 +4770,7 @@ def _decisions(**changes: Any) -> dict[str, Any]:
 
 
 class TestDecisionsContract:
-    """vLLM v0.34.0's OpenAI Decisions API, /v1/decisions, after /v1/systemone."""
+    """vLLM v0.35.0's OpenAI Decisions API, /v1/decisions, after /v1/systemone."""
 
     MODEL = "test/qwen3-vllm-model"
 

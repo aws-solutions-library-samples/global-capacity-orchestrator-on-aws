@@ -40,7 +40,7 @@ _DEFAULT_MIN_REPLICAS = 1
 _DEFAULT_MAX_REPLICAS = 10
 
 #: Why each deprecated Mooncake store setting changes nothing on the pods. At
-#: vLLM v0.34.0 (Mooncake 0.3.14) the store vLLM embeds in each role pod has no
+#: vLLM v0.35.0 (Mooncake 0.3.14) the store vLLM embeds in each role pod has no
 #: S3 tier and is set up without offload, and GCO renders neither setting.
 _DEPRECATED_STORE_SETTINGS = {
     "--mooncake-cold-tier": "store.cold_tier_enabled",
@@ -118,7 +118,7 @@ def _autoscale_metrics(
     "--image",
     "-i",
     default=None,
-    help="Container image (e.g. vllm/vllm-openai:v0.34.0). Optional with "
+    help="Container image (e.g. vllm/vllm-openai:v0.35.0). Optional with "
     "--mooncake-mode: falls back to the default upstream Mooncake-enabled vLLM image.",
 )
 @click.option(
@@ -370,17 +370,17 @@ def inference_deploy(  # noqa: C901 - predates the complexity limit
 
     \b
     Examples:
-        gco inference deploy my-llm -i vllm/vllm-openai:v0.34.0
+        gco inference deploy my-llm -i vllm/vllm-openai:v0.35.0
 
     \b
         gco inference deploy qwen \\
-            -i vllm/vllm-openai:v0.34.0 \\
+            -i vllm/vllm-openai:v0.35.0 \\
             -e MODEL=Qwen/Qwen2.5-1.5B-Instruct \\
             --extra-args=--max-model-len --extra-args 4096
 
     \b
         gco inference deploy llama3-70b \\
-            -i vllm/vllm-openai:v0.34.0 \\
+            -i vllm/vllm-openai:v0.35.0 \\
             -r us-east-1 -r eu-west-1 \\
             --replicas 2 --gpu-count 4 \\
             --model-source $(gco models uri llama3-70b) \\
@@ -1075,7 +1075,7 @@ def inference_update_image(config: Any, endpoint_name: Any, image: Any) -> None:
 
     \b
     Examples:
-        gco inference update-image my-llm -i vllm/vllm-openai:v0.34.0
+        gco inference update-image my-llm -i vllm/vllm-openai:v0.35.0
     """
     from ..inference import get_inference_manager
 
@@ -1626,7 +1626,7 @@ def inference_canary(
 
     \b
     Examples:
-        gco inference canary my-llm -i vllm/vllm-openai:v0.34.0 --weight 10
+        gco inference canary my-llm -i vllm/vllm-openai:v0.35.0 --weight 10
         gco inference canary my-llm -i new-image:latest -w 25 -r 2
     """
     from ..inference import get_inference_manager

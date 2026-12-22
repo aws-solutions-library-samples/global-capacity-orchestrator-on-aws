@@ -534,7 +534,7 @@ def _token_count(value: Any) -> int | None:
 def extract_decisions(output: str, model_id: str) -> dict[str, Any]:
     """Require vLLM's OpenAI Decisions API answer to every question asked, in order.
 
-    vLLM v0.34.0's ``DecisionResponse`` is ``model``, ``answers`` and
+    vLLM v0.35.0's ``DecisionResponse`` is ``model``, ``answers`` and
     ``usage``, with no ``object`` field, so a decision is recognized by the
     model it names, which must be the one asked. The answers must keep the
     questions' order, echo their names and carry their types. A predicate

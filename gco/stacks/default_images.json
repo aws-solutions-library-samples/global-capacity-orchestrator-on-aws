@@ -3,7 +3,7 @@
   "images": {
     "vllm": {
       "repository": "vllm/vllm-openai",
-      "tag": "v0.34.0",
+      "tag": "v0.35.0",
       "description": "vLLM's OpenAI-compatible server: the vLLM inference example and dashboard preset, and the default image of disaggregated and Mooncake store deployments and of the per-Region Mooncake master, which run the Mooncake transfer engine this image bundles."
     },
     "sglang": {

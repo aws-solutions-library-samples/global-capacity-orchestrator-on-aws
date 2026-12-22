@@ -314,7 +314,7 @@ def test_store_config_accepted_by_image(image: str, tmp_path: Path) -> None:
     (tmp_path / "mooncake.json").write_text(json.dumps(cfg), encoding="utf-8")
 
     loader = (
-        "from vllm.distributed.kv_transfer.kv_connector.v1.mooncake.store.worker "
+        "from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store.worker "
         "import MooncakeStoreConfig; "
         "MooncakeStoreConfig.from_file('/cfg/mooncake.json'); "
         "print('STORE_CONFIG_OK')"
@@ -337,7 +337,7 @@ def test_zero_global_segment_size_is_rejected_by_image(image: str, tmp_path: Pat
     (tmp_path / "mooncake.json").write_text(json.dumps(cfg), encoding="utf-8")
 
     loader = (
-        "from vllm.distributed.kv_transfer.kv_connector.v1.mooncake.store.worker "
+        "from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store.worker "
         "import MooncakeStoreConfig; "
         "MooncakeStoreConfig.from_file('/cfg/mooncake.json')"
     )
@@ -419,7 +419,7 @@ def test_connector_names_registered_in_image(image: str) -> None:
 _CACHE_PREFIX_PROBE = """
 import json, types
 from vllm.config.kv_transfer import KVTransferConfig
-from vllm.distributed.kv_transfer.kv_connector.v1.mooncake.store.worker import (
+from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store.worker import (
     _resolve_cache_prefix,
 )
 resolved = []
@@ -470,7 +470,7 @@ def test_image_takes_each_endpoints_store_cache_prefix(image: str, tmp_path: Pat
 # 3b. The store still has no S3, cold or offload tier GCO could wire
 # --------------------------------------------------------------------------
 
-#: ``MooncakeStoreConfig``'s fields at vLLM v0.34.0
+#: ``MooncakeStoreConfig``'s fields at vLLM v0.35.0
 #: (``vllm/distributed/mooncake_store.py``). ``enable_offload`` only sizes a
 #: staging buffer in the store worker; the embedded store is set up without
 #: offload.
@@ -493,7 +493,7 @@ _KNOWN_STORE_CONFIG_FIELDS = frozenset(
 _TIER_FIELD = re.compile(r"s3|cold|tier|bucket|object|backend|storage|ssd|disk|offload_", re.I)
 
 #: Text whose appearance in vLLM's Mooncake modules means vLLM wires a tier the
-#: cold tier or ``--offload`` could map to (none appears at v0.34.0).
+#: cold tier or ``--offload`` could map to (none appears at v0.35.0).
 _TIER_WIRING = (
     "enable_ssd_offload",
     "ssd_offload_path",
@@ -506,11 +506,13 @@ _STORE_TIER_PROBE = f"""
 import dataclasses, inspect, json, pathlib
 import vllm.distributed.mooncake_store as store_config
 import vllm.distributed.kv_transfer.kv_connector.v1.mooncake as connectors
-from vllm.distributed.kv_transfer.kv_connector.v1.mooncake.store.worker import (
+import vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store as store_connector
+from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store.worker import (
     MooncakeStoreConfig,
 )
 sources = [pathlib.Path(inspect.getfile(store_config))]
-sources += sorted(pathlib.Path(connectors.__path__[0]).rglob("*.py"))
+for package in (connectors, store_connector):
+    sources += sorted(pathlib.Path(package.__path__[0]).rglob("*.py"))
 wiring = {{}}
 for path in sources:
     found = [text for text in {_TIER_WIRING!r} if text in path.read_text()]
