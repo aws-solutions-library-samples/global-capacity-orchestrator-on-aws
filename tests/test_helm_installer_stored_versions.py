@@ -130,7 +130,7 @@ def _migrate(cluster, config=None):
 class TestChartsYamlRule:
     def test_kueue_declares_the_migration_for_its_pinned_version(self):
         kueue = yaml.safe_load(CHARTS_YAML.read_text(encoding="utf-8"))["charts"]["kueue"]
-        assert kueue["version"] == "0.21.0"
+        assert kueue["version"] == "0.21.2"
         assert kueue["stored_version_migration"] == RULE
 
 
