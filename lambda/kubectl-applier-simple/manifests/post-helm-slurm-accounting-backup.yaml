@@ -137,7 +137,7 @@ spec:
                   readOnly: true
           containers:
             - name: upload
-              image: public.ecr.aws/aws-cli/aws-cli:2.42.7
+              image: public.ecr.aws/aws-cli/aws-cli:2.44.6
               imagePullPolicy: IfNotPresent
               command: ["/bin/bash", "-c"]
               args:
