@@ -577,6 +577,9 @@ To act on the report:
    `lint:pins:consistency` fails the PR until they agree.
 5. Run the affected checks and open a PR; CI independently audits both npm
    graphs and rejects lock, runtime, or dependency-management drift.
+6. Tell operators what the bump does to a running deployment, under `### Unreleased` in `docs/UPGRADING.md`.
+   A routine bump, one that needs nothing from them, is a row in that group's `#### Component updates` table: the component, the old and new versions, and what the next deploy does.
+   A bump gets a note of its own when the operator must act, can lose data or cannot roll back, will see downtime, or when a behavior they rely on changes, such as the MLflow database migration, launch flags an image removes, or a changed IAM policy ([CONTRIBUTING.md → Release Notes for Running Deployments](../CONTRIBUTING.md#release-notes-for-running-deployments)).
 
 ### Charts whose CRDs the installer owns
 

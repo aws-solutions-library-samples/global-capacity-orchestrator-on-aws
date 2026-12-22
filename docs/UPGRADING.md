@@ -421,7 +421,30 @@ The notes are grouped by the release that first shipped them, newest first, and 
 To update a deployment, find the release it runs (`gco --version`, or the tag its checkout is on), read every group above that release's place in the list, and stop there: the groups below it shipped with the release the deployment already runs or an earlier one.
 Each note also opens with the release it first shipped in.
 
+A group can open with a Component updates table: one row for each routine bump of a chart, an EKS add-on, an image or an agent that needs nothing from the operator, saying what the next deploy does and, in a few words, any change that reaches only resources of the operator's own.
+A component gets a note of its own when the operator must act, can lose data or cannot roll back, will see downtime, or when a behavior they rely on changes, such as a database migration, launch flags an image removes, or a changed IAM policy.
+
 ### Unreleased
+
+#### Component updates
+
+Since the release after v9.13.0.
+
+| Component | From | To | On the next deploy |
+|---|---|---|---|
+| `aws-efs-csi-driver` EKS add-on | `v3.6.0-eksbuild.1` | `v4.0.1-eksbuild.1` | EKS updates it in place: the `efs-csi-node` DaemonSet and the controller roll once, and mounted volumes stay mounted. The 4.x line removes nothing GCO configures, and its role keeps `AmazonEFSCSIDriverPolicy`. |
+| `aws-fsx-csi-driver` EKS add-on | `v1.11.0-eksbuild.1` | `v1.12.0-eksbuild.2` | EKS updates it in place, a dependency and sidecar update; its pods roll once. |
+| `metrics-server` EKS add-on | `v0.9.1-eksbuild.2` | `v0.9.2-eksbuild.1` | EKS updates it in place; it still serves only `metrics.k8s.io/v1beta1`. |
+| `vpc-cni` EKS add-on, with `hyperpod.enabled` | `v1.23.3-eksbuild.2` | `v1.23.4-eksbuild.3` | The `aws-node` DaemonSet on the HyperPod nodes rolls once. |
+| `coredns` EKS add-on, with `hyperpod.enabled` | `v1.14.7-eksbuild.35` | `v1.14.7-eksbuild.48` | EKS updates it in place. |
+| `kube-proxy` EKS add-on, with `hyperpod.enabled` | `v1.37.0-eksbuild.39`, `v1.36.0-eksbuild.65` or `v1.35.3-eksbuild.69` | `v1.37.0-eksbuild.49`, `v1.36.0-eksbuild.75` or `v1.35.3-eksbuild.79` | The newer build for the cluster's Kubernetes minor; the `kube-proxy` DaemonSet on the HyperPod nodes rolls once. |
+| `keda` chart | 2.21.1 | 2.21.2 | KEDA rolls once. The security release rejects a MySQL trigger whose `connectionString` sets `allowAllFiles=true`, lets only `ClusterTriggerAuthentication` objects and TriggerAuthentications in the `keda` namespace read Secrets when `KEDA_RESTRICT_SECRET_ACCESS` is on, and wants a custom KEDA certificate's issuing CA in `ca.crt`. GCO uses none of these; ScaledObjects or ScaledJobs of your own might ([release notes](https://github.com/kedacore/keda/releases/tag/v2.21.2)). |
+| `argo-cd` chart, with `helm.argocd` on | 10.20.2 | 10.20.13 | Argo CD v3.6.7, with the 2026-12-15 security fixes, rolls once. Its repo server runs Helm 4.3.3, which refuses `http://`, `https://` and `file://` `$ref` entries in a chart's `values.schema.json`, so an Application that syncs such a chart fails to render. |
+| `opencost` chart | 2.5.35 | 2.5.37 | OpenCost 1.122.0 rolls once. It rejects allocation windows that are not valid RFC3339 timestamps; GCO's cost monitor sends valid ones, so only direct calls of your own to OpenCost's API can meet this. |
+| `kueue` chart | 0.21.0 | 0.21.2 | Kueue rolls once. It serves the same `v1beta2` CRDs as 0.21.0, so no stored-version migration runs. |
+| `aws-efa-k8s-device-plugin` chart | v0.5.35 | v0.5.36 | The EFA device plugin, now `v0.5.23-eksbuild.4`, rolls once. |
+| `neuron-helm-chart` chart | 1.11.2 | 1.12.0 | The Neuron device plugin, now `2.34.0.0` (Neuron SDK 2.34), rolls once. |
+| `alpine` image of the Slurm sidecars, with `helm.slurm` on | `3.24.4` | `3.25.1` | The controller's and the workers' `logfile` sidecars and the login pod's `initconf` and `home-init` containers move in the roll of [Slurm 26.11.1](#slurm-26111-on-the-slinky-cluster), from the ECR Public mirror. |
 
 #### SageMaker HyperPod health-monitoring agent 1.0.3557.0
 
@@ -440,18 +463,6 @@ With `hyperpod.enabled`, the health-monitoring agent moves from `1.0.2710.0_1.0.
   NVLink 5 Xids 144 to 150 follow NVIDIA's decode table instead of always rebooting the node, Xid 63 alone is a warning with no action, and Xid 172 replaces the node only when the GPU's SRAM error threshold is exceeded.
   Trainium nodes on Neuron driver 2.31 or newer are no longer reported unhealthy by mistake.
   The [release commit](https://github.com/aws/sagemaker-hyperpod-cli/commit/8ff696ccc1) lists the settings that bring back the old behavior.
-
-#### EKS add-ons: EFS CSI driver 4, FSx CSI driver 1.12, metrics-server 0.9.2
-
-Since the release after v9.13.0.
-The next deploy moves these EKS add-ons, and EKS updates each in place:
-
-- **`aws-efs-csi-driver` v3.6.0-eksbuild.1 → v4.0.1-eksbuild.1.**
-  The 4.x line adds a node `updateStrategy` option, a liveness probe for the node-driver-registrar and mounts through an endpoint or a file system ARN, and removes nothing GCO configures; its configuration schema still takes the node tolerations GCO sets, and its role keeps the AWS managed `AmazonEFSCSIDriverPolicy`.
-  The `efs-csi-node` DaemonSet and the controller roll once; mounted volumes stay mounted.
-- **`aws-fsx-csi-driver` v1.11.0-eksbuild.1 → v1.12.0-eksbuild.2**, a dependency and sidecar update; its pods roll once.
-- **`metrics-server` v0.9.1-eksbuild.2 → v0.9.2-eksbuild.1.** It still serves only `metrics.k8s.io/v1beta1`.
-- **With `hyperpod.enabled`:** `vpc-cni` v1.23.3-eksbuild.2 → v1.23.4-eksbuild.3 and `coredns` v1.14.7-eksbuild.35 → v1.14.7-eksbuild.48, and `kube-proxy` moves to the newer build for the cluster's minor (v1.37.0-eksbuild.49, v1.36.0-eksbuild.75 or v1.35.3-eksbuild.79); the `aws-node` and `kube-proxy` DaemonSets on the HyperPod nodes roll once.
 
 #### The Bedrock defaults move to Claude Opus 5.6
 
@@ -476,9 +487,7 @@ The `aws-load-balancer-controller` chart moves from 3.7.0 to 3.8.0, and the next
   GCO creates no Network Load Balancers, so nothing in a GCO cluster uses it.
 - **The CRDs move to v3.8.0 before the controller.**
   The helm installer applies the controller's `gateway-crds.yaml` and the chart's `crds.yaml` from the v3.8.0 tag before it upgrades the chart.
-  Both add only the QUIC connection ID encryption fields, and every CRD keeps its served and storage versions.
-  The Gateway API standard CRDs stay at v1.6.0, which v3.8.0 is still built against.
-  Release validation now fails while a live CRD's versions or schema differ from the 3.8.0 files.
+  Both add only the QUIC connection ID encryption fields, every CRD keeps its served and storage versions, and the Gateway API standard CRDs stay at v1.6.0.
 - **ALB listeners with mutual TLS reconcile again.**
   v3.8.0 carries the [v3.7.1](https://github.com/kubernetes-sigs/aws-load-balancer-controller/releases/tag/v3.7.1) fix for mTLS listeners under enhanced default behavior ([#4981](https://github.com/kubernetes-sigs/aws-load-balancer-controller/pull/4981)), so the hold the 3.7.0 note asks for ends with this release.
 - **A `LoadBalancerConfiguration` of your own that sets only `securityGroupPrefixes` loses its open rules.**
@@ -512,14 +521,11 @@ Since the release after v9.13.0.
 With `cluster_observability.enabled` (the default), the `kube-prometheus-stack` chart moves from 94.3.0 to 96.9.3, and the next deploy upgrades the release in place in the `monitoring` namespace.
 
 - **The helm installer moves the Prometheus Operator CRDs to v0.96.0 first.**
-  It applies the ten CRD files of Operator v0.96.0, the chart's appVersion, from the Operator's `v0.96.0` tag before the chart's Helm step, and release validation now requires `operator.prometheus.io/version: 0.96.0` and `Established=True` on all ten.
-  Every CRD keeps its served and storage version, so stored objects are read as before.
-- **Component versions.**
-  Prometheus Operator and its config reloader v0.95.2 → v0.96.0, Prometheus v3.16.0 → v3.17.0, Grafana 13.3.2 → 13.4.0 (dashboard sidecar 2.14.3 → 2.18.0), kube-state-metrics v2.20.0 → v2.21.0 and kube-webhook-certgen 1.11.1 → 1.11.3.
-  Alertmanager stays on v0.35.1 but now runs its `-distroless` image (chart 96.0.0); node-exporter is unchanged.
-- **Pods that restart once.**
-  The operator and kube-state-metrics Deployments, and the Prometheus and Alertmanager StatefulSets (the operator rolls them and keeps their volumes).
-  Grafana restarts with the `Recreate` strategy GCO sets; its database and dashboards stay on its volume.
+  It applies the ten CRD files of Operator v0.96.0, the chart's appVersion, before the chart's Helm step; every CRD keeps its served and storage version, so stored objects are read as before.
+  If another tool manages these CRDs, keep it on v0.96.0 or leave the CRDs to GCO: the installer's forced apply takes their fields back to v0.96.0 on every deploy.
+- **The components roll once.**
+  Prometheus Operator and its config reloader v0.95.2 → v0.96.0, Prometheus v3.16.0 → v3.17.0, Grafana 13.3.2 → 13.4.0 (dashboard sidecar 2.14.3 → 2.18.0), kube-state-metrics v2.20.0 → v2.21.0 and kube-webhook-certgen 1.11.1 → 1.11.3; Alertmanager stays on v0.35.1 but now runs its `-distroless` image, and node-exporter is unchanged.
+  The operator rolls the Prometheus and Alertmanager StatefulSets and keeps their volumes, and Grafana restarts with the `Recreate` strategy GCO sets, keeping its database and dashboards on its volume.
 - **The Grafana sidecars no longer receive the admin credentials.**
   Grafana chart 15.0.0 ([GHSA-w924-56xw-8jfv](https://github.com/grafana-community/helm-charts/security/advisories/GHSA-w924-56xw-8jfv)) reloads Grafana through a script mounted from the new `kube-prometheus-stack-grafana-sidecar-reload` ConfigMap, which alone gets the credentials, as `GRAFANA_API_USERNAME` and `GRAFANA_API_PASSWORD`.
   If you added `REQ_USERNAME`, `REQ_PASSWORD` or their `_FILE` variants to a sidecar's environment in `charts.yaml`, remove them: the chart now refuses to render with them.
@@ -527,7 +533,6 @@ With `cluster_observability.enabled` (the default), the `kube-prometheus-stack` 
 - **The operator writes status on your monitors.**
   v0.96.0 turns `StatusForConfigurationResources` on: ServiceMonitors, PodMonitors, Probes, ScrapeConfigs and PrometheusRules now carry `status.bindings` with an `Accepted` condition per Prometheus, so a monitor the operator rejects shows `Accepted=False` there.
   Its rule validation also moves to Prometheus v3.16's PromQL parser, which accepts duration expressions and smoothed and anchored range selectors.
-- **If another tool manages these CRDs,** keep it on v0.96.0 or leave the CRDs to GCO; the installer's forced apply takes their fields back to v0.96.0 on every deploy.
 
 #### MLflow 3.19.0 and its database migration
 
@@ -553,24 +558,8 @@ With `helm.slurm` on, the next deploy moves the Slinky operator and `slurm` char
   The operator replaces slurmdbd, slurmctld, slurmrestd and the login pods, and rolls NodeSet workers 25% at a time, each after its running jobs finish.
 - **A terminating worker is marked DOWN, no longer DRAIN.**
   The operator's default preStop now only marks the Slurm node down and keeps a reason that is already set; GCO renders no preStop of its own.
-- **The sidecars move to Alpine 3.25.1.**
-  The controller's and the workers' `logfile` sidecars and the login pod's `initconf` and `home-init` containers move from `alpine:3.24.4` to `3.25.1` (from the ECR Public mirror) in the same roll.
 - **slurmrestd is started with `[::]:6820`.**
   Without `CommunicationParameters=EnableIPv6`, which GCO's `slurm.conf` does not set, it still listens on IPv4 only, and the operator's headless Services ask for `PreferDualStack`, which stays single-stack on an IPv4 cluster.
-
-#### KEDA 2.21.2, Argo CD 3.6.7, OpenCost 1.122.0, Kueue 0.21.2 and the device plugins
-
-Since the release after v9.13.0.
-Patch releases; each component rolls once on the next deploy.
-
-- **KEDA 2.21.2** is a security release.
-  A MySQL trigger whose `connectionString` sets `allowAllFiles=true` is now rejected; with `KEDA_RESTRICT_SECRET_ACCESS` on, only `ClusterTriggerAuthentication` objects and TriggerAuthentications in the `keda` namespace can read Secrets; and custom KEDA certificates must carry their issuing CA in `ca.crt`.
-  GCO uses none of these; ScaledObjects or ScaledJobs of your own might ([release notes](https://github.com/kedacore/keda/releases/tag/v2.21.2)).
-- **Argo CD v3.6.7** (with `helm.argocd` on) carries the 2026-12-15 security fixes.
-  Its repo server now runs Helm 4.3.3, which refuses `http://`, `https://` and `file://` `$ref` entries in a chart's `values.schema.json`, so an Application that syncs such a chart fails to render.
-- **OpenCost 1.122.0** rejects allocation windows that are not valid RFC3339 timestamps; GCO's cost monitor sends valid ones, so this only matters for direct calls of your own to OpenCost's API.
-- **Kueue 0.21.2** serves the same `v1beta2` CRDs as 0.21.0, so no stored-version migration runs.
-- **The EFA device plugin** moves to `v0.5.23-eksbuild.4` and **the Neuron device plugin** to `2.34.0.0` (Neuron SDK 2.34).
 
 #### Default inference images and the endpoint sidecars: vLLM v0.35.0 and SGLang 1.0
 

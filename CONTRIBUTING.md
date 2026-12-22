@@ -1085,11 +1085,17 @@ Tables, code blocks and headings are exempt, because they cannot be split withou
 Paragraphs already wrapped at a fixed width can stay as they are.
 Text a generator writes, between a pair of BEGIN and END marker comments or in a file whose header says it is generated, is changed in the generator's source and then regenerated.
 
+### Release Notes for Running Deployments
+
 A note under [Release notes for running deployments](docs/UPGRADING.md#release-notes-for-running-deployments) opens with the release it first ships in, as `Since vX.Y.Z.` on the line under its heading.
 Until that release is tagged, write `Since the release after vX.Y.Z.` with the latest tag, and leave it: `scripts/bump_version.py` rewrites that line to `Since v<new version>.` when the release is cut.
 A note merged while a release pull request is open misses that bump and ships in that release with its line; the next bump finds the release tag after the version the line names and writes that release instead.
 It rewrites only that first line of a note, so the phrase in a note's prose stays as written.
 `tests/test_upgrade_notes_versioned.py` fails for a note without the line.
+
+A routine component bump gets a row, not a note: each release group can open with one `#### Component updates` table, `| Component | From | To | On the next deploy |`, with a row for each chart, EKS add-on, image or agent whose new version needs nothing from the operator.
+Its last column says what the next deploy does (which pods roll) and, in a few words with a link to the upstream release notes, any change that reaches only resources of the operator's own.
+A component gets a note of its own when the operator must act before or after the deploy, can lose data or cannot roll back, will see downtime, or when a behavior of the deployment they rely on changes: an MLflow database migration, launch flags an image removes, or a changed IAM policy.
 
 ## Code Review Guidelines
 
