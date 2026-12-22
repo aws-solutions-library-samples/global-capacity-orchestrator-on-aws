@@ -42,8 +42,12 @@ The operator watches all namespaces for Ray custom resources.
 
 ### Version Compatibility
 
-KubeRay 1.8.x supports current Ray releases. GCO's examples run `rayproject/ray:2.60.1`; keep
+KubeRay 1.8.x supports current Ray releases. GCO's examples run `rayproject/ray:2.61.0`; keep
 `spec.rayVersion` and every head/worker image tag on the same release when upgrading.
+
+Ray 2.61 turns token authentication on for every cluster.
+KubeRay 1.8 sets `RAY_AUTH_MODE=disabled` on the Ray containers of a RayCluster that sets no `spec.authOptions`, as the examples do, so the cluster runs without a token.
+A client must use the cluster's mode: run `ray job submit` and other Ray 2.61 or newer clients with `RAY_AUTH_MODE=disabled` for such a cluster, or set `spec.authOptions.mode: token` and give the clients the cluster's token.
 
 See the [KubeRay upgrade guide](https://docs.ray.io/en/latest/cluster/kubernetes/user-guides/upgrade-guide.html) for compatibility details and known-bad Ray release ranges.
 
@@ -60,7 +64,7 @@ metadata:
   name: my-cluster
   namespace: gco-jobs
 spec:
-  rayVersion: '2.60.1'
+  rayVersion: '2.61.0'
   headGroupSpec:
     rayStartParams:
       dashboard-host: '0.0.0.0'
@@ -69,7 +73,7 @@ spec:
       spec:
         containers:
         - name: ray-head
-          image: rayproject/ray:2.60.1
+          image: rayproject/ray:2.61.0
           resources:
             requests:
               cpu: "2"
@@ -88,7 +92,7 @@ spec:
       spec:
         containers:
         - name: ray-worker
-          image: rayproject/ray:2.60.1
+          image: rayproject/ray:2.61.0
           resources:
             requests:
               cpu: "2"
@@ -106,7 +110,7 @@ spec:
       spec:
         containers:
         - name: ray-worker
-          image: rayproject/ray:2.60.1
+          image: rayproject/ray:2.61.0
           resources:
             requests:
               cpu: "4"
@@ -191,8 +195,8 @@ kubectl port-forward svc/ray-cluster-head-svc 8265:8265 -n gco-jobs
 
 # Open http://localhost:8265 in your browser
 
-# Submit a job via the Ray CLI
-ray job submit --address http://localhost:8265 -- \
+# Submit a job via the Ray CLI (in the cluster's auth mode; see Version Compatibility)
+RAY_AUTH_MODE=disabled ray job submit --address http://localhost:8265 -- \
   python -c "import ray; ray.init(); print(ray.cluster_resources())"
 ```
 
@@ -208,7 +212,7 @@ workerGroupSpecs:
     spec:
       containers:
       - name: ray-worker
-        image: rayproject/ray:2.60.1
+        image: rayproject/ray:2.61.0
         resources:
           requests:
             cpu: "4"

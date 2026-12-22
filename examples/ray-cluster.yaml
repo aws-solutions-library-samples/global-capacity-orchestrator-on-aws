@@ -13,8 +13,10 @@
 #   kubectl get pods -n gco-jobs -l ray.io/cluster=ray-cluster
 #   # Port-forward to the Ray dashboard:
 #   kubectl port-forward svc/ray-cluster-head-svc 8265:8265 -n gco-jobs
-#   # Submit a Ray job:
-#   ray job submit --address http://localhost:8265 -- \
+#   # Submit a Ray job. Ray 2.61 turns token authentication on by default;
+#   # KubeRay 1.8 runs a RayCluster without spec.authOptions with
+#   # RAY_AUTH_MODE=disabled, and a client must use the same mode:
+#   RAY_AUTH_MODE=disabled ray job submit --address http://localhost:8265 -- \
 #     python -c "import ray; ray.init(); print(ray.cluster_resources())"
 #
 # Docs: ../docs/KUBERAY.md
@@ -26,7 +28,7 @@ metadata:
   namespace: gco-jobs
 spec:
   # Keep in step with the rayproject/ray image tag below.
-  rayVersion: '2.60.1'
+  rayVersion: '2.61.0'
 
   # Head node configuration
   headGroupSpec:
@@ -43,7 +45,7 @@ spec:
           fsGroup: 1000
         containers:
         - name: ray-head
-          image: rayproject/ray:2.60.1
+          image: rayproject/ray:2.61.0
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: false  # Ray needs to write to /tmp
@@ -89,7 +91,7 @@ spec:
           fsGroup: 1000
         containers:
         - name: ray-worker
-          image: rayproject/ray:2.60.1
+          image: rayproject/ray:2.61.0
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: false  # Ray needs to write to /tmp

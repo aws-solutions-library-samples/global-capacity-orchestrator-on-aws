@@ -43,7 +43,7 @@
     },
     "ray": {
       "repository": "rayproject/ray",
-      "tag": "2.60.1",
+      "tag": "2.61.0",
       "description": "Ray: the head and worker image of the RayCluster example and of the KubeRay docs, whose spec.rayVersion names the same release."
     },
     "mariadb": {

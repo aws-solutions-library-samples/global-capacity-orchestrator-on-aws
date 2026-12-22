@@ -808,8 +808,8 @@ kubectl apply -f examples/ray-cluster.yaml
 kubectl get raycluster -n gco-jobs
 # Port-forward to Ray dashboard:
 kubectl port-forward svc/ray-cluster-head-svc 8265:8265 -n gco-jobs
-# Submit a Ray job:
-ray job submit --address http://localhost:8265 -- python -c "import ray; ray.init(); print(ray.cluster_resources())"
+# Submit a Ray job (a Ray 2.61 or newer client must match the cluster's disabled auth mode):
+RAY_AUTH_MODE=disabled ray job submit --address http://localhost:8265 -- python -c "import ray; ray.init(); print(ray.cluster_resources())"
 ```
 
 **Requirements:** KubeRay operator (enabled by default). See [KubeRay docs](../docs/KUBERAY.md).
