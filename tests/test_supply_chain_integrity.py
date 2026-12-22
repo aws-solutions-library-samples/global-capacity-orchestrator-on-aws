@@ -184,8 +184,8 @@ def test_lockfile_resolver_pip_is_one_the_locked_pip_tools_accepts() -> None:
         ),
         (
             ".github/workflows/integration-tests.yml",
-            "v0.9.1",
-            "3c7f57cdbee0f57fb0259a150e8f6d6cb4f29d72d1aa5dce8803151dd6d4c2a1",
+            "v0.9.2",
+            "2c8b89d78dadd8e0b73c8d00a684d5e5e067f622616ef0f6af9b0278638cf504",
         ),
         (
             "lambda/helm-installer/Dockerfile",
@@ -251,8 +251,8 @@ def test_downloaded_release_assets_have_committed_checksums(
         (
             ".github/workflows/integration-tests.yml",
             "Install Metrics Server for HPA reconciliation",
-            'METRICS_SERVER_VERSION: "v0.9.1"',
-            'METRICS_SERVER_SHA256: "3c7f57cdbee0f57fb0259a150e8f6d6cb4f29d72d1aa5dce8803151dd6d4c2a1"',
+            'METRICS_SERVER_VERSION: "v0.9.2"',
+            'METRICS_SERVER_SHA256: "2c8b89d78dadd8e0b73c8d00a684d5e5e067f622616ef0f6af9b0278638cf504"',
             "metrics-server/releases/download/${METRICS_SERVER_VERSION}/components.yaml",
             'echo "${METRICS_SERVER_SHA256}  ${metrics_manifest}" | sha256sum -c -',
         ),

@@ -1831,8 +1831,8 @@ jobs:
       # expose their versions to the monthly dependency drift scan. The kind
       # and Calico pins shared with examples-smoke live in the workflow-level
       # env block at the top of this file.
-      METRICS_SERVER_VERSION: "v0.9.1"
-      METRICS_SERVER_SHA256: "3c7f57cdbee0f57fb0259a150e8f6d6cb4f29d72d1aa5dce8803151dd6d4c2a1"
+      METRICS_SERVER_VERSION: "v0.9.2"
+      METRICS_SERVER_SHA256: "2c8b89d78dadd8e0b73c8d00a684d5e5e067f622616ef0f6af9b0278638cf504"
       # The SQS wire API the queue-processor end-to-end test consumes from,
       # running inside the cluster as the regional queue's stand-in. Same
       # digest-pinned emulator the floci suites and
