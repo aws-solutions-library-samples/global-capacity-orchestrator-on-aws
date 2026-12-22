@@ -43,6 +43,7 @@ import os
 import re
 import subprocess  # nosec B404 - fixed argv lists, never a shell string
 import sys
+import tarfile
 import tempfile
 import time
 import tokenize
@@ -3604,6 +3605,176 @@ def load_dependency_holds(path: str | Path = DEPENDENCY_HOLDS) -> tuple[list[Hol
     if text is None:
         return [], ["cannot be read as UTF-8 text"]
     return parse_dependency_holds(text)
+
+
+# ---------------------------------------------------------------------------
+# Engine versions the toolchain accepts (Aurora PostgreSQL)
+#
+# RDS can list an engine version before the linters CI runs know it. cfn-lint
+# (E3690, in unit:cdk:partitions) and the template validation aws-cdk-lib runs
+# at synth (CloudFormation-Validate::E9006, in the nag and partition jobs)
+# each check an AWS::RDS::DBCluster's EngineVersion against a list of their
+# own, so a version only RDS lists fails CI and the bump is reverted.
+# ---------------------------------------------------------------------------
+
+CFN_LINT_REPOSITORY = "aws-cloudformation/cfn-lint"
+#: The file cfn-lint's E3690 reads an AWS::RDS::DBCluster's allowed engine versions from.
+CFN_LINT_ENGINE_VERSIONS = (
+    "src/cfnlint/data/schemas/extensions/aws_rds_dbcluster/engine_version.json"
+)
+#: The template validator aws-cdk-lib bundles in its jsii tarball, a WebAssembly module.
+CDK_VALIDATOR_MODULE = "package/node_modules/@aws/cloudformation-validate/bindings_wasm_bg.wasm"
+_ZSTD_FRAME = b"\x28\xb5\x2f\xfd"
+#: The most one data frame of the module may decompress to (the schema frame is about 6 MB).
+_ZSTD_FRAME_LIMIT = 64 << 20
+
+#: Prints the installed aws-cdk-lib's version and jsii tarball as JSON, without importing it.
+AWS_CDK_LIB_TARBALL_PY = """
+import importlib.metadata, importlib.util, json, pathlib
+spec = importlib.util.find_spec("aws_cdk")
+version = importlib.metadata.version("aws-cdk-lib")
+root = pathlib.Path(list(spec.submodule_search_locations)[0])
+print(json.dumps({"version": version, "tarball": str(root / "_jsii" / f"aws-cdk-lib@{version}.jsii.tgz")}))
+"""
+
+
+def _dig(node: Any, *keys: str) -> Any:
+    """``node[k1][k2]...``, or None as soon as a step is not a mapping."""
+    for key in keys:
+        if not isinstance(node, dict):
+            return None
+        node = node.get(key)
+    return node
+
+
+def engine_versions_of(schema: Any, engine: str) -> list[str] | None:
+    """The EngineVersion values a schema allows when Engine is ``engine``; None when it lists none.
+
+    cfn-lint writes the rule as ``if`` (an Engine ``const``) and ``then`` (an
+    EngineVersion ``enum``); the validator aws-cdk-lib bundles compiles the
+    same data to ``condition`` and ``then_schema``. The first such pair in
+    the document answers. A pair whose ``then`` is no schema does not:
+    cfn-lint's list of retired versions is an ``if`` with ``then: false``.
+    """
+    stack = [schema]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, list):
+            stack.extend(reversed(node))
+            continue
+        if not isinstance(node, dict):
+            continue
+        named = _dig(node.get("if", node.get("condition")), "properties", "Engine", "const")
+        versions = _dig(
+            node.get("then", node.get("then_schema")), "properties", "EngineVersion", "enum"
+        )
+        if named == engine and isinstance(versions, list):
+            return [str(version) for version in versions]
+        stack.extend(reversed(list(node.values())))
+    return None
+
+
+def cfn_lint_engine_versions(version: str, engine: str = "aurora-postgresql") -> list[str] | None:
+    """The engine versions cfn-lint ``version`` lets an AWS::RDS::DBCluster name, read at its release tag.
+
+    A raw.githubusercontent.com read of :data:`CFN_LINT_ENGINE_VERSIONS` at
+    ``v<version>``, which costs no GitHub API quota. None when the file
+    cannot be read or lists nothing for ``engine``.
+    """
+    tag = version if version.startswith("v") else f"v{version}"
+    body = curl_body(
+        f"https://raw.githubusercontent.com/{CFN_LINT_REPOSITORY}/{tag}/{CFN_LINT_ENGINE_VERSIONS}"
+    )
+    if not body.ok:
+        return None
+    try:
+        return engine_versions_of(json.loads(body.stdout), engine)
+    except ValueError:
+        return None
+
+
+def cfn_lint_release_tags(limit: int = 5) -> list[str] | None:
+    """The tags of cfn-lint's newest ``limit`` published releases, newest first; None when the lookup fails."""
+    body = github_api_get(
+        f"https://api.github.com/repos/{CFN_LINT_REPOSITORY}/releases?per_page={limit}"
+    )
+    try:
+        releases = json.loads(body or "")
+    except ValueError:
+        return None
+    if not isinstance(releases, list):
+        return None
+    return [
+        release["tag_name"]
+        for release in releases
+        if isinstance(release, dict)
+        and isinstance(release.get("tag_name"), str)
+        and not release.get("draft")
+        and not release.get("prerelease")
+    ]
+
+
+def installed_aws_cdk_lib(python: str = "python3") -> tuple[str, str] | None:
+    """``(version, jsii tarball)`` of the aws-cdk-lib ``python`` has installed, found without importing it."""
+    result = run_tool([python, "-c", AWS_CDK_LIB_TARBALL_PY])
+    try:
+        found = json.loads(result.stdout) if result.ok else None
+    except ValueError:
+        return None
+    if not isinstance(found, dict) or not all(
+        isinstance(found.get(key), str) for key in ("version", "tarball")
+    ):
+        return None
+    return found["version"], found["tarball"]
+
+
+def cdk_validator_engine_versions(
+    tarball: str | Path, engine: str = "aurora-postgresql"
+) -> list[str] | None:
+    """The engine versions aws-cdk-lib's template validation lets an AWS::RDS::DBCluster name.
+
+    aws-cdk-lib validates every template at synth with the
+    ``@aws/cloudformation-validate`` package its jsii tarball bundles, and
+    reports an EngineVersion outside this list as
+    ``CloudFormation-Validate::E9006``. The package is a WebAssembly module
+    whose data are zstd frames of JSON; the frame of compiled resource
+    schemas holds the list. None when the tarball, the module or the list
+    cannot be read, or when this Python has no ``compression.zstd``.
+    """
+    try:
+        from compression import zstd
+
+        with tarfile.open(tarball, "r:gz") as archive:
+            member = archive.extractfile(CDK_VALIDATOR_MODULE)
+            module = member.read() if member else b""
+    except ImportError, OSError, KeyError, tarfile.TarError:
+        return None
+    view = memoryview(module)
+    start = module.find(_ZSTD_FRAME)
+    while start != -1:
+        decompressor = zstd.ZstdDecompressor()
+        try:
+            data = decompressor.decompress(view[start:], max_length=_ZSTD_FRAME_LIMIT)
+        except zstd.ZstdError:
+            data = b""
+        if decompressor.eof and b'"AWS::RDS::DBCluster"' in data:
+            versions = _compiled_engine_versions(data, engine)
+            if versions is not None:
+                return versions
+        start = module.find(_ZSTD_FRAME, start + 1)
+    return None
+
+
+def _compiled_engine_versions(data: bytes, engine: str) -> list[str] | None:
+    """The list in one decompressed frame, when it is the frame of compiled resource schemas."""
+    try:
+        schemas = json.loads(data)
+    except ValueError:
+        return None
+    cluster = schemas.get("AWS::RDS::DBCluster") if isinstance(schemas, dict) else None
+    if not isinstance(cluster, dict) or "type_name" not in cluster:
+        return None
+    return engine_versions_of(cluster, engine)
 
 
 # ---------------------------------------------------------------------------

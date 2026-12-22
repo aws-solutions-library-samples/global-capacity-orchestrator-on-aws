@@ -689,22 +689,33 @@ class Scan:
             if title == "Python Packages":
                 self._hold_python(surface)
                 continue
-            columns = surface.keys.split("|")
+            # A row the toolchain already holds can be in the registry too,
+            # which keeps that registry hold from reading as stale.
+            for line, _ in list(surface.held):
+                self.hold_for(title, *self._offered(surface, line))
             kept = []
             for line in surface.results.records():
-                row = lib.findings_rows(surface.keys, [line])[0]
-                offered = [row[name] for name in columns if name in OFFER_COLUMNS and row[name]]
-                hold, whole = self.hold_for(title, row[columns[0]], offered)
+                subject, offered = self._offered(surface, line)
+                hold, whole = self.hold_for(title, subject, offered)
                 if hold is None:
                     kept.append(line)
                     continue
-                say(f"  {title}: {row[columns[0]]} {', '.join(offered)} is held ({hold.version})")
+                say(f"  {title}: {subject} {', '.join(offered)} is held ({hold.version})")
                 if whole:
                     surface.held.append((line, hold))
                 else:
                     surface.noted.append((line, hold))
                     kept.append(line)
             surface.results = Results("".join(f"{line}\n" for line in kept))
+
+    @staticmethod
+    def _offered(surface: Surface, line: str) -> tuple[str, list[str]]:
+        """A result row's subject (its first field) and the versions it offers."""
+        columns = surface.keys.split("|")
+        row = lib.findings_rows(surface.keys, [line])[0]
+        return row[columns[0]], [
+            row[name] for name in columns if name in OFFER_COLUMNS and row[name]
+        ]
 
     def _hold_python(self, surface: Surface) -> None:
         """The Python rows a hold covers leave ``python_outdated`` and the surface's count."""
@@ -1496,8 +1507,18 @@ class Scan:
     # -- Aurora, Valkey, Region coordinates, EMR -----------------------------
 
     def aurora(self) -> None:
-        """``AURORA_POSTGRES_VERSION`` against the newest engine of its major line (AWS credentials)."""
-        surface = self.surface("Aurora PostgreSQL Engine", ROUTINE, "engine|current|latest")
+        """``AURORA_POSTGRES_VERSION`` against the newest minor of its major line the toolchain accepts (AWS credentials).
+
+        RDS can list a minor before cfn-lint at ``CFN_LINT_VERSION`` (E3690,
+        which ``unit:cdk:partitions`` runs) and the template validation of the
+        locked aws-cdk-lib (``CloudFormation-Validate::E9006``) accept it, and
+        proposing it then fails CI. So the row offers the newest minor all
+        three accept, and a newer one only RDS lists is held by the toolchain:
+        reported in the held table with what blocks it, never as drift. A
+        toolchain list that cannot be read is an incomplete lookup, and the
+        row then says it was not checked.
+        """
+        surface = self.surface("Aurora PostgreSQL Engine", ROUTINE, "engine|current|latest|action")
         say("", "=== Checking Aurora PostgreSQL engine versions ===")
         if not self.aws_credentials():
             self.skip(
@@ -1522,20 +1543,150 @@ class Scan:
                     "--output", "text",
                 ]
             )  # fmt: skip
-            latest = (
-                lib.newest_by_version(lib.text_lines(listed.stdout.replace("\t", "\n")))
-                if listed.ok
-                else ""
-            )
+            offered = lib.text_lines(listed.stdout.replace("\t", "\n")) if listed.ok else []
+            latest = lib.newest_by_version(offered)
             if not re.fullmatch(r"[0-9]+\.[0-9]+(\.[0-9]+)?", latest):
                 self.skip(
                     surface,
                     f"Aurora PostgreSQL engine lookup failed or returned an invalid version for major {major}.",
                 )
                 break
-            if current != latest:
-                say(f"  - aurora-postgresql: {current} -> {latest}")
-                surface.results.add(f"aurora-postgresql|{current}|{latest}")
+            if current == latest:
+                continue
+            if lib.compare_semver(current, latest) != "newer":
+                say(f"  - aurora-postgresql: {current} -> {latest} (RDS no longer lists the pin)")
+                surface.results.add(
+                    f"aurora-postgresql|{current}|{latest}|RDS no longer lists the pin; "
+                    f"{latest} is the newest {major}.x minor it lists"
+                )
+                continue
+            newer = [
+                version
+                for version in lib.sort_v(offered)
+                if re.fullmatch(r"[0-9]+\.[0-9]+(\.[0-9]+)?", version)
+                and lib.compare_semver(current, version) == "newer"
+            ]
+            self._aurora_toolchain(surface, current, newer)
+
+    def _aurora_toolchain(self, surface: Surface, current: str, newer: list[str]) -> None:
+        """The newest of ``newer`` (ascending) both linters accept, as drift; a newer one only RDS lists, as held."""
+        pin = self._env_pin("CFN_LINT_VERSION")
+        cfn = lib.cfn_lint_engine_versions(pin) if pin else None
+        if cfn is None:
+            self.incomplete(
+                f"Could not read the Aurora PostgreSQL engine versions cfn-lint {pin or '(CFN_LINT_VERSION)'}"
+                f" accepts ({lib.CFN_LINT_ENGINE_VERSIONS})."
+            )
+        cdk_lib, cdk = self._cdk_lib_engine_versions()
+        newest = newer[-1]
+        if cfn is None or cdk is None:
+            say(f"  - aurora-postgresql: {current} -> {newest} (not checked against the toolchain)")
+            surface.results.add(
+                f"aurora-postgresql|{current}|{newest}|not checked against cfn-lint and aws-cdk-lib:"
+                " a list could not be read (see the incomplete lookups)"
+            )
+            return
+        accepted = [version for version in newer if version in cfn and version in cdk]
+        if accepted:
+            say(f"  - aurora-postgresql: {current} -> {accepted[-1]}")
+            surface.results.add(
+                f"aurora-postgresql|{current}|{accepted[-1]}|cfn-lint {pin} and aws-cdk-lib {cdk_lib} accept it"
+            )
+        if newest in cfn and newest in cdk:
+            return
+        blockers: list[str] = []
+        clears: list[str] = []
+        if newest not in cfn:
+            first = self._first_cfn_lint_listing(pin, newest)
+            blocker = f"cfn-lint {pin} (CFN_LINT_VERSION) does not list {newest}"
+            if first:
+                blocker += f"; {first} is the first cfn-lint release that does"
+                clears.append(f"move CFN_LINT_VERSION to {first.removeprefix('v')} with the bump")
+            elif first == "":
+                blocker += "; no cfn-lint release lists it yet"
+            blockers.append(blocker)
+        if newest not in cdk:
+            blockers.append(
+                f"aws-cdk-lib {cdk_lib}, the locked release, rejects it at synth (CloudFormation-Validate::E9006)"
+            )
+            clears.append("take the first aws-cdk-lib release whose template validation lists it")
+        reason = "; ".join(blockers) + "."
+        hold = lib.Hold(
+            "Aurora PostgreSQL Engine",
+            "aurora-postgresql",
+            newest,
+            reason,
+            "Take it once cfn-lint at CFN_LINT_VERSION and the locked aws-cdk-lib both list it"
+            + (f": {'; '.join(clears)}." if clears else "."),
+            source="toolchain",
+        )
+        say(
+            f"  Aurora PostgreSQL Engine: aurora-postgresql {newest} is held by the toolchain: {reason}"
+        )
+        surface.held.append(
+            (f"aurora-postgresql|{current}|{newest}|held by the toolchain: {reason}", hold)
+        )
+
+    def _first_cfn_lint_listing(self, pin: str, version: str) -> str | None:
+        """The oldest of cfn-lint's newest releases past ``pin`` that lists ``version``.
+
+        "" when none of them does, None when a lookup failed (recorded).
+        """
+        tags = lib.cfn_lint_release_tags()
+        if tags is None:
+            self.incomplete(
+                f"cfn-lint release list lookup failed ({lib.CFN_LINT_REPOSITORY}){lib.github_api_failure_hint()}."
+            )
+            return None
+        for tag in reversed(tags):
+            if lib.compare_semver(pin, tag) != "newer":
+                continue
+            listed = lib.cfn_lint_engine_versions(tag)
+            if listed is None:
+                self.incomplete(
+                    f"Could not read the Aurora PostgreSQL engine versions cfn-lint {tag} accepts"
+                    f" ({lib.CFN_LINT_ENGINE_VERSIONS})."
+                )
+                return None
+            if version in listed:
+                return tag
+        return ""
+
+    def _cdk_lib_engine_versions(self) -> tuple[str, list[str] | None]:
+        """The aws-cdk-lib ``python3`` has, and the engine versions its template validation accepts (None: unread).
+
+        The scan installed the project's pins first, so that is the locked
+        release; when requirements-lock.txt pins another one (a stale
+        environment), the read would answer for the wrong release, so it is
+        recorded as incomplete instead.
+        """
+        installed = lib.installed_aws_cdk_lib()
+        if installed is None:
+            self.incomplete(
+                "aws-cdk-lib is not installed for python3, so the engine versions its template validation accepts cannot be read."
+            )
+            return "", None
+        version, tarball = installed
+        locked = next(
+            (
+                pin
+                for name, pin, _ in lib.locked_python_pins("requirements-lock.txt")
+                if lib.pep503(name) == "aws-cdk-lib"
+            ),
+            version,
+        )
+        if locked != version:
+            self.incomplete(
+                f"python3 has aws-cdk-lib {version}, but requirements-lock.txt pins {locked}, so its template"
+                " validation's engine versions cannot be read."
+            )
+            return locked, None
+        versions = lib.cdk_validator_engine_versions(tarball)
+        if versions is None:
+            self.incomplete(
+                f"Could not read the Aurora PostgreSQL engine versions the template validation of aws-cdk-lib {version} accepts."
+            )
+        return version, versions
 
     def valkey(self) -> None:
         """``VALKEY_MAJOR_ENGINE_VERSION`` against the newest Valkey major ElastiCache offers.
@@ -3240,11 +3391,12 @@ class Scan:
         lines = [
             "## Held Updates",
             "",
-            "Newer versions the scan found and does not count as drift, because a",
-            "deliberate hold from `.github/config/dependency-holds.yaml` covers them",
-            "until its review date. When a hold's reason has cleared, take the bump and",
-            "remove the hold; to keep one past its review date, extend `review_by` with",
-            "fresh evidence.",
+            "Newer versions the scan found and does not count as drift, because a hold",
+            "covers them: a deliberate hold from `.github/config/dependency-holds.yaml`,",
+            "which applies until its review date, or a version the pinned toolchain",
+            "rejects, which the scan re-checks on every run. When a hold's reason has",
+            "cleared, take the bump and remove the hold; to keep one past its review",
+            "date, extend `review_by` with fresh evidence.",
             "",
         ]
         if held:
@@ -3314,15 +3466,7 @@ class Scan:
                 ),
             ),
             ("EKS Kubernetes Version", self.md_eks_kubernetes),
-            (
-                "Aurora PostgreSQL Engine",
-                lambda: _table_section(
-                    "Aurora PostgreSQL Engine",
-                    [],
-                    "Engine|Current|Latest",
-                    self.rows("Aurora PostgreSQL Engine"),
-                ),
-            ),
+            ("Aurora PostgreSQL Engine", self.md_aurora),
             ("ElastiCache Valkey Engine", self.md_valkey),
             ("Dashboard Region Coordinates", self.md_region_coordinates),
             (
@@ -3480,6 +3624,21 @@ class Scan:
             ],
             "Pin|Current|Latest (standard support)|Std support ends",
             rows,
+        )
+
+    def md_aurora(self) -> str:
+        return _table_section(
+            "Aurora PostgreSQL Engine",
+            [
+                "`AURORA_POSTGRES_VERSION` (`gco/stacks/constants.py`) is behind the newest minor",
+                "of its major line that RDS lists and the toolchain accepts: cfn-lint at",
+                "`CFN_LINT_VERSION` (`.github/workflows/unit-tests.yml`, E3690) and the template",
+                "validation of the locked aws-cdk-lib (`CloudFormation-Validate::E9006`). A newer",
+                "minor only RDS lists would fail CI, so it is held by the toolchain and listed",
+                "under **Held Updates** with what blocks it.",
+            ],
+            "Engine|Current|Latest|Action",
+            self.rows("Aurora PostgreSQL Engine"),
         )
 
     def md_valkey(self) -> str:

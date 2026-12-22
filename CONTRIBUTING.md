@@ -1254,6 +1254,7 @@ Dependency drift is tracked through three layers:
 - **Helm Charts**: from `lambda/helm-installer/charts.yaml`
 - **Deprecated Packages**: every package `requirements-lock.txt` and each owned `package-lock.json` pins, direct or transitive, against what its index says of it (a PyPI project archived, deprecated or quarantined, a yanked PyPI release, an npm version's deprecation message), and every chart in `charts.yaml` against `deprecated: true` in its newest version
 - **EKS Add-ons**: extracted from `gco/stacks/constants.py` (requires AWS credentials via OIDC; records an explicit skip otherwise)
+- **Aurora PostgreSQL Engine**: `AURORA_POSTGRES_VERSION` against the newest minor of its major line that RDS lists and both cfn-lint at `CFN_LINT_VERSION` and the locked aws-cdk-lib's template validation accept; a newer minor only RDS lists is held by the toolchain, with the release that lists it
 - **Accelerator Catalog and NodePools**: always runs `python scripts/accelerator_catalog.py validate` offline to reject deprecated scheduling, surface newer unreferenced generations, and require exact catalog/`watch_instance_types`/`ConfigLoader` synchronization;
   with AWS credentials, compares the catalog with NVIDIA GPU and AWS Neuron instance types returned by EC2 across enabled commercial Regions
 - **Pre-commit Hooks**: `rev:` pins in `.pre-commit-config.yaml` are compared against the latest tag published by the upstream GitHub repo

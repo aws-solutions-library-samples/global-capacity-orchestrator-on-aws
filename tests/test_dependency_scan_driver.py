@@ -46,7 +46,8 @@ FAKE_SWITCHES = (
     "FAKE_AWS_VALKEY", "FAKE_AWS_EMR", "FAKE_EMR_DRIFT", "FAKE_AWS_BEDROCK", "FAKE_AWS_PCS",
     "FAKE_PCS_DRIFT", "FAKE_REGION_LIST", "FAKE_REGION_DETAILS", "FAKE_HYPERPOD_AMI",
     "FAKE_AWS_PCS_AMI", "FAKE_SKOPEO", "FAKE_HELM", "FAKE_PIP", "FAKE_RUNAI_API", "FAKE_DEPRECATED",
-    "FAKE_RUNNER_IMAGES", "FAKE_VERSION_PINS", "FAKE_ACCELERATOR", "FAKE_AWS_CDK",
+    "FAKE_RUNNER_IMAGES", "FAKE_VERSION_PINS", "FAKE_ACCELERATOR", "FAKE_AWS_CDK", "FAKE_CFN_LINT",
+    "FAKE_CDK_LIB",
     "GITHUB_TOKEN", "GH_TOKEN", "WORKFLOWS_DIR", "CDK_ENUM_PYTHON", "SUPPRESSION_EXPIRY_WARN_DAYS",
     "SECURITY_EPOCH_STALE_DAYS", "PCS_SLURM_EOL_WARN_DAYS", "FINDINGS_EMBED_MAX_BYTES",
     "HMA_UPSTREAM_RAW_BASE",
@@ -231,6 +232,15 @@ def curl():
         if not known and companions == "unhealthy":
             finish("200", '{"version": "1.0.0", "deprecated": "use the maintained fork instead"}')
         finish("200", f'{{"version": "{answer("npm", package, "1.0.0")}"}}')
+    if re.fullmatch(r".*raw\.githubusercontent\.com/aws-cloudformation/cfn-lint/[^/]+/src/.*/engine_version\.json", url):
+        cfn_lint_versions(url, reply, finish)
+    if re.fullmatch(r".*api\.github\.com/repos/[^/]+/[^/]+/releases\?per_page=[0-9]+", url):
+        # Newest first, as the API lists them: a new major, a new patch, the
+        # pin itself, and a pre-release the scan must pass over.
+        github_gate()
+        pin = catalog_get("github-release", url.split("api.github.com/repos/", 1)[1].split("/releases", 1)[0])
+        releases = [{"tag_name": tag, "draft": False, "prerelease": False} for tag in (bump(pin), bump_last(pin), pin)]
+        finish("200", json.dumps([{"tag_name": "v99.0.0rc1", "draft": False, "prerelease": True}, *releases]))
     if re.fullmatch(r".*api\.github\.com/repos/.*/releases/latest", url):
         github_gate()
         repo = url.split("api.github.com/repos/", 1)[1].removesuffix("/releases/latest")
@@ -292,6 +302,36 @@ def curl():
         hma_files(url, reply, finish)
     reply("404", "")
     sys.exit(0)
+
+
+def aurora_versions(accepted_newest):
+    """The Aurora PostgreSQL minors a linter lists: the pin, its patch and (when it accepts it) the next major."""
+    current = catalog_get("aurora", "current")
+    return [current, bump_last(current)] + ([bump(current)] if accepted_newest else [])
+
+
+def cfn_lint_versions(url, reply, finish):
+    """cfn-lint's engine_version.json at one tag: retired versions first, as upstream writes them.
+
+    The newest minor RDS lists under drift is listed everywhere by default;
+    FAKE_CFN_LINT=lagging leaves it out of the pinned release only,
+    =unlisted out of every release; =fail refuses every file, =fail-newer
+    the files of the releases newer than the pin.
+    """
+    mode = env("FAKE_CFN_LINT", "ok")
+    tag = url.split("/aws-cloudformation/cfn-lint/", 1)[1].split("/", 1)[0]
+    pinned = tag == catalog_get("github-release", "aws-cloudformation/cfn-lint")
+    if mode == "fail" or (mode == "fail-newer" and not pinned):
+        reply("404", "")
+        sys.exit(22)
+    accepted = DRIFT and mode != "unlisted" and not (pinned and mode in ("lagging", "fail-newer"))
+    retired = {"if": {"properties": {"Engine": {"const": "aurora-postgresql"}, "EngineVersion": {"enum": ["9.6"]}}}, "then": False}
+    listed = {
+        "if": {"properties": {"Engine": {"const": "aurora-postgresql"}, "EngineVersion": {"type": ["string", "number"]}}},
+        "then": {"properties": {"EngineVersion": {"enum": aurora_versions(accepted)}}},
+    }
+    other = {"if": {"properties": {"Engine": {"const": "aurora-mysql"}}}, "then": {"properties": {"EngineVersion": {"enum": ["8.0"]}}}}
+    finish("200", json.dumps({"allOf": [other, retired, listed], "description": "engine versions"}))
 
 
 def deprecated_pypi(name, reply, finish):
@@ -534,10 +574,17 @@ def aws():
             f' {{"clusterVersion": "{answer("k8s", "current", "1.37")}", "endOfStandardSupportDate": "2028-01-15T00:00:00+00:00"}}{older}]}}'
         )
     elif command == "rds describe-db-engine-versions":
-        if env("FAKE_AWS_AURORA", "ok") == "invalid":
+        # The pin; under drift also its patch and the next major. =older
+        # lists only a minor older than the pin, which RDS no longer offers.
+        mode = env("FAKE_AWS_AURORA", "ok")
+        if mode == "invalid":
             print("unavailable")
             sys.exit(0)
-        print(f"{catalog_get('aurora', 'current')}\t{answer('aurora', 'current', '17.0')}")
+        current = catalog_get("aurora", "current")
+        if mode == "older":
+            print(current.split(".")[0] + ".0")
+            sys.exit(0)
+        print("\t".join([current] + ([bump_last(current), bump(current)] if DRIFT else [])))
     elif command == "elasticache describe-cache-engine-versions":
         # Every Valkey release, oldest first: an older major and two minors of
         # the pinned one, then the next major under FAKE_DRIFT=1.
@@ -824,12 +871,44 @@ def python3():
         program = ARGS[1]
         if program == "import aws_cdk":
             sys.exit(0 if env("FAKE_AWS_CDK", "absent") == "present" else 1)
+        if "find_spec" in program and "aws_cdk" in program:
+            cdk_lib()
         if "from aws_cdk import aws_lambda" in program:
             print(answer("cdk-enum", "LAMBDA_PYTHON_RUNTIME" if "PYTHON_" in program else "LAMBDA_NODEJS_RUNTIME"))
             sys.exit(0)
     real = os.environ["REAL_PYTHON3"]
     os.environ["PYTHONPATH"] = os.pathsep.join(filter(None, [os.environ["FAKE_PYSHADOW"], os.environ.get("PYTHONPATH")]))
     os.execv(real, [real, *ARGS])
+
+
+def cdk_lib():
+    """The aws-cdk-lib python3 has: its version and a jsii tarball whose validator lists the Aurora minors.
+
+    The validator's data are zstd frames of JSON, the compiled schemas among
+    them. The newest minor RDS lists under drift is listed by default;
+    FAKE_CDK_LIB=lagging lists only the pin, =absent is no aws-cdk-lib
+    installed, =unreadable a tarball without the validator.
+    """
+    import io
+    import tarfile
+    from compression import zstd
+
+    mode = env("FAKE_CDK_LIB", "ok")
+    if mode == "absent":
+        sys.exit(1)
+    current = catalog_get("aurora", "current")
+    versions = [current] if mode == "lagging" else aurora_versions(DRIFT)
+    rule = {"condition": {"properties": {"Engine": {"const": "aurora-postgresql"}}}, "then_schema": {"properties": {"EngineVersion": {"enum": versions}}}}
+    schemas = {"AWS::RDS::DBCluster": {"type_name": "AWS::RDS::DBCluster", "all_of": [{"if_then_else": [rule]}]}}
+    module = b"\0asm" + zstd.compress(b'{"known_resource_types": ["AWS::RDS::DBCluster"]}') + zstd.compress(json.dumps(schemas).encode())
+    tarball = os.path.join(os.path.dirname(os.environ["CALLS"]), "aws-cdk-lib@2.279.0.jsii.tgz")
+    name = "README.md" if mode == "unreadable" else "bindings_wasm_bg.wasm"
+    with tarfile.open(tarball, "w:gz") as archive:
+        member = tarfile.TarInfo(f"package/node_modules/@aws/cloudformation-validate/{name}")
+        member.size = len(module)
+        archive.addfile(member, io.BytesIO(module))
+    print(json.dumps({"version": "2.279.0", "tarball": tarball}))
+    sys.exit(0)
 
 
 def accelerator():
@@ -3975,3 +4054,147 @@ def test_every_holdable_surface_offers_a_version_and_no_other_surface_does(
     for title in driver.REPORT_ORDER:
         offers = any(column in driver.OFFER_COLUMNS for column in seen[title].split("|"))
         assert offers == (title in driver.HOLDABLE_SURFACES), title
+
+
+# ── Aurora proposals the toolchain accepts ──────────────────────────────────
+
+
+def test_an_aurora_minor_the_pinned_toolchain_rejects_is_held_with_what_blocks_it(
+    checkout: Path, scan: Callable[..., ScanRun]
+) -> None:
+    # RDS lists the pin, its patch and the next major; cfn-lint 1.61.0 lacks
+    # the major, which v1.61.1 (the oldest newer release) lists.
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_CFN_LINT="lagging")
+    blocker = "cfn-lint 1.61.0 (CFN_LINT_VERSION) does not list 18.10; v1.61.1 is the first cfn-lint release that does."
+    assert_lines(
+        run.output,
+        "  - aurora-postgresql: 17.10 -> 17.11",
+        f"  Aurora PostgreSQL Engine: aurora-postgresql 18.10 is held by the toolchain: {blocker}",
+        "Aurora PostgreSQL:        1 (1 held)",
+    )
+    assert "INCOMPLETE:" not in run.output and run.outputs["scan_complete"] == "true"
+    assert run.called(
+        r"curl https://api\.github\.com/repos/aws-cloudformation/cfn-lint/releases\?per_page=5$"
+    )
+    assert run.called(
+        r"curl https://raw\.githubusercontent\.com/aws-cloudformation/cfn-lint/v1\.61\.1/src/cfnlint/data/schemas/"
+        r"extensions/aws_rds_dbcluster/engine_version\.json$"
+    )
+    assert not run.called(
+        r"curl https://raw\.githubusercontent\.com/aws-cloudformation/cfn-lint/v2\.61\.0/"
+    )
+    assert_lines(
+        run.report,
+        "| [Aurora PostgreSQL Engine](#aurora-postgresql-engine) | 1 update(s), 1 held | routine |",
+        "| aurora-postgresql | 17.10 | 17.11 | cfn-lint 1.61.0 and aws-cdk-lib 2.279.0 accept it |",
+        f"| Aurora PostgreSQL Engine | `aurora-postgresql` | 17.10 | 18.10 (offered: 18.10) | {blocker} Take it once"
+        " cfn-lint at CFN_LINT_VERSION and the locked aws-cdk-lib both list it: move CFN_LINT_VERSION to 1.61.1"
+        " with the bump. | re-checked on every run |",
+    )
+    aurora = run.surface("Aurora PostgreSQL Engine")
+    assert aurora["count"] == 1 and aurora["findings"][0]["latest"] == "17.11"
+    (held,) = aurora["held"]
+    assert (held["latest"], held["hold"]["source"], held["hold"]["review_by"]) == (
+        "18.10",
+        "toolchain",
+        None,
+    )
+    # Neither toolchain lists anything newer: nothing to propose, one row held.
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_CFN_LINT="unlisted", FAKE_CDK_LIB="lagging")
+    assert_lines(
+        run.output,
+        "cfn-lint 1.61.0 (CFN_LINT_VERSION) does not list 18.10; no cfn-lint release lists it yet; aws-cdk-lib"
+        " 2.279.0, the locked release, rejects it at synth (CloudFormation-Validate::E9006).",
+        "Aurora PostgreSQL:        0 (1 held)",
+    )
+    assert "  - aurora-postgresql:" not in run.output
+    assert "| Aurora PostgreSQL Engine | 1 held | — |" in run.report
+    assert "take the first aws-cdk-lib release whose template validation lists it." in run.report
+    # The lock pins aws-cdk-lib, and the release python3 has is that one.
+    lock = checkout / "requirements-lock.txt"
+    original = lock.read_text(encoding="utf-8")
+    lock.write_text(original + "aws-cdk-lib==2.279.0\n", encoding="utf-8")
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_CDK_LIB="lagging")
+    assert "aws-cdk-lib 2.279.0, the locked release, rejects it at synth" in run.output
+    assert "cfn-lint 1.61.0 (CFN_LINT_VERSION) does not list" not in run.output
+    lock.write_text(original + "aws-cdk-lib==2.280.0\n", encoding="utf-8")
+    run = scan(checkout, FAKE_DRIFT="1")
+    assert_lines(
+        run.output,
+        "INCOMPLETE: python3 has aws-cdk-lib 2.279.0, but requirements-lock.txt pins 2.280.0, so its template"
+        " validation's engine versions cannot be read.",
+        "  - aurora-postgresql: 17.10 -> 18.10 (not checked against the toolchain)",
+    )
+    lock.write_text(original, encoding="utf-8")
+
+
+def test_an_aurora_check_that_cannot_read_a_toolchain_list_is_incomplete_and_says_so_on_the_row(
+    checkout: Path, scan: Callable[..., ScanRun]
+) -> None:
+    unchecked = "  - aurora-postgresql: 17.10 -> 18.10 (not checked against the toolchain)"
+    for switches, reason in (
+        (
+            {"FAKE_CFN_LINT": "fail"},
+            "Could not read the Aurora PostgreSQL engine versions cfn-lint 1.61.0 accepts"
+            " (src/cfnlint/data/schemas/extensions/aws_rds_dbcluster/engine_version.json).",
+        ),
+        (
+            {"FAKE_CDK_LIB": "absent"},
+            "aws-cdk-lib is not installed for python3, so the engine versions its template validation accepts cannot be read.",
+        ),
+        (
+            {"FAKE_CDK_LIB": "unreadable"},
+            "Could not read the Aurora PostgreSQL engine versions the template validation of aws-cdk-lib 2.279.0 accepts.",
+        ),
+    ):
+        run = scan(checkout, FAKE_DRIFT="1", **switches)
+        assert_lines(run.output, f"INCOMPLETE: {reason}", unchecked)
+        assert run.outputs["scan_complete"] == "false"
+        assert (
+            "| aurora-postgresql | 17.10 | 18.10 | not checked against cfn-lint and aws-cdk-lib: a list could not be read"
+            " (see the incomplete lookups) |"
+        ) in run.report
+    # The release list or a newer release's file cannot be read: the hold
+    # stands, without the release to move to.
+    for switches, reason in (
+        (
+            {"FAKE_CFN_LINT": "lagging", "FAKE_GITHUB": "ratelimit"},
+            "cfn-lint release list lookup failed (aws-cloudformation/cfn-lint) (GitHub API: rate limit exceeded on the"
+            " anonymous 60 req/h bucket, set GITHUB_TOKEN).",
+        ),
+        (
+            {"FAKE_CFN_LINT": "fail-newer"},
+            "Could not read the Aurora PostgreSQL engine versions cfn-lint v1.61.1 accepts"
+            " (src/cfnlint/data/schemas/extensions/aws_rds_dbcluster/engine_version.json).",
+        ),
+    ):
+        run = scan(checkout, FAKE_DRIFT="1", **switches)
+        assert_lines(
+            run.output,
+            f"INCOMPLETE: {reason}",
+            "is held by the toolchain: cfn-lint 1.61.0 (CFN_LINT_VERSION) does not list 18.10.",
+        )
+    # A pin RDS no longer lists is drift without a toolchain check.
+    run = scan(checkout, FAKE_AWS_AURORA="older")
+    assert "  - aurora-postgresql: 17.10 -> 17.0 (RDS no longer lists the pin)" in run.output
+    assert (
+        "| aurora-postgresql | 17.10 | 17.0 | RDS no longer lists the pin; 17.0 is the newest 17.x minor it lists |"
+        in run.report
+    )
+    assert not run.called(r"curl https://raw\.githubusercontent\.com/aws-cloudformation/")
+
+
+def test_a_registry_hold_of_a_version_the_toolchain_holds_is_not_stale_and_a_missing_cfn_lint_pin_is_incomplete(
+    checkout: Path, scan: Callable[..., ScanRun]
+) -> None:
+    write_holds(checkout, hold_entry("Aurora PostgreSQL Engine", "aurora-postgresql", "18"))
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_CFN_LINT="lagging")
+    assert "Dependency holds:         0" in run.output
+    assert [row["latest"] for row in run.surface("Aurora PostgreSQL Engine")["held"]] == ["18.10"]
+    edit(checkout / ".github/workflows/lint.yml", ('  CFN_LINT_VERSION: "1.61.0"\n', ""))
+    run = scan(checkout, FAKE_DRIFT="1")
+    assert_lines(
+        run.output,
+        "INCOMPLETE: Could not read the Aurora PostgreSQL engine versions cfn-lint (CFN_LINT_VERSION) accepts",
+        "  - aurora-postgresql: 17.10 -> 18.10 (not checked against the toolchain)",
+    )

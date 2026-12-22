@@ -4779,3 +4779,188 @@ def test_the_committed_hold_registry_parses_without_a_problem(in_repo: Path) -> 
     holds, problems = lib.load_dependency_holds()
     assert problems == []
     assert holds and lib.DEPENDENCY_HOLDS == ".github/config/dependency-holds.yaml"
+
+
+# ── engine versions the toolchain accepts ───────────────────────────────────
+
+
+def _cfn_lint_rule(engine: str, versions: list[str]) -> dict[str, Any]:
+    return {
+        "if": {"properties": {"Engine": {"const": engine}}},
+        "then": {"properties": {"EngineVersion": {"enum": versions}}},
+    }
+
+
+def test_engine_versions_of_reads_cfn_lint_and_the_compiled_validator_form() -> None:
+    retired = {
+        "if": {"properties": {"Engine": {"const": "aurora-postgresql"}, "EngineVersion": {"enum": ["9.6"]}}},
+        "then": False,
+    }  # fmt: skip
+    cfn_lint = {
+        "allOf": [_cfn_lint_rule("aurora-mysql", ["8.0"]), retired, _cfn_lint_rule("aurora-postgresql", ["17.11", 17])]
+    }  # fmt: skip
+    assert lib.engine_versions_of(cfn_lint, "aurora-postgresql") == ["17.11", "17"]
+    compiled = {
+        "type_name": "AWS::RDS::DBCluster",
+        "all_of": [
+            "a string beside the rules",
+            {"if_then_else": [{"condition": {"properties": {"Engine": {"const": "aurora-postgresql"}}},
+                               "then_schema": {"properties": {"EngineVersion": {"enum": ["17.11"]}}}}]},
+        ],
+    }  # fmt: skip
+    assert lib.engine_versions_of(compiled, "aurora-postgresql") == ["17.11"]
+    assert lib.engine_versions_of({"allOf": [retired]}, "aurora-postgresql") is None
+    assert lib.engine_versions_of([cfn_lint], "neptune") is None
+
+
+def test_cfn_lint_engine_versions_reads_the_file_at_the_release_tag(
+    url_curl: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    suffix = "aws_rds_dbcluster/engine_version.json"
+    answer(monkeypatch, **{suffix: {"allOf": [_cfn_lint_rule("aurora-postgresql", ["17.11"])]}})
+    assert lib.cfn_lint_engine_versions("1.64.0") == ["17.11"]
+    assert lib.cfn_lint_engine_versions("v1.65.0", "aurora-mysql") is None
+    urls = [call[-1] for call in logged(url_curl)]
+    assert urls == [
+        "https://raw.githubusercontent.com/aws-cloudformation/cfn-lint/v1.64.0/"
+        + lib.CFN_LINT_ENGINE_VERSIONS,
+        "https://raw.githubusercontent.com/aws-cloudformation/cfn-lint/v1.65.0/"
+        + lib.CFN_LINT_ENGINE_VERSIONS,
+    ]
+    assert logged(url_curl)[0][:3] == ["-fsSL", "--max-time", "15"]
+    answer(monkeypatch, **{suffix: "<html>moved</html>"})
+    assert lib.cfn_lint_engine_versions("1.64.0") is None
+    answer(monkeypatch)
+    assert lib.cfn_lint_engine_versions("1.64.0") is None
+
+
+def test_cfn_lint_release_tags_lists_published_releases_newest_first(
+    github: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    github_mode(monkeypatch, "ok")
+    releases = [
+        {"tag_name": "v1.66.0rc1", "prerelease": True},
+        {"tag_name": "v1.65.1", "draft": True},
+        {"tag_name": "v1.65.0"},
+        {"tag_name": 7},
+        "not a release",
+        {"tag_name": "v1.64.0", "draft": False, "prerelease": False},
+    ]
+    monkeypatch.setenv("FAKE_GITHUB_BODY", json.dumps(releases))
+    assert lib.cfn_lint_release_tags(3) == ["v1.65.0", "v1.64.0"]
+    assert github.read_text(encoding="utf-8").split()[-1] == (
+        "https://api.github.com/repos/aws-cloudformation/cfn-lint/releases?per_page=3"
+    )
+    for body in ('{"tag_name": "v1.64.0"}', "not json"):
+        monkeypatch.setenv("FAKE_GITHUB_BODY", body)
+        assert lib.cfn_lint_release_tags() is None
+    github_mode(monkeypatch, "notfound")
+    assert lib.cfn_lint_release_tags() is None
+
+
+@pytest.mark.parametrize(
+    ("stdout", "status", "expected"),
+    [
+        ('{"version": "2.279.0", "tarball": "/x/aws-cdk-lib@2.279.0.jsii.tgz"}', 0, ("2.279.0", "/x/aws-cdk-lib@2.279.0.jsii.tgz")),
+        ('{"version": "2.279.0"}', 0, None),
+        ("[1]", 0, None),
+        ("not json", 0, None),
+        ("", 1, None),
+    ],
+)  # fmt: skip
+def test_installed_aws_cdk_lib_reads_the_interpreters_answer(
+    bin_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stdout: str,
+    status: int,
+    expected: tuple[str, str] | None,
+) -> None:
+    calls = scripted(bin_dir, monkeypatch, "py", stdout=stdout, status=status)
+    assert lib.installed_aws_cdk_lib(str(bin_dir / "py")) == expected
+    assert logged(calls) == [["-c", lib.AWS_CDK_LIB_TARBALL_PY]]
+
+
+def test_the_installed_aws_cdk_lib_is_found_without_importing_it_and_its_validator_read() -> None:
+    import importlib.metadata
+
+    found = lib.installed_aws_cdk_lib(sys.executable)
+    assert found is not None
+    version, tarball = found
+    assert version == importlib.metadata.version("aws-cdk-lib")
+    assert Path(tarball).is_file()
+    # The scan's read of the real validator: a release that moves the data
+    # fails here first, not as an incomplete monthly scan.
+    versions = lib.cdk_validator_engine_versions(tarball)
+    assert versions and "17.11" in versions
+
+
+def _validator_tarball(path: Path, module: bytes, name: str = lib.CDK_VALIDATOR_MODULE) -> Path:
+    import io
+    import tarfile
+
+    with tarfile.open(path, "w:gz") as archive:
+        member = tarfile.TarInfo(name)
+        member.size = len(module)
+        archive.addfile(member, io.BytesIO(module))
+    return path
+
+
+def test_cdk_validator_engine_versions_finds_the_schema_frame_among_the_modules_data(
+    tmp_path: Path,
+) -> None:
+    from compression import zstd
+
+    def frame(document: Any) -> bytes:
+        return zstd.compress(json.dumps(document).encode())
+
+    rule = {
+        "condition": {"properties": {"Engine": {"const": "aurora-postgresql"}}},
+        "then_schema": {"properties": {"EngineVersion": {"enum": ["17.10", "17.11"]}}},
+    }
+    schemas = {
+        "AWS::RDS::DBCluster": {
+            "type_name": "AWS::RDS::DBCluster",
+            "all_of": [{"if_then_else": [rule]}],
+        }
+    }
+    module = b"".join(
+        [
+            b"\0asm\x28\xb5\x2f\xfd not a frame",
+            zstd.compress(b'text naming "AWS::RDS::DBCluster" that is not JSON'),
+            frame(["AWS::RDS::DBCluster"]),
+            frame({"AWS::RDS::DBCluster": ["Arn"]}),
+            frame({"AWS::RDS::DBCluster": {"type_name": "AWS::RDS::DBCluster"}}),
+            frame(schemas),
+        ]
+    )
+    tarball = _validator_tarball(tmp_path / "ok.tgz", module)
+    assert lib.cdk_validator_engine_versions(tarball) == ["17.10", "17.11"]
+    assert lib.cdk_validator_engine_versions(tarball, "neptune") is None
+    # A frame cut short is passed over.
+    truncated = frame(schemas)
+    tarball = _validator_tarball(tmp_path / "cut.tgz", truncated[: len(truncated) // 2])
+    assert lib.cdk_validator_engine_versions(tarball) is None
+
+
+def test_cdk_validator_engine_versions_is_none_for_anything_it_cannot_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import tarfile
+
+    assert lib.cdk_validator_engine_versions(tmp_path / "absent.tgz") is None
+    assert lib.cdk_validator_engine_versions(write(tmp_path / "text.tgz", "not a tarball")) is None
+    elsewhere = _validator_tarball(tmp_path / "other.tgz", b"\0asm", "package/README.md")
+    assert lib.cdk_validator_engine_versions(elsewhere) is None
+    directory = tmp_path / "dir.tgz"
+    with tarfile.open(directory, "w:gz") as archive:
+        member = tarfile.TarInfo(lib.CDK_VALIDATOR_MODULE)
+        member.type = tarfile.DIRTYPE
+        archive.addfile(member)
+    assert lib.cdk_validator_engine_versions(directory) is None
+    # An interpreter built without zstd cannot read the frames.
+    good = _validator_tarball(tmp_path / "good.tgz", b"\0asm")
+    import compression
+
+    monkeypatch.delattr(compression, "zstd", raising=False)
+    monkeypatch.setitem(sys.modules, "compression.zstd", None)
+    assert lib.cdk_validator_engine_versions(good) is None

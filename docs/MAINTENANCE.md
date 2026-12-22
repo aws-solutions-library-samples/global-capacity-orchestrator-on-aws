@@ -622,6 +622,7 @@ Take 27 with the first `streamlit` release whose requirements allow it.
 #### Aurora PostgreSQL 17.12
 
 Held since 2026-12-22: Aurora PostgreSQL stays on 17.11 (`AURORA_POSTGRES_VERSION`).
+The scan holds this one by itself, with no registry entry: it proposes only a minor that cfn-lint at `CFN_LINT_VERSION` and the locked aws-cdk-lib's template validation both list, and reports a newer one RDS alone lists under **Held Updates**, naming what blocks it and, when one exists, the first cfn-lint release that lists it.
 RDS lists 17.12 in every Region, but neither cfn-lint 1.64.0, the newest release and the version `unit:cdk:partitions` pins, nor the template validation the locked aws-cdk-lib runs at synth lists it, so cfn-lint's E3690 and `CloudFormation-Validate::E9006` on the cluster's `EngineVersion` fail the nag and partition jobs.
 Take it with the first cfn-lint and aws-cdk-lib releases that list 17.12, moving `CFN_LINT_VERSION` in `.github/workflows/unit-tests.yml` in the same change.
 
