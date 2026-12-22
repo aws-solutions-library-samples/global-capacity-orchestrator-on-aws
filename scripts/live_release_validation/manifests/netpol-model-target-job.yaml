@@ -61,7 +61,7 @@ spec:
         - name: listener
           # BusyBox 1.38.0 multi-platform index from the official Docker Hub tag API:
           # https://hub.docker.com/v2/repositories/library/busybox/tags/1.38.0
-          image: docker.io/library/busybox:1.38.0@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
+          image: docker.io/library/busybox:1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
           imagePullPolicy: IfNotPresent
           # Plain HTTP on the model port: the probes decide reachability at
           # the network layer, and any HTTP answer is a connection admitted.
