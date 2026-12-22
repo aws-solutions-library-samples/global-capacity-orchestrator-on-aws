@@ -59,6 +59,11 @@ _MD_LINK_TEXT = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 _HTML_TAG = re.compile(r"<[^>]+>")
 _EMPHASIS_UNDERSCORE = re.compile(r"(?<!\w)_([^_\s][^_]*?)_(?!\w)")
 _SLUG_DROP = re.compile(r"[^\w\- ]", re.UNICODE)
+#: A Markdown link to a heading: ``](#anchor)``, or ``](FILE#anchor)`` for another file.
+_HEADING_LINK = re.compile(r"\]\((?P<file>[^()\s#]*)#(?P<anchor>[^()\s]+)\)")
+#: The file names the two guides link each other by, from docs/.
+GUIDE_NAME = "UPGRADING.md"
+ARCHIVE_NAME = "UPGRADING_ARCHIVE.md"
 
 
 class NotesError(ValueError):
@@ -377,12 +382,40 @@ def regroup(text: str) -> str:
     return render(section)
 
 
+def _relink(text: str, other_text: str, other_name: str) -> str:
+    """``text`` with each link to a heading that moved between it and ``other_text`` repointed.
+
+    A link ``](#x)`` to a heading ``text`` no longer has but ``other_text`` has
+    becomes ``](<other_name>#x)``, and a link ``](<other_name>#x)`` to a heading
+    ``other_text`` no longer has but ``text`` has becomes ``](#x)``. Links in
+    fenced code blocks, and every other link, stay as they are.
+    """
+    here = {anchor for _level, _heading, anchor in heading_anchors(text)}
+    there = {anchor for _level, _heading, anchor in heading_anchors(other_text)}
+
+    def repoint(match: re.Match[str]) -> str:
+        target, anchor = match["file"], match["anchor"]
+        if not target and anchor not in here and anchor in there:
+            return f"]({other_name}#{anchor})"
+        if target == other_name and anchor not in there and anchor in here:
+            return f"](#{anchor})"
+        return match.group(0)
+
+    lines = _lines(text)
+    for index in outside_fences(lines):
+        lines[index] = _HEADING_LINK.sub(repoint, lines[index])
+    return "".join(lines)
+
+
 def archive(text: str, archive_text: str, major: int) -> tuple[str, str, list[str]]:
     """Move the release groups of every major below ``major`` from ``text`` into ``archive_text``.
 
+    ``text`` is docs/UPGRADING.md and ``archive_text`` docs/UPGRADING_ARCHIVE.md.
     Returns both texts and the titles of the groups that moved, newest first.
     The groups keep their notes and order, and join the archive's groups in
-    their newest-first place.
+    their newest-first place. A link in either guide to a heading that moved
+    to the other one is repointed there (:func:`_relink`); links from other
+    files are not, so the link check names those.
     """
     section = parse(text)
     releases, pointer = _split_groups(section)
@@ -407,7 +440,12 @@ def archive(text: str, archive_text: str, major: int) -> tuple[str, str, list[st
         *[group for group in releases if all(group is not other for other in moved)],
         *pointer,
     ]
-    return render(section), render(target), [group.title for group in moved]
+    kept, archived = render(section), render(target)
+    return (
+        _relink(kept, archived, ARCHIVE_NAME),
+        _relink(archived, kept, GUIDE_NAME),
+        [group.title for group in moved],
+    )
 
 
 def heading_anchors(text: str) -> list[tuple[int, str, str]]:

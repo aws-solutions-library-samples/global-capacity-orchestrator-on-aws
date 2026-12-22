@@ -1157,7 +1157,7 @@ then trusts the new CA, with no restart. The cost monitor's OpenCost calls and
 a disaggregated endpoint's PD proxy read their mounted `ca.crt` the same way,
 per call; the PD proxy answers 503 `no_decode_backend` and logs
 `decode backend trust is unavailable` while that bundle is unusable. See
-[UPGRADING.md](UPGRADING.md#in-cluster-tls-and-tracing).
+[UPGRADING_ARCHIVE.md](UPGRADING_ARCHIVE.md#in-cluster-tls-and-tracing).
 
 ### API Gateway Timeout After Deployment
 

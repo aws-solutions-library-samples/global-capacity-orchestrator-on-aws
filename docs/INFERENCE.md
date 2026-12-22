@@ -206,7 +206,7 @@ fields omitted, so a Kubernetes client upgrade that adds model fields does not
 change it either; the stamps v8.22.x and v8.23.0 wrote (their digest followed
 the client's model schema) are recognized and left in place, so upgrading from
 either rolls no pod whose sidecar is unchanged.
-See [UPGRADING.md](UPGRADING.md#in-cluster-tls-and-tracing).
+See [UPGRADING_ARCHIVE.md](UPGRADING_ARCHIVE.md#in-cluster-tls-and-tracing).
 
 ### Self-Healing
 

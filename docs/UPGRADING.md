@@ -48,9 +48,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [v9.2.0](#v920)
   - [v9.1.0](#v910)
   - [v9.0.0](#v900)
-  - [v8.13.1](#v8131)
-  - [v8.8.0](#v880)
-  - [v8.7.0](#v870)
+  - [Earlier major releases](#earlier-major-releases)
 
 <!-- END CONTENTS -->
 
@@ -2797,7 +2795,7 @@ exactly the calls those services make.
 Since v9.0.0.
 
 The tenant write fence
-([Tenant write fence and MLflow over HTTPS](#tenant-write-fence-and-mlflow-over-https))
+([Tenant write fence and MLflow over HTTPS](UPGRADING_ARCHIVE.md#tenant-write-fence-and-mlflow-over-https))
 kept the inference monitor's `gco.io/type` label and provenance annotations
 to the monitor. The monitor now also labels every object it creates with
 `gco.io/endpoint: <name>` and leaves alone an object labelled for another
@@ -3127,136 +3125,7 @@ These change what a client of the MCP server (`gco-mcp`) sees; [gco_mcp/README.m
   `dag_run` runs as a long task, the status tools return their document when they fail, child processes get `/dev/null` as stdin, `images_orphans` fails instead of guessing, and `images_describe` answers `{}` for a missing tag;
   `deps_scan` is tagged `low-risk`, the analytics user tools follow the CLI, `ai_recommend` runs asynchronously, and the server writes audit records.
 
-### v8.13.1
+### Earlier major releases
 
-#### vLLM endpoints deployed with MODEL
-
-Since v8.13.1.
-
-From v8.12.0 the inference monitor starts vLLM with `--model $(MODEL)` when an
-endpoint names its model only through `-e MODEL=...`. Earlier releases did not,
-so those endpoints serve vLLM's built-in default model (`Qwen/Qwen3-0.6B` for
-v0.31.0 and v0.32.0) and `gco inference invoke` gets a 404 for the model it asks for.
-
-- **Running endpoints keep their arguments.** The monitor renders a
-  Deployment's arguments only when it creates it, so an in-place
-  `gco stacks deploy-all` leaves an affected endpoint serving the default
-  model. Recreate it once its Regions run the new release; `gco upgrade`
-  recreates every endpoint anyway. See
-  [TROUBLESHOOTING.md → Invoke Says the Model Does Not Exist](TROUBLESHOOTING.md#invoke-says-the-model-does-not-exist).
-- **`gco inference models <endpoint>` shows what an endpoint serves.** From
-  the release after v8.13.0, `invoke` also names the served model when vLLM
-  rejects the requested one.
-
-### v8.8.0
-
-#### Tenant write fence and MLflow over HTTPS
-
-Since v8.8.0.
-
-The release that fences the monitor's objects in the tenant namespaces
-([ARCHITECTURE.md → Tenant write fence](ARCHITECTURE.md#tenant-write-fence))
-and moves MLflow's clients to verified HTTPS changes running clusters in these
-ways during an in-place redeploy:
-
-- **Only the inference monitor changes what it manages in `gco-inference`.**
-  The new base-pass policy `gco-tenant-write-fence` applies to every other
-  identity, cluster administrators and the kubectl applier included. A
-  `kubectl edit`, `kubectl set image` or `kubectl rollout restart` of a
-  monitor-managed Deployment, or an edit of a ConfigMap or Secret it manages,
-  is refused; change an endpoint through `gco inference` (`update-image`,
-  `scale`, `canary`, `stop`/`start`) instead. Annotations, scaling and deletes
-  stay allowed. Only cert-manager may write
-  `gco-inference/gco-inference-tls`, and only trust-manager
-  `gco-jobs/gco-internal-ca`.
-- **Tenant objects must not carry the monitor's label on their own metadata.**
-  Manifests that Argo CD, Crossplane or kro apply to `gco-inference` may keep
-  `gco.io/type: inference` on pod templates, not on the Deployment, Service or
-  other object itself (the examples no longer do). An object created with it
-  before this release can no longer be changed by its tool, not even to drop
-  the label: delete it, and the tool recreates it without the label.
-- **Platform pods roll once.** The five platform Deployments, new
-  queue-processor Jobs and the Grafana credential rotator gain a
-  `kubernetes.io/arch: amd64` node selector, because the service images are
-  built for amd64 only and the `cpu-general` pool also provisions Graviton
-  nodes.
-- **MLflow restarts once, and its clients move to HTTPS.** The tracking server
-  pod (`Recreate`) gains the `mlflow-tls-proxy` sidecar and the amd64 node
-  selector, and trust-manager is installed with it (namespace
-  `trust-manager`) to publish the internal CA as the ConfigMap
-  `gco-jobs/gco-internal-ca`. The `gco.io/mlflow-client` label now admits the
-  HTTPS port (5443) only. Point jobs at
-  `https://mlflow-tls.monitoring.svc.cluster.local:5443`, mount that ConfigMap
-  and set `MLFLOW_TRACKING_SERVER_CERT_PATH` to its `ca.crt`, as
-  [`examples/mlflow-tracking-job.yaml`](../examples/mlflow-tracking-job.yaml)
-  does. A job that still dials `http://mlflow.monitoring:5000` reaches the
-  server only through `allow-vpc-egress`, where `vpc_endpoint_cidrs` covers
-  the pod subnets (the default). `gco monitoring open --service mlflow` is
-  unchanged. Disabling MLflow removes trust-manager too; its `Bundle` CRD
-  stays.
-- **CA renewals need no restarts.** The cost monitor's OpenCost client and the
-  Mooncake PD proxy now build their TLS clients per call from the CA bundle on
-  disk, like the inference proxy.
-- **Header bytes outside Latin-1 no longer turn into a 500.** The inference
-  proxy and the PD proxy relay request and response header bytes as they were
-  sent, and an HMAC signature or content hash that is not 64 lowercase hex
-  characters is refused with 403.
-- **`gco stacks deploy` checks that the deployable sources are readable.** A
-  checkout made under a restrictive umask (such as 077) left owner-only files
-  that the packaged Lambdas and service images could not read at runtime. The
-  deploy, the orchestrated deploy and the release harness now refuse to start
-  and name the files (fix them with `chmod -R a+rX` or re-clone under umask
-  022), and the CLI's own Lambda builds set their file modes explicitly.
-  `gco upgrade` runs the same check after its checkout and before its teardown,
-  so an upgrade the redeploy would refuse stops with every stack intact; this
-  takes effect from the upgrade after this release, because an upgrade runs the
-  CLI it started with. Code
-  an older CLI already uploaded owner-only stays in the bootstrap bucket until
-  its object is deleted once; see
-  [TROUBLESHOOTING.md → Deploy Refuses Owner-Only Sources](TROUBLESHOOTING.md#deploy-refuses-owner-only-sources-restrictive-umask).
-
-### v8.7.0
-
-#### In-cluster TLS and tracing
-
-Since v8.7.0.
-
-The release that moves every in-cluster hop to verified HTTPS
-([ARCHITECTURE.md → In-cluster TLS](ARCHITECTURE.md#in-cluster-tls)) and adds
-OpenTelemetry tracing ([MONITORING.md → Distributed tracing](MONITORING.md#distributed-tracing))
-changes running clusters in these ways during an in-place redeploy:
-
-- **The cost API is unavailable until its certificate exists.** The single
-  cost-monitor pod (`Recreate`) now mounts the `cost-monitor-tls` Secret, which
-  cert-manager issues in the post-Helm pass, and the updated manifest processor
-  dials the cost monitor on 8443. Until the new pod is running, the
-  `/api/v1/cost/*` routes answer 503.
-- **Model endpoints re-roll once.** The inference monitor adds the
-  `endpoint-tls-proxy` sidecar to every existing endpoint and moves its Service
-  to port 8443 in place. The updated monitor itself starts only once the
-  post-Helm pass has issued its `inference-monitor-tls` certificate, while the
-  updated inference proxy dials 8443 from the base pass on, so each endpoint is
-  unavailable through the inference proxy until its first TLS-capable pod is
-  Ready, which also needs a free GPU and a model load; see
-  [INFERENCE.md → Model Endpoint TLS](INFERENCE.md#model-endpoint-tls).
-  Workloads of your own that call model Services directly must switch to
-  `https://<service>.gco-inference.svc.cluster.local:8443` and trust the
-  internal CA.
-- **Grafana restarts once.** Its Deployment switches to the `Recreate` strategy
-  and its pod gains the `grafana-tls-proxy` sidecar and an amd64 node selector.
-  The OpenCost pod rolls once for the same sidecar and node selector.
-- **The API certificates move to the internal CA.** The base pass deletes the
-  old `gco-api-selfsigned` Issuer; the post-Helm pass re-points the
-  health-monitor, manifest-processor, and inference-proxy Certificates at the
-  `gco-internal-ca` ClusterIssuer, and their sidecars load the re-issued leaves
-  in place. Prometheus's verified scrapes of those pods fail until then. The
-  inference proxy builds its model-endpoint client per request from the CA
-  bundle on disk, so once the kubelet has refreshed its re-issued `ca.crt` it
-  trusts the internal CA from the next request on, without a restart.
-- **CloudWatch Transaction Search is switched on and left on.** Each regional
-  stack turns Transaction Search on in its Region unless it already is. The
-  setting is account-wide in that Region, moves every X-Ray trace there to
-  CloudWatch Logs pricing, and is not turned off by any later destroy or
-  upgrade. Set `tracing.enable_transaction_search` to `false` before deploying
-  if your organization manages it, or `tracing.enabled` to `false` for no
-  tracing at all.
+The release notes of the earlier major releases are in [UPGRADING_ARCHIVE.md](UPGRADING_ARCHIVE.md), grouped the same way: when a new major release ships, the release script moves the groups of the major before it there.
+A deployment that runs an earlier major release reads the groups there above its release first, then every group here.

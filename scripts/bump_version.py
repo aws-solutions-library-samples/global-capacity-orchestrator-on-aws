@@ -25,6 +25,9 @@ in sync, and dates the upgrade notes written for the release:
                                 release it names, the emptied ``### Unreleased``
                                 group goes, and the contents list is regenerated,
                                 with ``scripts/upgrade_notes.py``)
+- ``docs/UPGRADING_ARCHIVE.md`` (on a major release, ``X.0.0``, the release groups
+                                of every earlier major move from
+                                ``docs/UPGRADING.md`` to the top of this archive)
 
 ``gco._version.__version__`` reads its value at import time and should always
 match ``VERSION`` on a clean checkout.
@@ -75,6 +78,7 @@ MCP_README_FILE = PROJECT_ROOT / "gco_mcp" / "README.md"
 ANALYTICS_DOC_FILE = PROJECT_ROOT / "docs" / "ANALYTICS.md"
 ROOT_README_FILE = PROJECT_ROOT / "README.md"
 UPGRADING_FILE = PROJECT_ROOT / "docs" / "UPGRADING.md"
+UPGRADING_ARCHIVE_FILE = PROJECT_ROOT / "docs" / "UPGRADING_ARCHIVE.md"
 
 # The section of docs/UPGRADING.md whose notes each open with the release they
 # first ship in, on the first line under their ``####`` heading, grouped under
@@ -360,6 +364,16 @@ def date_unreleased_upgrade_notes(
     return "".join(lines), dated
 
 
+def _write_or_report(path: Path, content: str, done: str, dry_run: bool) -> None:
+    """Write ``content`` to ``path``, or say what would change; ``done`` describes the change."""
+    relative = path.relative_to(PROJECT_ROOT)
+    if dry_run:
+        print(f"  [dry-run] Would update {relative} ({done})")
+        return
+    path.write_text(content, encoding="utf-8", newline="")
+    print(f"  ✓ Updated {relative} ({done})")
+
+
 def update_upgrade_notes(version: str, dry_run: bool = False) -> None:
     """Date the upgrade notes this release ships, ``Since v<version>.``, and regroup them.
 
@@ -370,33 +384,63 @@ def update_upgrade_notes(version: str, dry_run: bool = False) -> None:
     (:func:`release_shipping`, which needs the release tags: the release
     workflow checks out the whole history). Every note then moves into the
     ``###`` group of the release its first line names, the emptied
-    ``### Unreleased`` group goes (``upgrade_notes.regroup``), and the guide's
-    contents list is regenerated from its headings.
+    ``### Unreleased`` group goes (``upgrade_notes.regroup``), and on a major
+    release (``X.0.0``) the groups of every earlier major move to the top of
+    docs/UPGRADING_ARCHIVE.md (``upgrade_notes.archive``). Both guides' contents
+    lists are then regenerated from their headings.
     """
     path = UPGRADING_FILE.relative_to(PROJECT_ROOT)
+    archive_path = UPGRADING_ARCHIVE_FILE.relative_to(PROJECT_ROOT)
     content = UPGRADING_FILE.read_text(encoding="utf-8", newline="")
     try:
         dated_content, dated = date_unreleased_upgrade_notes(content, version, released_versions())
-        new_content = upgrade_notes.with_contents(upgrade_notes.regroup(dated_content))
+        new_content = upgrade_notes.regroup(dated_content)
+    except ValueError as exc:
+        raise ValueError(f"{path}: {exc}; its upgrade notes cannot be dated.") from exc
+    moved: list[str] = []
+    new_archive = ""
+    major, minor, patch = version.split(".")
+    if minor == patch == "0":
+        archive = UPGRADING_ARCHIVE_FILE.read_text(encoding="utf-8", newline="")
+        try:
+            new_content, new_archive, moved = upgrade_notes.archive(
+                new_content, archive, int(major)
+            )
+            new_archive = upgrade_notes.with_contents(new_archive)
+        except ValueError as exc:
+            raise ValueError(
+                f"{path} and {archive_path}: {exc}; the earlier majors' notes cannot be archived."
+            ) from exc
+    try:
+        new_content = upgrade_notes.with_contents(new_content)
     except ValueError as exc:
         raise ValueError(f"{path}: {exc}; its upgrade notes cannot be dated.") from exc
     if new_content == content:
         print(f'  - {path}: no upgrade note opens "Since the release after vX.Y.Z."')
         return
+    done: list[str] = []
     if dated:
         (newest, count), *older = sorted(
             dated.items(), key=lambda item: upgrade_notes.release_key(item[0]), reverse=True
         )
         notes = f"{count} upgrade note{'' if count == 1 else 's'}"
         also = "".join(f', {older_count} "Since v{release}."' for release, older_count in older)
-        done = f'{notes} {"to open" if dry_run else "now open"} "Since v{newest}."{also}'
-    else:
-        done = "release groups and contents list " + ("to refresh" if dry_run else "refreshed")
-    if dry_run:
-        print(f"  [dry-run] Would update {path} ({done})")
-        return
-    UPGRADING_FILE.write_text(new_content, encoding="utf-8", newline="")
-    print(f"  ✓ Updated {path} ({done})")
+        done.append(f'{notes} {"to open" if dry_run else "now open"} "Since v{newest}."{also}')
+    groups = f"{len(moved)} release group{'' if len(moved) == 1 else 's'}"
+    if moved:
+        done.append(f"{groups} {'to move' if dry_run else 'moved'} to {archive_path}")
+    if not done:
+        done.append(
+            "release groups and contents list " + ("to refresh" if dry_run else "refreshed")
+        )
+    _write_or_report(UPGRADING_FILE, new_content, "; ".join(done), dry_run)
+    if moved:
+        _write_or_report(
+            UPGRADING_ARCHIVE_FILE,
+            new_archive,
+            f"{groups} from {path}: {', '.join(moved)}",
+            dry_run,
+        )
 
 
 def version_locations() -> list[tuple[Path, str]]:
@@ -409,6 +453,7 @@ def version_locations() -> list[tuple[Path, str]]:
         (ANALYTICS_DOC_FILE, "Studio CLI install ref"),
         (ROOT_README_FILE, "MCP install buttons"),
         (UPGRADING_FILE, 'upgrade notes\' "Since the release after" lines'),
+        (UPGRADING_ARCHIVE_FILE, "earlier majors' upgrade notes, on a major release"),
     ]
 
 

@@ -131,9 +131,10 @@ jobs:
             exit 1
           fi
           git checkout -b "$BRANCH"
-          git add VERSION README.md gco_mcp/README.md docs/ANALYTICS.md gco/_version.py cli/__init__.py docs/UPGRADING.md
+          git add VERSION README.md gco_mcp/README.md docs/ANALYTICS.md gco/_version.py cli/__init__.py docs/UPGRADING.md docs/UPGRADING_ARCHIVE.md
           # The bumper owns this complete tracked output set (its
           # version_locations(); docs/UPGRADING.md carries the upgrade notes it
+          # dates, and docs/UPGRADING_ARCHIVE.md the ones a major release archives
           # dates). If it gains a target without this workflow staging it,
           # fail before opening a release PR whose VERSION disagrees with its
           # maintained mirrors.

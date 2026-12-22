@@ -2250,6 +2250,7 @@ def test_release_stage_one_commits_every_version_bump_output() -> None:
         "gco_mcp/README.md",
         "docs/ANALYTICS.md",
         "docs/UPGRADING.md",
+        "docs/UPGRADING_ARCHIVE.md",
     }
     assert step.index("git add ") < step.index("git diff --exit-code") < step.index("git commit ")
 

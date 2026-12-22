@@ -696,7 +696,7 @@ def file_index(root: Path) -> list[Rendered]:
 # ─── upgrade-notes ───────────────────────────────────────────────────────────
 
 #: The guides whose contents list ``upgrade_notes.with_contents`` generates.
-UPGRADE_GUIDES: tuple[str, ...] = ("docs/UPGRADING.md",)
+UPGRADE_GUIDES: tuple[str, ...] = ("docs/UPGRADING.md", "docs/UPGRADING_ARCHIVE.md")
 
 
 def upgrade_guides(root: Path) -> list[Rendered]:

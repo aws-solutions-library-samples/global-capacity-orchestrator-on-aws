@@ -291,6 +291,65 @@ def test_archive_moves_the_earlier_majors_to_the_top_of_the_archive() -> None:
     ]
 
 
+def test_archive_repoints_the_links_between_the_guides_to_the_moved_headings() -> None:
+    text = "\n".join(
+        [
+            "## The procedure",
+            "",
+            "See [the old note](#old-note) and [the oldest](UPGRADING_ARCHIVE.md#oldest).",
+            "",
+            guide(
+                *group(
+                    "v2.0.0",
+                    note("New note", "Since v2.0.0.", "Follows [the old note](#old-note)."),
+                ),
+                *group(
+                    "v1.0.0",
+                    note(
+                        "Old note",
+                        "Since v1.0.0.",
+                        "See [the procedure](#the-procedure), [the new note](#new-note),",
+                        "[the oldest](UPGRADING_ARCHIVE.md#oldest) and [a doc](CLI.md#old-note).",
+                        "```text",
+                        "[in code](#the-procedure)",
+                        "```",
+                        "",
+                    ),
+                ),
+            ),
+        ]
+    )
+    archive_text = guide(
+        *group(
+            "v0.9.0",
+            note(
+                "Oldest",
+                "Since v0.9.0.",
+                "Later: [the old note](UPGRADING.md#old-note), [new](UPGRADING.md#new-note).",
+            ),
+        )
+    )
+
+    kept, archived, moved = notes.archive(text, archive_text, 2)
+
+    assert moved == ["v1.0.0"]
+    # The guide's links to the moved note go to the archive.
+    assert (
+        "See [the old note](UPGRADING_ARCHIVE.md#old-note) and "
+        "[the oldest](UPGRADING_ARCHIVE.md#oldest)."
+    ) in kept
+    assert "Follows [the old note](UPGRADING_ARCHIVE.md#old-note)." in kept
+    # The moved note's links to what stays go to the guide; a link to the archive's
+    # own heading still resolves, and code and other files are left alone.
+    assert (
+        "See [the procedure](UPGRADING.md#the-procedure), [the new note](UPGRADING.md#new-note),"
+    ) in archived
+    assert "[the oldest](UPGRADING_ARCHIVE.md#oldest) and [a doc](CLI.md#old-note)." in archived
+    assert "[in code](#the-procedure)" in archived
+    # The archive's links to the note that moved in become links within it.
+    assert "Later: [the old note](#old-note), [new](UPGRADING.md#new-note)." in archived
+
+
 def test_archive_changes_nothing_without_an_earlier_major() -> None:
     text = guide(*group("v2.0.0", note("Major", "Since v2.0.0.")), pointer=True)
     assert notes.archive(text, "not read", 2) == (text, "not read", [])
