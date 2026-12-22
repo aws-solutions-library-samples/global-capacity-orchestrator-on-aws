@@ -571,7 +571,7 @@ jobs:
       # Tag and manifest-list digest, the one source for the pre-pull and the
       # run: a re-pushed tag cannot change what this gate runs, and the
       # monthly deps scan reports when the tag's digest moves.
-      TRUFFLEHOG_IMAGE: "trufflesecurity/trufflehog:3.100.1@sha256:9c7a8325d43a4af2960d3f21d61a08981d8a1bf0542e007efa2e47097e386452"
+      TRUFFLEHOG_IMAGE: "trufflesecurity/trufflehog:3.100.2@sha256:95a65156437eb1a8c5504806f2cea2052a2d0ca08d105a44eae22017fe979332"
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -587,9 +587,9 @@ jobs:
         # Every detector runs. 3.95.2 and 3.96.0 needed --exclude-detectors=lob:
         # Lob's key-verification endpoint accepted arbitrary strings, so 1,500+
         # test function names came back Verified:true. 3.97.0 tightened the Lob
-        # pattern and its 403 handling (trufflehog#5188), and 3.100.1 with
-        # --no-verification --include-detectors=lob finds no Lob candidate at
-        # all in this tree (2026-12-01), so there is nothing left to verify.
+        # pattern and its 403 handling (trufflehog#5188), and 3.100.1 and
+        # 3.100.2 with --no-verification find no Lob candidate at all in this
+        # tree (2026-12-01, 2026-12-22), so there is nothing left to verify.
         #
         # Retry semantics: TruffleHog exits 183 when verified secrets are
         # found under --fail — a real finding, failed immediately and never
