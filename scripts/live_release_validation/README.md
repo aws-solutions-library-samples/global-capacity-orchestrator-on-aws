@@ -113,10 +113,16 @@ calling the scanner complete.
 
 The `hyperpod` action (`actions/hyperpod.py`, checks in `checks/hyperpod.py`)
 proves the SageMaker HyperPod capacity every release run deploys through the
-`hyperpod_overrides` CDK context (`hyperpod_overrides_json()`: one
-`ml.g4dn.xlarge` instance group with deep health checks off, part of the
-resume identity like the other fixed overrides): SageMaker must describe the stack's cluster `InService` with
-the instance group at its target count and its instance `Running`; the
+`hyperpod_overrides` CDK context (`hyperpod_overrides_json()`: an
+`ml.g4dn.xlarge` and an `ml.m5.xlarge` instance group of one instance each,
+deep health checks off, part of the resume identity like the other fixed
+overrides): SageMaker must describe the stack's cluster `InService` with
+every instance group at its target count and every instance `Running`; through
+the tunnelled kubectl, every HyperPod node must run exactly the one
+health-monitoring agent pod its instance type selects in
+`51-hyperpod-health-monitoring-agent.yaml` (`check_health_agents`, which reads
+the DaemonSets' instance-type lists from the manifest), `Ready` on the pinned
+tag without restarts; the
 `manifests/hyperpod-smoke-job.yaml` probe, labelled for the `gco-hyperpod`
 Kueue queue and requesting one GPU, must complete through the shared
 API-transport lifecycle; and the lifecycle's `scheduling` evidence (the API's

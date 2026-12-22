@@ -14,7 +14,9 @@ def action_hyperpod(ctx: RunContext) -> dict[str, Any]:
     With HyperPod on (every release run turns it on through the
     ``hyperpod_overrides`` CDK context), SageMaker must describe the stack's
     cluster ``InService`` with every instance group at its target count and
-    every instance ``Running``; a Job labelled for the ``gco-hyperpod`` Kueue
+    every instance ``Running``; every HyperPod node must run exactly the one
+    health-monitoring agent its instance type selects, ``Ready`` on the pinned
+    tag without restarts; a Job labelled for the ``gco-hyperpod`` Kueue
     queue and requesting one GPU must complete through the GCO API; and the
     API's placement report must put its pod on a ``hyperpod`` node. With
     HyperPod off, the action records the configuration source and skips.

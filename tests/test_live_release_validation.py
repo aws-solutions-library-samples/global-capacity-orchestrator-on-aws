@@ -5523,7 +5523,9 @@ class TestLocalOnlyRuntime:
             "pcs_overrides": '{"enabled":true,"managed":{"metrics":{"enabled":true}}}',
             "hyperpod_overrides": (
                 '{"enabled":true,"instance_groups":[{"deep_health_checks":[],'
-                '"instance_count":1,"instance_type":"ml.g4dn.xlarge","name":"gco-hyperpod"}]}'
+                '"instance_count":1,"instance_type":"ml.g4dn.xlarge","name":"gco-hyperpod"},'
+                '{"deep_health_checks":[],"instance_count":1,"instance_type":"ml.m5.xlarge",'
+                '"name":"gco-hyperpod-cpu"}]}'
             ),
             "analytics_environment_overrides": '{"enabled":true}',
         }
