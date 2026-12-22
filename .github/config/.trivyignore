@@ -56,17 +56,20 @@ CVE-2026-17106 exp:2027-02-15
 # security:trivy:container-scan against the built CLI image, under its
 # pathless "Python" (python-pkg) target.
 #
-# Provenance, re-established 2026-12-01: pip records the versions of the
+# Provenance, re-checked 2026-12-22: pip records the versions of the
 # packages it vendors in pip/_vendor/vendor.txt and pip/_vendor/bom.cdx.json,
-# and both files in pip 26.3 (2026-11-02), the newest pip on PyPI, still
-# record setuptools==70.3.0. Dockerfile.cli upgrades the base image's pip to
-# that release (ARG PIP_VERSION), so this is the one finding left from pip's
-# vendored manifests: the same upgrade moved the vendored msgpack to 1.2.4 and
-# urllib3 to 2.8.0, which retired the CVE-2026-114613, GHSA-6v7p-g79w-8964,
-# CVE-2026-97687 and CVE-2026-97689 entries this file used to carry. The
-# Lambda, service and dashboard images uninstall pip, so their scans never
-# see it. Our own tree is clear: setuptools appears in requirements-lock.txt
-# only as a commented "considered unsafe" marker.
+# and both files in pip 26.3.1 (2026-12-10), the newest pip on PyPI, still
+# record setuptools==70.3.0, as does vendor.txt on pip's main branch.
+# Dockerfile.cli upgrades the base image's pip to that release (ARG
+# PIP_VERSION), and the CI-pinned Trivy v0.77.0 with the CI flags reports
+# this id on the files of the checksum-verified 26.3.1 wheel. It is the one
+# finding left from pip's vendored manifests: pip 26.3 and 26.3.1 vendor
+# msgpack 1.2.4 and urllib3 2.8.0, and the move to 26.3 retired the
+# CVE-2026-114613, GHSA-6v7p-g79w-8964, CVE-2026-97687 and CVE-2026-97689
+# entries this file used to carry. The Lambda, service and dashboard images
+# uninstall pip, so their scans never see it. Our own tree is clear:
+# setuptools appears in requirements-lock.txt only as a commented
+# "considered unsafe" marker.
 #
 # Not clearable by any pin we control: no pip release records setuptools >=
 # 78.1.1, and APT_SECURITY_EPOCH cannot reach this because it only refreshes
@@ -88,7 +91,7 @@ CVE-2026-17106 exp:2027-02-15
 # Because the finding is entirely upstream of this repository, a published VEX
 # statement would be the durable alternative to re-dating this entry.
 # Advisory: https://nvd.nist.gov/vuln/detail/CVE-2025-47273
-CVE-2025-47273 exp:2027-01-15
+CVE-2025-47273 exp:2027-02-15
 # -----------------------------------------------------------------------------
 # node-tar 7.5.22, the copy npm 12.2.3 bundles in the CLI image
 # (usr/local/lib/node_modules/npm/node_modules/tar): twenty-two HIGH advisories
