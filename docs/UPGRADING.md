@@ -2497,7 +2497,8 @@ Since v9.0.0.
 This release validates every block of `cdk.json` when the app synthesizes,
 before any stack changes. `gco upgrade` keeps your `cdk.json` byte for byte,
 and the `cdk.json` files earlier releases shipped (v8.23.0 included) still
-pass, with the deprecation warnings below. A file you edited can fail: each
+pass, with a warning for each key that no longer takes effect. A file you
+edited can fail: each
 error names the full key path (for example `cost_monitoring.reports.interval`)
 and what the key accepts, and `gco stacks synth` shows it without deploying.
 
@@ -2526,46 +2527,8 @@ been running. Write `true` to keep the feature, or `false` to remove it, which
 for the storage features deletes the resource and its data: back up first
 ([step 2](#2-stage-regional-data-where-it-survives)).
 
-Errors (the synth fails):
-
-| What fails | Fix |
-|---|---|
-| A block written as a scalar, such as `"cluster_observability": false`; earlier releases read it as an absent block and applied its defaults | Write the object: `{"enabled": false}` |
-| A key a block does not define (a typo such as `cost_monitoring.reports.interval`) | Use a key from the allowed list in the message; `_comment*` keys stay allowed everywhere |
-| `true` or `false` where an integer belongs (`manifest_processor.replicas`, the thresholds and limits) | Write the number |
-| An `enabled` flag written as a string other than `"true"` (the flags listed above) | Write the JSON boolean `true` to keep the feature or `false` to remove it |
-| `project_name` that is not 2-31 characters of lowercase letters and digits in runs joined by single hyphens, starting with a letter (`gco-` and `a--b` were accepted and then failed at deploy) | Pick a valid name; renaming means a new deployment |
-| `global_accelerator.name` outside the CreateAccelerator rule (1-64 letters, digits, periods and hyphens, not starting or ending with a period or hyphen) | Fix the name, or leave it out for `<project_name>-accelerator` |
-| `global_accelerator.health_check_path` other than `/api/v1/health`, `/healthz`, `/readyz` or `/metrics` (a query string is allowed); every other path needs authentication, so every probe failed | Use `/api/v1/health`, the default |
-| `kubernetes_version` as a JSON number (`1.30` read as `1.3`) | Quote it: `"1.30"` |
-| `eks_cluster.public_access_cidrs` as a string (it was split into characters) or with an entry that is not an IPv4 CIDR | Write a list: `["203.0.113.7/32"]` |
-| A `fsx_lustre_regions`, `pcs_regions` or `hyperpod_regions` key that is not an AWS Region | Fix the Region name |
-| An `fsx_lustre` value FSx rejects: deployment type, storage capacity (1200, 2400, then multiples of 2400, or 3600 for `SCRATCH_1`), Lustre version, `per_unit_storage_throughput` outside the type's values (`PERSISTENT_1` 50/100/200, `PERSISTENT_2` 125/250/500/1000), a non-`s3://` path, an `export_path` without an `import_path` in the same bucket | Use a value the message lists. `PERSISTENT_2` without a throughput now gets 250, its own default, instead of 200, which FSx rejects |
-| `valkey` limits below their minimums (`max_data_storage_gb` 1, `max_ecpu_per_second` 1000, `snapshot_retention_limit` 0) or `aurora_pgvector` capacity outside 0-256 (`max_acu` from 1) in steps of 0.5, `max_acu` below `min_acu`, or `backup_retention_days` outside 1-35 | Use a value in range |
-| A `cluster_observability` `persistence_size` (Grafana, Prometheus, Alertmanager or MLflow) that is not a positive Kubernetes quantity, such as `"10GB"` | Write a quantity: `"10Gi"`, `"500Mi"` |
-| A `helm.slurm` partition larger than `resource_quota` after its defaults are merged in | Shrink the partition or raise `resource_quota` |
-| `vector_store.embedding_model_id` that is not a Bedrock foundation-model id (`provider.model[:version]`) | Use the model id, for example `amazon.titan-embed-text-v2:0`; surrounding spaces are removed |
-| `helm.argocd.gitops.repo_url` that does not start with `https://`, `ssh://` or `git@` (such as `http://host/repo.git`) | Use an `https://` or `ssh://` URL |
-| A `gateway_health_check` value the load balancer rejects: interval 5-300 seconds, timeout 2-120 and below the interval, thresholds 2-10 | Use a value in range, or leave the block out for 15 / 5 / 2 / 2 |
-| A `tags` value that is not a string | Quote it |
-
-A `cdk.json` without `project_name` is now validated too (it used to skip
-every check); the name defaults to `gco`.
-
-Warnings (the synth continues; the key is ignored, so remove it):
-
-| Key | Why |
-|---|---|
-| `alb_config` | It never configured the platform ALB; `gateway_health_check` does, with the 15-second interval, 5-second timeout and thresholds of 2 that have always been deployed |
-| `manifest_processor.image` | The regional stack builds that image itself |
-| `global_accelerator.health_check_grace_period`, `global_accelerator.health_check_timeout` | Global Accelerator endpoint groups have no such settings |
-| `fsx_lustre.node_group` (also in `fsx_lustre_regions`) | FSx workloads run on the EKS Auto Mode node pools; `gco stacks fsx enable` removes it |
-| `images.removal_policy`, `images.empty_on_delete`, `images.lifecycle` | No stack creates or deletes the `<project_name>/*` ECR repositories (the gco CLI creates them), so they survive a destroy whatever these say, and `gco images init` applies its own lifecycle policy. Delete a repository with `gco images delete-repo <name> --force -y`; change a policy with `gco images lifecycle set` |
-| `api_gateway.regional_api_enabled` | The API resource policies no longer admit the account as a whole, so callers reach the global API and the regional bridges with their own `execute-api:Invoke` permission whatever it says (see [API calls need an IAM permission](#api-calls-need-an-iam-permission)) |
-| `analytics_environment.studio.user_profile_name_prefix` (a value other than `null`) | It was never applied: each SageMaker Studio user profile is named after its Cognito username. Remove the `studio` block |
-| An `enabled` flag written as `"true"` | Write the JSON boolean `true` |
-| A top-level key in GCO's `snake_case` style that GCO does not read | Most likely a misspelt block, whose settings would not apply |
-| A `*_regions` overlay for a Region that is not in `deployment_regions.regional` | Nothing reads it until the Region is added |
+[CUSTOMIZATION.md → How cdk.json Is Validated](CUSTOMIZATION.md#how-cdkjson-is-validated) lists every check: the blocks and keys, the boolean flags, the [values that fail the synth](CUSTOMIZATION.md#value-checks) and the keys that only warn, which no longer take effect and can be removed.
+A `cdk.json` without `project_name` is now validated too (it used to skip every check); the name defaults to `gco`.
 
 Command changes that go with it:
 
@@ -3128,319 +3091,41 @@ preempted it. Until its replacement started, Job submissions failed with
 
 Since v9.0.0.
 
-Scripts that check `gco`'s exit status, parse its `-o json` or `-o yaml`
-output, or run it without a terminal see the changes below. Exit status 1
-still means the command failed, and 2 that Click refused its options.
+Scripts that check `gco`'s exit status, parse its `-o json` or `-o yaml` output, or run it without a terminal see changes in this release; exit status 1 still means the command failed, and 2 that Click refused its options.
+[CLI.md → Exit Code, Output and Prompt Changes in v9.0.0](CLI.md#exit-code-output-and-prompt-changes-in-v900) lists each change and what to do about it.
+The changes it marks BREAKING are these:
 
-Exit status and options:
-
-| Command | Change | What to do |
-|---|---|---|
-| `gco jobs submit --wait`, `gco jobs submit-direct --wait` | **BREAKING:** exit 3 when the job fails and 4 when `--timeout` expires; a failed job exited 0 and a timeout 1, which now means the job was not submitted or its status could not be read. `--wait` also follows a Kubeflow TrainJob, with the same codes ([CLI.md → `gco jobs submit`](CLI.md#gco-jobs-submit)) | Treat 3 as "ran and failed" and 4 as "still running"; do not resubmit on either |
-| `gco jobs list --region` | Exits 1 when the Region's API read fails (it printed no jobs); `--limit` is honoured across API pages and must be at least 1 | Handle the failure |
-| `gco jobs list --all-regions` | **BREAKING:** exits 1 when the global API reports a Region it could not read; it exited 0. The other Regions' jobs are still printed, and each unread Region is listed under `errors` as `{"region", "error"}` (named on stderr in table mode) | Check the exit status; `errors` names the Regions that are missing |
-| `gco jobs list --all-regions --limit` | A `--limit` above 1000, the global API's page size, is refused before any request (still exit 1) with a message saying so; the request used to reach the API, which refused it, and the command printed `400 Client Error: Bad Request`. Any listing the global API refuses now prints the API's reason | Keep `--limit` at 1000 or less, or list one Region with `--region`, which reads as many pages as `--limit` needs |
-| `gco jobs queue-status --all-regions` | **BREAKING:** exits 1 when a Region's queue cannot be read; it exited 0 and left the Region out. The other Regions are still printed (in `-o json` and `-o yaml` too), and each unread Region is named on stderr | Check the exit status |
-| `gco jobs delete` | **BREAKING:** exits 1 with the API's 404 for a name that is neither a Job nor a TrainJob (with the TrainJob CRD installed it printed "deleted"); a TrainJob delete the cluster refuses is reported instead of "not found" | Check the name |
-| `gco inference promote`, `gco inference rollback`, `gco capacity traffic-dial set` | **BREAKING:** a declined confirmation exits 1 (it exited 0 with "Cancelled") | Pass `-y` where the change is intended |
-| `gco inference configure-store` | **BREAKING:** with no option, exits 1 and changes nothing; with a store block it used to restart the rollout | Pass at least one setting |
-| `gco inference deploy` | **BREAKING:** exits 2 for `-e`, `-l` or `--node-selector` without `KEY=VALUE`, an `--autoscale-metric` other than `TYPE[:TARGET]` (`cpu`, `memory`, `gpu` or `gpu_memory`, target a whole number of at least 1), `--min-replicas` or `--max-replicas` below 1 or a maximum below the minimum, and replica bounds without `--autoscale-metric`, which were ignored | Fix the value; use `--replicas` for a fixed count |
-| `gco capacity reserve`, `gco capacity create-reservation` | **BREAKING:** ask for confirmation before spending money; without a terminal on stdin, exit 2 unless `--yes` or `--dry-run` is given | Add `--yes` to unattended runs |
-| `gco capacity cancel-reservation` | **BREAKING:** without a terminal on stdin, exits 2 unless `--yes` or `--dry-run` is given; a piped answer no longer works | Add `--yes` |
-| `gco capacity ai-recommend` | **BREAKING (narrow):** exits 2 for an `-i` that is not an EC2 instance type once aliases are expanded (an `ml.` HyperPod type, `gb200`), an `-r` or `--bedrock-region` that is not a Region name, a `--max-cost` of 0 or less, and a negative `--min-gpus` or `--min-memory-gb`. `--min-memory-gb` is the workload's total GPU memory and `--min-gpus` and `--max-cost` are totals across its instances; the model used to get a bare "Minimum Memory" | Fix the value; give totals |
-| `gco capacity reserve`, `create-reservation`, `cancel-reservation` with `-o json` or `-o yaml` | Exit 1 when the request fails (they exited 0); the result document is still printed | Check the exit status |
-| `gco costs forecast` | **BREAKING:** exits 1 when Cost Explorer cannot forecast (it exited 0 with an `error` field) | Handle the failure |
-| `gco costs workloads` | **BREAKING:** exits 1 when a Region's cluster cannot be read; the workloads it read are still printed | Run it where each cluster's API endpoint is reachable |
-| `gco costs` commands with `--days` | **BREAKING:** `--days` must be at least 1 (exit 2) | |
-| `gco queue list` | `--limit` must be 1-1000, the API's range (exit 2); `--cursor` reads the next page | |
-| `gco stacks access` | Exits 1 when the access entry, the policy association or kubectl is refused (it said the entry "may already exist" and exited 0) | Fix the permission the message names |
-| `gco stacks addons status` | Exits 1 when a Region cannot be read or an add-on is not healthy | |
-| `gco stacks deploy`, `deploy-all`, `destroy`, `destroy-all`, `list`, `gco upgrade` | The Lambda package build progress (`Building ... Lambda package...`, `... built successfully`) and the package-size warning go to stderr; they went to stdout, where the CDK app printed them too and `cdk list` read them as stack names. A `cdk list` line that is not a CloudFormation stack name now stops the command with exit 1 before anything is deployed or destroyed | Read the progress from stderr |
-| `gco images orphans` | **BREAKING:** exits 1, naming the source, when the inference endpoints or a Region's jobs cannot be read; it treated an unreadable source as using no image, so it listed tags in use. It also counts more images as in use: every image an endpoint record names and the images of every unfinished job whatever its age, by tag or by digest, through any Region's replica | Fix the read the message names before deleting anything |
-| `gco images describe` | **BREAKING:** exits 1, with `Tag '<tag>' not found in <name>` on stderr, for a tag the repository does not have; it exited 0 | Treat exit 1 as "no such image" |
-| `gco files access-points` | **BREAKING:** exits 1, with the error on stderr, when the access points cannot be read: access denied, throttling, a malformed ID or a service error. It printed "No access points found" (`[]`) and exited 0. A file system that does not exist still gives `[]` | Fix the permission or ID the message names |
-| `gco vector ingest` | **BREAKING:** exits 1 (`vector_ingest_failed`) before uploading anything when a file is over 4 MiB or makes more than 500 chunks, the ingest Lambda's limits, or when two files have the same file name, which upload to the same key | Split large files; rename one of two files with the same name |
-| `gco slurm submit` | **BREAKING:** refuses `--mem=0`, also as an `#SBATCH` directive, which it sent as a 1 MiB limit | Give a size |
-| Commands that look up the regional stacks (`gco jobs submit-direct`, `submit-sqs`, `queue-status` and the fleet-wide commands) | **BREAKING:** a throttled, denied or failed `DescribeStacks` fails the command; it read as "No GCO stack found" or dropped the Region | Fix the credentials or permission the message names |
-| Commands that put a name or ID into an API path | **BREAKING:** an empty value, `.`, `..`, or a value with such a path segment is refused before any request (exit 1); `gco inference invoke --path` must start with `/` | |
-
-JSON and YAML output. **BREAKING** for scripts that parsed the old output:
-these commands printed `{"status": "ok"}` or their text wrapped in
-`{"status": "ok", "output": "..."}`, and now print one document with their
-data.
-
-| Command | Prints |
-|---|---|
-| `gco inference scale`, `stop`, `start`, `delete`, `update-image`, `canary`, `promote`, `rollback` | The updated endpoint record |
-| `gco jobs queue-status --all-regions` | A list of the per-Region documents `queue-status -r` prints |
-| `gco tasks list` | `{"tasks": [...]}` |
-| `gco dag run` | The DAG with each step's `status`, `job_name`, times and `error`, and a top-level `status` of `succeeded` or `failed` |
-| `gco dag validate` | `name`, `valid`, `errors`, `region`, `namespace`, `steps` and, when valid, `execution_order` |
-| `gco stacks addons status` | A list of `{region, name, status, message}` rows |
-| `gco stacks access` | `cluster`, `region`, `principal_arn`, `api_server_reachable`, `node_count`, `kubectl_error`, `warning` |
-| `gco analytics doctor` | `{"passed": ..., "checks": [{"name", "ok", "remediation"}]}`, also when it exits 1 |
-| `gco capacity ai-recommend` | The recommendation's fields, now with `instance_count`, `reservation_advice`, `validation_warnings` (GCO's checks of the answer, a failed one lowering `confidence` to `low`), `model_id`, `bedrock_region`, `data_collected_at`, `regions_analyzed`, `instance_types_analyzed`, `data_gaps`, `usage`, `latency_ms` and `disclaimer`. `recommended_capacity_type` is `unknown` when the model names no type it recognizes; it read `spot` |
-| `gco capacity check --enrich-historical` | `{"estimates": [...], "historical": {...}}` |
-| `gco capacity spot-prices`, `gco files list`, `gco files access-points`, `gco images replication status` and `gco nodepools list` with nothing to list | `[]` |
-| `gco images replication get` with no replication rules | `{"registryId": ..., "policy": {"rules": []}}`, the document it prints when there are rules |
-| `gco models delete` | `{"model_name": ..., "files_deleted": N}`, `N` being `0` for a model without files |
-| `gco -o yaml deps scan` | The same envelope as `-o json`; `--report` now writes its file in every mode |
-| `gco jobs submit --check-policy` | The submission document; the policy findings go to stderr |
-| Every command | Datetimes in ISO 8601 at any depth (`2026-01-15T10:30:00+00:00`); those inside job, stack and file records printed as `2026-01-15 10:30:00+00:00` |
-
-The fleet status document (`gco status`):
-
-- **BREAKING (scripts that read `stacks`): a stack `gco status` cannot read
-  is `unknown`.** A `DescribeStacks` call that was denied, throttled or failed
-  on the network read as `not-deployed`, the health of a stack CloudFormation
-  says does not exist. Such a stack is now listed with `health: unknown` and
-  `status: null` and named in the section's `errors`; the `stacks` section is
-  `partial`, or `error` when no stack could be read, so `degraded` names it.
-  The expected-stack finding says `<stack> could not be read in <region>`,
-  and `<stack> is not deployed in <region>` only for a stack that does not
-  exist; both used to say `absent or not readable`. Treat `unknown` as "no
-  answer", not "missing".
-- **New `addons` section.** Each Region's add-on convergence, read from the
-  same SSM records as `gco stacks addons status`: a failed phase or Helm
-  chart (for example `base-manifests failed in us-east-1: ...`) is now an
-  error finding, so `overall` is `degraded` and `--fail-on-findings` exits 1
-  where the report used to say nothing looks wrong. A finished gateway
-  teardown (`deleted`) counts as healthy, in `gco stacks addons status` too.
-
-Prompts, namespaces, Regions and permissions:
-
-- **A value with a trailing newline is refused.** The CLI's checks of Region
-  names, cluster names, instance, VPC, subnet, security group and AMI IDs,
-  instance types, image references and similar single values matched with a
-  pattern whose `$` also accepts one trailing newline, so `"us-east-1\n"`
-  passed and reached an AWS CLI or kubectl argument. They now match the whole
-  value. Values typed on a command line are unaffected; values read from files
-  or other programs' output with their newline kept are refused, so strip
-  them.
-
-- **BREAKING: `gco jobs submit-queue` is `gco queue submit` under a second
-  name.** It goes through the global API (a Region's bridge only with
-  `--regional-api`), checks `--priority` in 0-100 and has the spot price
-  gate, and `gco queue submit` gains `--sandbox`. Both send the manifest's
-  own namespace, else `--namespace`, else `GCO_DEFAULT_NAMESPACE` (default
-  `gco-jobs`); they used to send `gco-jobs` and get a 422 for a manifest in
-  another namespace. A `--namespace` that contradicts the manifest fails
-  before any AWS call: drop one of them.
-- **BREAKING: `gco jobs submit-sqs` applies `GCO_DEFAULT_NAMESPACE`** to a
-  manifest without a namespace, as `gco jobs submit` does; the queue
-  processor used to put it in `gco-jobs`. Set the namespace in the manifest
-  to pin it.
-- **`--status succeeded` matches succeeded jobs**; see
-  [Job status filter and request paths](#job-status-filter-and-request-paths).
-- **BREAKING: `gco webhooks create` asks for the secret on a terminal** when
-  neither `--secret` nor `GCO_WEBHOOK_SECRET` is set. Pass `--secret ''` to
-  register without one; without a terminal nothing changes.
-- **BREAKING: `gco config-cmd init` no longer writes `project_name` or the
-  Regions.** A `~/.gco/config.yaml` an earlier `init` wrote still pins them,
-  and a key in that file overrides every checkout's `cdk.json`, so a second
-  deployment's checkout can drive the first one's stacks. Rerun
-  `gco config-cmd init --force`.
-- **BREAKING: cluster-access commands follow the CLI's Region.**
-  `gco cluster tunnel`, `cluster doctor`, `monitoring open`,
-  `costs dashboard`, `gitops`, `crossplane` and `slurm` take `--region`, else
-  the default Region (`gco -r`, `GCO_DEFAULT_REGION` or the config file),
-  else the first `deployment_regions.regional` entry. They used to skip
-  straight from `--region` to that entry. Pass `--region` where a script
-  depends on the Region.
-- **BREAKING: `gco monitoring users add`, `list` and `remove` read the
-  Grafana Secret on the CLI's Region.** Without `--admin-password` (or
-  `GCO_GRAFANA_ADMIN_PASSWORD`) they read the `kube-prometheus-stack-grafana`
-  Secret on the `--region` cluster, else the default Region's, through that
-  cluster's kubeconfig context, and give kubectl 60 seconds. They used to read
-  it through the current kubeconfig context, whichever cluster that named,
-  and outside the VPC waited for a private endpoint (the default) until TCP
-  gave up. Pass `--region` where a script depends on the cluster, and outside
-  the VPC `--via-ssm INSTANCE_ID|auto` (`-y` skips the `auto` bastion
-  prompt): the read opens an SSM tunnel of its own, next to the one
-  `gco monitoring open` holds. The `monitoring_users_list`,
-  `monitoring_user_add` and `monitoring_user_remove` MCP tools take optional
-  `region` and `via_ssm` arguments and pass them on; `via_ssm` names an
-  SSM-managed instance, and `auto` is refused
-  (`code: bastion_not_provisioned`) because the tools never launch a
-  bastion. Without `via_ssm`, run the server where the Region's API endpoint
-  is reachable, or set `GCO_GRAFANA_ADMIN_PASSWORD` in its environment.
-- **BREAKING: `gco vector status`, `search` and `ingest` read the CLI's
-  deployment.** They take the project and the global Region from the CLI
-  configuration (`project_name` and `deployment_regions.global` in
-  `cdk.json`, the config file, `GCO_PROJECT_NAME`, `GCO_GLOBAL_REGION`) and
-  read the store's SSM parameters in that Region, where the global stack
-  publishes them. They used to take `GCO_PROJECT_NAME` (default `gco`) and
-  `AWS_REGION` or the profile Region, so they called a deployed store
-  unavailable from another Region and read the `gco` project's store from
-  another project's checkout. `DYNAMODB_REGION` and `GLOBAL_REGION` still
-  come first. Where `AWS_REGION` chose the Region, set `GCO_GLOBAL_REGION`;
-  outside a checkout the CLI's global Region defaults to `us-east-2`.
-- **BREAKING (projects not named `gco`): `gco inference` reads the CLI's
-  deployment.** Every `gco inference` command, the endpoint scan of
-  `gco images orphans`, the MCP inference tools and the
-  `gco://inference/{endpoint_name}` resource use the
-  `<project_name>-inference-endpoints` table in the CLI's global Region
-  (`project_name` and `deployment_regions.global` in `cdk.json`, the config
-  file, `GCO_PROJECT_NAME`, `GCO_GLOBAL_REGION`). They used to read
-  `gco-inference-endpoints` whatever the project, so in another project they
-  failed with `ResourceNotFoundException`, or read and changed the endpoints
-  of a `gco` deployment in the same account. `INFERENCE_ENDPOINTS_TABLE_NAME`
-  still names the table when it is set; unset it unless you mean to read
-  another table.
-- **BREAKING (automation that selects image repositories by tag):
-  `gco images init` tags a new repository with the stacks' `Project` value**,
-  `context.tags.Project` in `cdk.json` (`GCO` in the shipped file and when
-  none is set), the value `gco costs` filters on. It used to tag
-  `Project=<project_name>` (`gco`), so the repositories' storage was missing
-  from the cost reports. A repository created earlier keeps its tag; re-tag
-  it to have it counted:
-
-  ```bash
-  aws ecr tag-resource --resource-arn <repository-arn> --tags Key=Project,Value=<value>
-  ```
-
-  In tag-based IAM conditions or scripts, select on the
-  `context.tags.Project` value (or set that value to the project name).
-- **BREAKING (skopeo older than 0.1.41 only): the image mirror's skopeo
-  copies pass the ECR login in a file.** When neither Docker Buildx nor
-  Finch/nerdctl can copy multi-arch images, the deploy's Volcano mirror,
-  `gco images mirror` and the `images_mirror` MCP tool run `skopeo copy`,
-  which now reads the login from an auth file only you can read
-  (`--dest-authfile`) instead of `--dest-creds` on its command line, where
-  every local user could see the token. skopeo 0.1.41 and later have the
-  option; upgrade an older one.
-- **BREAKING: kubectl calls name the cluster's context.** A kubeconfig
-  cluster entry pinned to a local tunnel that no context uses now fails
-  instead of falling back to the current context, which could be another
-  cluster's. Add a context for it
-  (`kubectl config set-context <name> --cluster <entry> --user <user>`), or
-  remove the entry and rerun the command to refresh it. An SSM tunnel refuses
-  a local port that already accepts connections: stop the other listener or
-  pick another port.
-- **BREAKING: some commands call AWS somewhere else.**
-  `gco stacks addons install` reads its state machine from the
-  `<project>-<region>` stack, so it needs `cloudformation:ListStackResources`
-  there. `gco costs k8s` runs its Athena queries in the CLI's monitoring
-  Region: `GCO_MONITORING_REGION`, else `monitoring_region` in the config
-  file, else `deployment_regions.monitoring`, else `us-east-2`. Outside a
-  checkout it used the default workload Region, and the first two were
-  ignored whenever a `cdk.json` was present. `gco capacity ai-recommend` and
-  `gco capacity predict` call Bedrock in `AWS_REGION`, else
-  `AWS_DEFAULT_REGION`, else the default Region, instead of `us-east-1`; set
-  `AWS_REGION` when that Region does not offer the model.
-- **BREAKING: the PCS preflight fails a `capacity_reservation.id` that does
-  not exist**, so `gco stacks deploy` stops on it instead of warning. Fix the
-  ID in `cdk.json`.
-- **BREAKING: `gco release validate` refuses an account that still has a
-  parameter under `/<project>/`.** Teardowns from earlier releases left the
-  add-on and traffic-dial parameters behind; confirm nothing deployed reads
-  them and delete them with `aws ssm delete-parameters`
-  ([LIVE_RELEASE_VALIDATION.md](LIVE_RELEASE_VALIDATION.md)).
-- **`gco upgrade` checks the preserved `cdk.json` before its teardown** from
-  the next upgrade on, and stops when the check cannot run
-  ([step 4](#how-an-upgrade-works)).
+- **Exit status:**
+  `gco jobs submit --wait` and `gco jobs submit-direct --wait` (3 when the job fails, 4 when `--timeout` expires), `gco jobs list --all-regions`, `gco jobs queue-status --all-regions` and `gco jobs delete`;
+  a declined confirmation of `gco inference promote`, `rollback` or `gco capacity traffic-dial set`, `gco inference configure-store` with no option and `gco inference deploy`;
+  `gco capacity reserve`, `create-reservation` and `cancel-reservation` without a terminal, `gco capacity ai-recommend`, `gco costs forecast`, `gco costs workloads` and the `gco costs` commands' `--days`;
+  `gco images orphans`, `gco images describe`, `gco files access-points`, `gco vector ingest` and `gco slurm submit`;
+  and the commands that look up the regional stacks or put a name or ID into an API path.
+- **JSON and YAML output:** the commands that printed `{"status": "ok"}`, or their text wrapped in `{"status": "ok", "output": "..."}`, print one document with their data.
+- **`gco status`:** a stack it cannot read is `unknown`, no longer `not-deployed`.
+- **Prompts, namespaces, Regions and permissions:**
+  `gco jobs submit-queue`, now `gco queue submit` under a second name; the namespace of `gco jobs submit-sqs`; the secret prompt of `gco webhooks create`; `gco config-cmd init`;
+  the Region of the cluster-access commands; `gco monitoring users`; `gco vector`; `gco inference` in a project not named `gco`; the `Project` tag of `gco images init`;
+  the image mirror's skopeo older than 0.1.41; the kubeconfig context kubectl calls name; the commands that call AWS in another Region; the PCS preflight; and `gco release validate`.
 
 #### MCP server tools
 
 Since v9.0.0.
 
-These change what a client of the MCP server (`gco-mcp`) sees;
-[gco_mcp/README.md → Breaking Changes in This Version](../gco_mcp/README.md#breaking-changes-in-this-version)
-has the details.
+These change what a client of the MCP server (`gco-mcp`) sees; [gco_mcp/README.md → Breaking Changes in This Version](../gco_mcp/README.md#breaking-changes-in-this-version) has the details and the client configuration they call for.
 
-- **BREAKING: `populate_kv_cache` is gated and confined.** It registers only
-  with `GCO_ENABLE_MODEL_UPLOAD=true` and uploads only a source under
-  `GCO_STORAGE_LOCAL_ROOT`, like `upload_to_regional_bucket`. Set both for a
-  client that uses it.
-- **BREAKING: local path arguments must be inside the project root.**
-  `manifest_path`, `slurm_submit`'s `script_path`, `images_build`'s
-  `context`, the `deploy_*` tools' `outputs_file`, and every step manifest a
-  DAG file names must resolve under `GCO_PROJECT_ROOT` (else the checkout,
-  else the server's working directory), or the tool returns
-  `code: path_outside_project_root`. Move the files under the project, or
-  point `GCO_PROJECT_ROOT` at a directory that holds them. Free text that
-  contains `..` is no longer refused.
-- **BREAKING: `GCO_MCP_ROLE_ARN` applies to the tools' processes**; see
-  [MCP server role and its access entry](#mcp-server-role-and-its-access-entry).
+- **BREAKING: `populate_kv_cache` is gated and confined.** It registers only with `GCO_ENABLE_MODEL_UPLOAD=true` and uploads only a source under `GCO_STORAGE_LOCAL_ROOT`, like `upload_to_regional_bucket`.
+  Set both for a client that uses it.
+- **BREAKING: local path arguments must be inside the project root** (`GCO_PROJECT_ROOT`, else the checkout, else the server's working directory), or the tool returns `code: path_outside_project_root`.
+  Move the files under the project, or point `GCO_PROJECT_ROOT` at a directory that holds them.
+- **BREAKING: `GCO_MCP_ROLE_ARN` applies to the tools' processes**; see [MCP server role and its access entry](#mcp-server-role-and-its-access-entry).
 - **BREAKING (Mission): scripts and allowlists are held to their limits.**
-  `GCO_MCP_CODE_MODE_MAX_DURATION_SECS` now counts the time a scripted
-  strategy spends in tool calls, so a script that loops on tool calls stops
-  at the cap, and a stopped script ends the iteration with
-  `script_time_limit`, `script_memory_limit` or `script_error` instead of
-  `max_wall_clock`. An explicit allowlist (`tool_allowlist`, or
-  `gco mission start --tool-allowlist`) that names a `mission_*` control
-  tool or a `swarm_*` tool is rejected with `control_tool_not_allowed`;
-  `mission_memory_search` stays allowed. `predicate` criteria are
-  size-bounded ([MISSION.md → Size bounds](MISSION.md#size-bounds)):
-  `mission_start` and `swarm_start` reject a larger one with
-  `validation_error`, and a session saved before the upgrade reports it as
-  `inconclusive` (`predicate_rejected_post_load`). Rewrite such a predicate
-  with subscripts (`obs["events"]`) and `int()` or `float()` around the
-  operands (`int(obs["step"]) % 10 == 0`).
-- **`dag_run` runs as a long task.** Its result is the task status with a
-  `task_id`, not the CLI's step document; read the steps with `task_tail`.
-- **Failed status tools return their document.** `addons_status`,
-  `eks_capabilities_status`, `hyperpod_status`, `hyperpod_preflight` and
-  `analytics_doctor` return the CLI's JSON document under `output`, next to
-  `error` and `exit_code`.
-- **Child processes get `/dev/null` as stdin.** `destroy_stack` and
-  `destroy_all` with `yes=False` stop before destroying anything, and
-  `analytics_login_url` without a password (argument or
-  `GCO_STUDIO_PASSWORD`) returns `code: password_required`.
-- **`images_orphans` fails instead of guessing, and `images_describe`
-  answers `{}` for a missing tag.** `images_orphans` returns an error when
-  the inference endpoints or a Region's jobs cannot be read, as
-  `gco images orphans` exits 1, instead of listing tags that may be in use.
-  `images_describe` returns `{}` for a tag the repository does not have,
-  where ECR's `ImageNotFoundException` used to come back as an error.
-- **`deps_scan` is tagged `low-risk`** instead of `safe`: its full scan
-  pip-installs into the server's environment.
-- **The analytics user tools follow the CLI.** `analytics_user_remove`
-  (gated) deletes the user's Studio profile too, waiting up to 20 minutes,
-  unless `keep_studio_profile=True`. `analytics_login_url` takes a
-  `new_password` for a user's first sign-in, handed to the CLI as
-  `$GCO_STUDIO_NEW_PASSWORD`. `analytics_user_add` returns the temporary
-  password once under `password`.
-- **`ai_recommend` runs asynchronously, for up to 10 minutes.** Cancelling
-  the call stops its CLI process; the two-minute limit used to cut the gather
-  and the model off. It takes a list (or a comma-separated string) of
-  instance types and Regions, `bedrock_region` and `data_only`, and
-  `workload` is optional. `fault_tolerance` now defaults to `medium` and is
-  always passed on; the old default `low` was never sent, so such calls ran at
-  `medium` anyway, and an explicit `low` now reaches the CLI.
-- **Audit records are written.** The server writes one JSON line per record
-  to stderr, or appends them to the file `GCO_MCP_AUDIT_LOG` names;
-  `GCO_MCP_AUDIT_LOG_LEVEL` filters them. Earlier releases wrote none.
-
-For code that imports the server's modules instead of running `gco-mcp`:
-
-- **BREAKING: import them as `gco_mcp.<module>`.** `gco_mcp` is now a regular
-  package whose modules import each other relatively, so
-  `import gco_mcp.run_mcp` and `from gco_mcp.mission import state` need
-  nothing added to `sys.path`. Remove any `sys.path` entry for `gco_mcp/`
-  itself: with it, a bare `import server` (or `audit`, `cli_runner`) fails
-  with `ImportError: attempted relative import with no known parent package`,
-  and the modules that still import by a bare name (`run_mcp`, `tools`,
-  `feature_flags`, `mission.*`) load as second copies, with their own state,
-  next to the `gco_mcp.*` modules the server uses. `run_mcp` no longer
-  defines `PROJECT_ROOT` and `MCP_DIR`, the two directories it used to add.
-  `python gco_mcp/run_mcp.py` from a checkout works as before.
-- **The Mission modules log as `gco_mcp.mission.*`** (for example
-  `gco_mcp.mission.state`) instead of `mission.*`. Update logging
-  configuration that names them.
-- **`cli.commands.mission_cmd.ensure_mcp_package_importable` is gone.** The
-  `gco mission` and `gco swarm` commands import `gco_mcp.mission` and leave
-  `sys.path` alone.
-
-#### Pre-commit hook for contributors
-
-Since v9.0.0.
-
-- **The linter hook's id is `ruff-check`.** `.pre-commit-config.yaml` uses
-  ruff-pre-commit's current id instead of its legacy alias `ruff`, so
-  `SKIP=ruff` no longer skips the linter: skip it for one commit with
-  `SKIP=ruff-check git commit ...`, and run it alone with
-  `pre-commit run ruff-check`. CI runs ruff directly and is unaffected.
+  A scripted strategy's tool calls count toward `GCO_MCP_CODE_MODE_MAX_DURATION_SECS`, an allowlist that names a `mission_*` control tool or a `swarm_*` tool is rejected, and `predicate` criteria are size-bounded ([MISSION.md → Size bounds](MISSION.md#size-bounds)).
+  Rewrite a predicate that a session saved before the upgrade now reports as `inconclusive`, as the README shows.
+- **BREAKING (code that imports the server's modules): import them as `gco_mcp.<module>`**, and remove any `sys.path` entry for `gco_mcp/` itself.
+- **Other tools changed without breaking a client:**
+  `dag_run` runs as a long task, the status tools return their document when they fail, child processes get `/dev/null` as stdin, `images_orphans` fails instead of guessing, and `images_describe` answers `{}` for a missing tag;
+  `deps_scan` is tagged `low-risk`, the analytics user tools follow the CLI, `ai_recommend` runs asynchronously, and the server writes audit records.
 
 ### v8.13.1
 

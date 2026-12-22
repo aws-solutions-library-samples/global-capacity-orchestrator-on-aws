@@ -110,6 +110,7 @@ This guide shows you how to customize Global Capacity Orchestrator (GCO) for you
   - [Disabling Compliance Checks](#disabling-compliance-checks)
 - [How cdk.json Is Validated](#how-cdkjson-is-validated)
   - [Blocks and keys](#blocks-and-keys)
+  - [Value checks](#value-checks)
   - [Boolean flags](#boolean-flags)
 - [Configuration Best Practices](#configuration-best-practices)
   - [1. Use Configuration Files](#1-use-configuration-files)
@@ -3300,14 +3301,17 @@ instead of failing halfway through a deploy.
   default. `_comment*` keys are allowed in every block.
 - A key that no longer takes effect still validates, with a warning that
   names it and says what to do; nothing reads its value. These are
-  `alb_config`, `fsx_lustre.node_group`, `manifest_processor.image` (the
-  stack builds that image itself),
+  `alb_config` (`gateway_health_check` configures the platform ALB),
+  `fsx_lustre.node_group` (`gco stacks fsx enable` removes it),
+  `manifest_processor.image` (the stack builds that image itself),
   `global_accelerator.health_check_grace_period`,
   `global_accelerator.health_check_timeout`, and `images.removal_policy`,
   `images.empty_on_delete` and `images.lifecycle` (no stack creates or
   deletes the `<project_name>/*` ECR repositories: the gco CLI creates them,
   they survive a destroy, and `gco images init` applies its own lifecycle
-  policy), `api_gateway.regional_api_enabled` (callers reach the global
+  policy; `gco images delete-repo <name> --force -y` deletes a repository and
+  `gco images lifecycle set` changes its policy),
+  `api_gateway.regional_api_enabled` (callers reach the global
   API and every regional bridge with their own `execute-api:Invoke`
   permission), `analytics_environment.studio.user_profile_name_prefix`
   (never applied; each Studio user profile is named after its Cognito
@@ -3328,6 +3332,23 @@ instead of failing halfway through a deploy.
   `tags` values must be strings, and `kubernetes_version` is a quoted
   `"<major>.<minor>"` string such as `"1.37"` (a JSON number `1.30` would read
   as `1.3`).
+
+### Value checks
+
+A value that AWS or the stacks would refuse fails the synth with the key's path and what the key accepts, before any stack changes:
+
+| What fails | Fix |
+|---|---|
+| `global_accelerator.name` outside the CreateAccelerator rule (1-64 letters, digits, periods and hyphens, not starting or ending with a period or hyphen) | Fix the name, or leave it out for `<project_name>-accelerator` |
+| `global_accelerator.health_check_path` other than `/api/v1/health`, `/healthz`, `/readyz` or `/metrics` (a query string is allowed); every other path needs authentication, so every probe failed | Use `/api/v1/health`, the default |
+| `eks_cluster.public_access_cidrs` as a string (it was split into characters) or with an entry that is not an IPv4 CIDR | Write a list: `["203.0.113.7/32"]` |
+| An `fsx_lustre` value FSx rejects: deployment type, storage capacity (1200, 2400, then multiples of 2400, or 3600 for `SCRATCH_1`), Lustre version, `per_unit_storage_throughput` outside the type's values (`PERSISTENT_1` 50/100/200, `PERSISTENT_2` 125/250/500/1000), a non-`s3://` path, an `export_path` without an `import_path` in the same bucket | Use a value the message lists. `PERSISTENT_2` without a throughput now gets 250, its own default, instead of 200, which FSx rejects |
+| `valkey` limits below their minimums (`max_data_storage_gb` 1, `max_ecpu_per_second` 1000, `snapshot_retention_limit` 0) or `aurora_pgvector` capacity outside 0-256 (`max_acu` from 1) in steps of 0.5, `max_acu` below `min_acu`, or `backup_retention_days` outside 1-35 | Use a value in range |
+| A `cluster_observability` `persistence_size` (Grafana, Prometheus, Alertmanager or MLflow) that is not a positive Kubernetes quantity, such as `"10GB"` | Write a quantity: `"10Gi"`, `"500Mi"` |
+| A `helm.slurm` partition larger than `resource_quota` after its defaults are merged in | Shrink the partition or raise `resource_quota` |
+| `vector_store.embedding_model_id` that is not a Bedrock foundation-model id (`provider.model[:version]`) | Use the model id, for example `amazon.titan-embed-text-v2:0`; surrounding spaces are removed |
+| `helm.argocd.gitops.repo_url` that does not start with `https://`, `ssh://` or `git@` (such as `http://host/repo.git`) | Use an `https://` or `ssh://` URL |
+| A `gateway_health_check` value the load balancer rejects: interval 5-300 seconds, timeout 2-120 and below the interval, thresholds 2-10 | Use a value in range, or leave the block out for 15 / 5 / 2 / 2 |
 
 ### Boolean flags
 

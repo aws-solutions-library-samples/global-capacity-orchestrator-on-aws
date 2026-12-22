@@ -709,6 +709,9 @@ the accelerator validator and focused tests report a current internally
 consistent catalog, and the aggregate pytest run passes at or above the coverage
 threshold. Fix any failure and re-run the full sequence before submitting.
 
+The pre-commit hooks in `.pre-commit-config.yaml` (install them once with `pre-commit install`) run Ruff, mypy, yamllint and markdownlint on each commit; CI runs the tools directly and does not depend on them.
+The linter hook's id is `ruff-check`, ruff-pre-commit's current id, since v9.0.0, so `SKIP=ruff` no longer skips the linter: skip it for one commit with `SKIP=ruff-check git commit ...`, and run it alone with `pre-commit run ruff-check`.
+
 For what to update alongside code changes, see the [Testing](#testing) and
 [Documentation](#documentation) guidance below and the
 [Contributing section of the README](README.md#contributing).
