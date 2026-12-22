@@ -636,6 +636,7 @@ modules = [
     "test_helm_enablement_overrides.py",
     "test_helm_orchestrator_handler.py",
     "test_helm_teardown_provider.py",
+    "test_hyperpod_accelerators.py",
     "test_hyperpod_config.py",
     "test_hyperpod_preflight.py",
     "test_hyperpod_status.py",

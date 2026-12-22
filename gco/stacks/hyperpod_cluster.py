@@ -24,8 +24,10 @@ asks for around the regional EKS cluster:
   ``eks_cluster.network_policy_enforcement``;
 - the ``AWS::SageMaker::Cluster`` itself with ``Orchestrator.Eks`` pointing at
   the regional cluster, one instance group per configured group (labels and
-  taint from :mod:`gco.hyperpod_config`, deep health checks, an optional
-  Training Plan), and automatic node recovery unless the block turns it off;
+  taint from :mod:`gco.hyperpod_config`, the ``gco.aws/accelerator`` label
+  the health-monitoring agents select on among them, deep health checks, an
+  optional Training Plan), and automatic node recovery unless the block
+  turns it off;
 - the cdk.json ``cloudwatch_logs`` retention on the log group HyperPod writes
   the nodes' logs to (``/aws/sagemaker/Clusters/<name>/<cluster id>``);
 - exact-key ``CfnOutput``s the CLI (``gco stacks hyperpod status``) and the
@@ -564,7 +566,7 @@ class HyperpodCluster(Construct):
             on_start_deep_health_checks=checks or None,
             training_plan_arn=str(training_plan) if training_plan else None,
             kubernetes_config=sagemaker.CfnCluster.ClusterKubernetesConfigProperty(
-                labels=node_labels(name),
+                labels=node_labels(name, str(group["instance_type"])),
                 taints=[
                     sagemaker.CfnCluster.ClusterKubernetesTaintProperty(
                         key=taint["key"], value=taint["value"], effect=taint["effect"]
