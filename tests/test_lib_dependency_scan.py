@@ -3892,29 +3892,25 @@ spec:
 """
 
 
-def test_extract_hma_instance_types_reads_each_daemonsets_list(tmp_path: Path) -> None:
-    template = write(tmp_path / "template.yaml", HMA_TEMPLATE)
-    assert lib.extract_hma_instance_types(template, "health-monitoring-agent") == [
+def test_hma_instance_types_reads_each_daemonsets_list() -> None:
+    assert lib.hma_instance_types(HMA_TEMPLATE, "health-monitoring-agent") == [
         "ml.p5.48xlarge",
         "ml.g5.xlarge",
         "ml.g6e.48xlarge",
     ]
-    assert lib.extract_hma_instance_types(template, "health-monitoring-agent-non-nvidia") == [
+    assert lib.hma_instance_types(HMA_TEMPLATE, "health-monitoring-agent-non-nvidia") == [
         "ml.trn1.32xlarge",
         "ml.trn2.48xlarge",
     ]
     # An expression without values, no expression at all, a list the file
-    # ends before, a DaemonSet that does not exist, a missing file: nothing.
+    # ends before, a DaemonSet that does not exist: nothing.
     for daemonset in (
         "health-monitoring-agent-listless",
         "health-monitoring-agent-keyless",
         "health-monitoring-agent-last",
         "health-monitoring-agent-ghost",
     ):
-        assert lib.extract_hma_instance_types(template, daemonset) == [], daemonset
-    assert (
-        lib.extract_hma_instance_types(tmp_path / "missing.yaml", "health-monitoring-agent") == []
-    )
+        assert lib.hma_instance_types(HMA_TEMPLATE, daemonset) == [], daemonset
     # A block list ends at the first line that is not an item.
     assert lib.hma_instance_types(
         "kind: DaemonSet\n  name: a\n  - key: node.kubernetes.io/instance-type\n  values:\n  - ml.a\n  x: y\n  - ml.b\n",
@@ -3922,21 +3918,66 @@ def test_extract_hma_instance_types_reads_each_daemonsets_list(tmp_path: Path) -
     ) == ["ml.a"]
 
 
-def test_the_committed_agent_manifest_splits_gpu_and_neuron_types(in_repo: Path) -> None:
-    nvidia = lib.extract_hma_instance_types(HMA_MANIFEST, "health-monitoring-agent")
-    neuron = lib.extract_hma_instance_types(HMA_MANIFEST, "health-monitoring-agent-non-nvidia")
-    assert nvidia and neuron
-    for itype in nvidia + neuron:
-        assert re.fullmatch(r"ml\.[a-z0-9]+(-[a-z0-9]+)?\.[a-z0-9]+", itype), itype
-    assert len(set(nvidia)) == len(nvidia) and len(set(neuron)) == len(neuron)
-    assert not set(nvidia) & set(neuron)
-    assert all(re.search(r"^ml\.(p|g|gr)\d", itype) for itype in nvidia)
-    assert all(re.search(r"^ml\.(trn|inf)\d", itype) for itype in neuron)
-    assert lib.extract_hma_daemonsets(HMA_MANIFEST) == [
+def test_the_committed_agent_manifest_runs_upstreams_daemonsets(in_repo: Path) -> None:
+    daemonsets = lib.extract_hma_daemonsets(HMA_MANIFEST)
+    assert daemonsets == [
         "health-monitoring-agent",
         "health-monitoring-agent-non-nvidia",
         "health-monitoring-agent-non-accelerated",
     ]
+    # The DaemonSets whose upstream lists the scan checks are GCO's NVIDIA
+    # and Neuron agents, under the label values GCO gives those nodes.
+    from gco.hyperpod_accelerators import AGENT_DAEMONSETS
+
+    assert {
+        AGENT_DAEMONSETS[accelerator]: accelerator
+        for accelerator in lib.HMA_ACCELERATED_DAEMONSETS.values()
+    } == lib.HMA_ACCELERATED_DAEMONSETS
+    assert set(lib.HMA_ACCELERATED_DAEMONSETS) < set(daemonsets)
+
+
+def test_extract_hma_catalog_families_reads_the_families_by_path(
+    in_repo: Path, tmp_path: Path
+) -> None:
+    catalog = write(
+        tmp_path / "accelerator_catalog.json",
+        json.dumps(
+            {
+                "families": {
+                    "g5": {"accelerator": "nvidia", "lifecycle": "active"},
+                    "trn1": {"accelerator": "neuron"},
+                    "odd": {"accelerator": 3},
+                    "bare": "nvidia",
+                }
+            }
+        ),
+    )
+    # A family without a string accelerator is left out.
+    assert lib.extract_hma_catalog_families(catalog) == {"g5": "nvidia", "trn1": "neuron"}
+    for text in ("{not json", "[]", '{"families": ["g5"]}', '{"other": {}}'):
+        catalog.write_text(text, encoding="utf-8")
+        assert lib.extract_hma_catalog_families(catalog) == {}, text
+    assert lib.extract_hma_catalog_families(tmp_path / "missing.json") == {}
+    committed = lib.extract_hma_catalog_families()
+    assert committed and set(committed.values()) == {"nvidia", "neuron"}
+    assert committed["p6-b200"] == "nvidia" and committed["trn2"] == "neuron"
+
+
+def test_hma_instance_family_parses_as_the_hyperpod_label_does(in_repo: Path) -> None:
+    from gco.hyperpod_accelerators import instance_family
+
+    types = [
+        "ml.g5.8xlarge",
+        "ml.p6-b200.48xlarge",
+        "ml.p6e-gb200.36xlarge",
+        "g6e.xlarge",
+        "ml.inf2",
+        "",
+        *(f"ml.{family}.48xlarge" for family in lib.extract_hma_catalog_families()),
+    ]
+    for instance_type in types:
+        assert lib.hma_instance_family(instance_type) == instance_family(instance_type)
+    assert lib.hma_instance_family("ml.p6-b200.48xlarge") == "p6-b200"
 
 
 #: Shaped like the upstream template since the 1.0.3557.0 agent release: the

@@ -374,10 +374,11 @@ def pcs_page(reply, finish):
     )
 
 
-#: The values-file list each DaemonSet of the upstream template takes its types from.
+#: The values-file list each DaemonSet of the upstream template takes its
+#: types from, and the accelerator of the catalog families it lists.
 HMA_VALUES_KEYS = {
-    "health-monitoring-agent": "nvidiaInstanceTypes",
-    "health-monitoring-agent-non-nvidia": "neuronInstanceTypes",
+    "health-monitoring-agent": ("nvidiaInstanceTypes", "nvidia"),
+    "health-monitoring-agent-non-nvidia": ("neuronInstanceTypes", "neuron"),
 }
 
 
@@ -405,17 +406,21 @@ def hma_daemonset(name, selector, operator="In"):
 
 
 def hma_values():
-    """The chart's values file: each DaemonSet's instance types, rebuilt from the tree's copy."""
+    """The chart's values file: one type of each of the tree's catalog families, by accelerator."""
     mode = env("FAKE_HMA", "ok")
+    lists = {
+        accelerator: [f"ml.{family}.48xlarge" for family in catalog_values("hma-family", accelerator)]
+        for _key, accelerator in HMA_VALUES_KEYS.values()
+    }
+    if mode == "reclassified":
+        nvidia, neuron = lists["nvidia"], lists["neuron"]
+        lists = {"nvidia": [neuron[0], *nvidia[1:]], "neuron": [nvidia[0], *neuron[1:]]}
     text = 'namespace: "aws-hyperpod"\nimageTag: ""\n'
-    for daemonset, key in HMA_VALUES_KEYS.items():
+    for daemonset, (key, accelerator) in HMA_VALUES_KEYS.items():
         text += f"# Instance types that run the {daemonset} DaemonSet.\n{key}:\n"
-        for index, itype in enumerate(catalog_values("hma-type", daemonset)):
-            if index == 0:
-                if mode == "retire":
-                    continue
-                if DRIFT:
-                    text += f"  - {bump(itype)}\n"
+        for index, itype in enumerate(lists[accelerator]):
+            if index == 0 and DRIFT:
+                text += f"  - {bump(itype)}\n"
             text += f"  - {itype}\n"
     return text
 
@@ -425,11 +430,12 @@ def hma_files(url, reply, finish):
 
     The template takes its instance-type lists from the values file, as the
     chart does since the 1.0.3557.0 agent release. FAKE_DRIFT=1 adds one
-    type to each list (the first, one generation newer), a third DaemonSet,
-    bumps the tag and adds a Region; FAKE_HMA=retire drops the first type of
-    each list; =account-moved changes the first Region's account;
-    =region-dropped leaves the last Region out; =no-lists answers a template
-    without the affinities; =fail refuses every file.
+    type to each list (the first, one generation newer: a family the
+    catalog lacks), a third DaemonSet, bumps the tag and adds a Region;
+    FAKE_HMA=reclassified moves the head of each list to the other list;
+    =account-moved changes the first Region's account; =region-dropped leaves
+    the last Region out; =no-lists answers a template without the
+    affinities; =fail refuses every file.
     """
     mode = env("FAKE_HMA", "ok")
     if mode == "fail":
@@ -437,7 +443,8 @@ def hma_files(url, reply, finish):
         sys.exit(22)
     if url.endswith("templates/health-monitoring-agent.yaml"):
         template = "".join(
-            hma_daemonset(daemonset, f".Values.{key}") for daemonset, key in HMA_VALUES_KEYS.items()
+            hma_daemonset(daemonset, f".Values.{key}")
+            for daemonset, (key, _accelerator) in HMA_VALUES_KEYS.items()
         )
         if DRIFT:
             template += hma_daemonset(
@@ -1201,14 +1208,10 @@ def build_catalog(world_: World, root: Path, monkeypatch: pytest.MonkeyPatch) ->
         lines.append(
             f"pcs-ami|dlami|{lib.pcs_dlami_family(lib.extract_python_string_constant('DLAMI_SSM_PARAMETER', handler))}"
         )
-        manifest = (
-            "lambda/kubectl-applier-simple/manifests/51-hyperpod-health-monitoring-agent.yaml"
-        )
-        for daemonset in ("health-monitoring-agent", "health-monitoring-agent-non-nvidia"):
-            lines += [
-                f"hma-type|{daemonset}|{itype}"
-                for itype in lib.extract_hma_instance_types(manifest, daemonset)
-            ]
+        lines += [
+            f"hma-family|{accelerator}|{family}"
+            for family, accelerator in lib.extract_hma_catalog_families().items()
+        ]
         lines.append(
             f"hma-tag|default|{lib.extract_python_string_constant('HEALTH_MONITORING_AGENT_TAG', 'gco/hyperpod_config.py')}"
         )
@@ -1407,30 +1410,30 @@ spec:
                   - key: gco.aws/capacity-provider
                     operator: In
                     values: ["hyperpod"]
-                  - key: node.kubernetes.io/instance-type
+                  - key: gco.aws/accelerator
                     operator: In
-                    values:
-                      - {first}
-                      - {second}
+                    values: ["{accelerator}"]
       containers:
         - name: {name}
           image: "{{{{HYPERPOD_HMA_IMAGE}}}}"
 """
 
 CONSISTENT_CHECKOUT |= {
-    # The agent copy: the capacity-provider expression first (an inline list
-    # the scan must step over) and short instance-type lists.
+    # The agent copy: two DaemonSets selecting on GCO's accelerator label
+    # (FAKE_DRIFT=1 adds upstream's third), no instance-type lists.
     "lambda/kubectl-applier-simple/manifests/51-hyperpod-health-monitoring-agent.yaml": (
         "# kics-scan disable=5308a7a8-06f8-45ac-bf10-791fe21de46e\n"
-        + _HMA_DAEMONSET.format(
-            name="health-monitoring-agent", first="ml.p5.48xlarge", second="ml.g5.xlarge"
-        )
-        + _HMA_DAEMONSET.format(
-            name="health-monitoring-agent-non-nvidia",
-            first="ml.trn1.32xlarge",
-            second="ml.inf2.xlarge",
-        )
+        + _HMA_DAEMONSET.format(name="health-monitoring-agent", accelerator="nvidia")
+        + _HMA_DAEMONSET.format(name="health-monitoring-agent-non-nvidia", accelerator="neuron")
     ),
+    # The families the label comes from; the faked chart lists one type of each.
+    "gco/config/accelerator_catalog.json": """{"schema_version": 1, "families": {
+  "p5": {"accelerator": "nvidia", "lifecycle": "active"},
+  "g5": {"accelerator": "nvidia", "lifecycle": "active"},
+  "trn1": {"accelerator": "neuron", "lifecycle": "active"},
+  "inf2": {"accelerator": "neuron", "lifecycle": "active"}
+}}
+""",
     "gco/hyperpod_config.py": """from collections.abc import Mapping
 from gco.config import load  # not importable here: the scan must read, not import
 HEALTH_MONITORING_AGENT_TAG = "1.0.2710.0_1.0.501.0"
@@ -1806,11 +1809,12 @@ DRIFT_CONSOLE = (
     "  - kind node image (kindest/node): v1.37.0 -> v1.37.1",
     "Found 2 offline accelerator policy finding(s).",
     "Found 2 live EC2 catalog drift finding(s).",
-    # The agent copy: a DaemonSet it lacks, a newer type at the head of each
-    # list, a newer tag, and a Region the readme now publishes to.
+    # The agent copy: a DaemonSet it lacks, a type of a family the catalog
+    # lacks at the head of each list, a newer tag, and a Region the readme
+    # now publishes to.
     "  - DaemonSets: 2 -> 3 (add health-monitoring-agent-non-accelerated)",
-    "  - health-monitoring-agent instance types: 2 -> 3 (add ml.p6.48xlarge)",
-    "  - health-monitoring-agent-non-nvidia instance types: 2 -> 3 (add ml.trn2.32xlarge)",
+    "  - ml.p6.48xlarge (health-monitoring-agent): family p6 missing from gco/config/accelerator_catalog.json",
+    "  - ml.trn2.48xlarge (health-monitoring-agent-non-nvidia): family trn2 missing from gco/config/accelerator_catalog.json",
     "  - HEALTH_MONITORING_AGENT_TAG: 1.0.2710.0_1.0.501.0 -> 2.0.2710.0_1.0.501.0",
     "  - HEALTH_MONITORING_AGENT_ACCOUNTS: 2 -> 3 Regions (add eu-south-2)",
     "HyperPod health agent:    5",
@@ -1845,7 +1849,7 @@ DRIFT_REPORT = (
     "| ap-southeast-7 | Asia Pacific (Thailand) (TH, TH-10) | missing from REGION_COORDINATES | add the metro's (latitude, longitude) to REGION_COORDINATES in cli/dashboard/regions.py |",
     "| [HyperPod Health Monitoring Agent](#hyperpod-health-monitoring-agent) | 5 update(s) | routine |",
     "| DaemonSets (51-hyperpod-health-monitoring-agent.yaml) | 2 DaemonSets | 3 DaemonSets | add health-monitoring-agent-non-accelerated |",
-    "| health-monitoring-agent nodeAffinity (51-hyperpod-health-monitoring-agent.yaml) | 2 instance types | 3 instance types | add ml.p6.48xlarge |",
+    "| ml.p6.48xlarge (family p6) | missing (labelled none) | nvidia (health-monitoring-agent) | add the family to gco/config/accelerator_catalog.json |",
     "| HEALTH_MONITORING_AGENT_TAG (gco/hyperpod_config.py) | 1.0.2710.0_1.0.501.0 | 2.0.2710.0_1.0.501.0 | bump the tag; compare the release's chart templates |",
     "| HEALTH_MONITORING_AGENT_ACCOUNTS (gco/hyperpod_config.py) | 2 Regions | 3 Regions | add eu-south-2 |",
     "re-run the live release",
@@ -2525,7 +2529,7 @@ EMPTY_TREE_LINES = (
     "Could not read the EMR Serverless release-label pin from gco/stacks/constants.py.",
     "Could not read PCS_SUPPORTED_SLURM_VERSIONS and the managed slurm_version default from gco/pcs_config.py.",
     "Could not read the PCS lifecycle script pins from gco/stacks/pcs_cluster.py.",
-    "Could not read the DaemonSet instance-type lists from lambda/kubectl-applier-simple/manifests/51-hyperpod-health-monitoring-agent.yaml.",
+    "Could not read the agent DaemonSets from lambda/kubectl-applier-simple/manifests/51-hyperpod-health-monitoring-agent.yaml.",
     "PCS Slurm versions:       (skipped)",
     "HyperPod health agent:    (skipped)",
     "Could not read context.bedrock.mission_default_model_id from cdk.json.",
@@ -2875,22 +2879,24 @@ def test_the_pcs_checks_report_eol_retired_and_new_slurm_versions_new_script_maj
     )
 
 
-def test_the_hyperpod_agent_check_reports_retired_types_and_a_moved_account_and_degrades_by_name(
+def test_the_hyperpod_agent_check_reports_reclassified_types_and_a_moved_account_and_degrades_by_name(
     world: World, checkout: Path, scan: Callable[..., ScanRun], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Upstream dropped the head of each list: a removal per DaemonSet, and
-    # the readme's tag is not compared (the chart default is).
-    run = scan(checkout, FAKE_HMA="retire")
+    # Upstream moved the head of each list to the other DaemonSet: a type
+    # whose family the catalog gives the other accelerator, in each list; the
+    # readme's tag is not compared (the chart default is).
+    run = scan(checkout, FAKE_HMA="reclassified")
     assert_lines(
         run.output,
-        "  - health-monitoring-agent instance types: 2 -> 1 (remove ml.p5.48xlarge)",
-        "  - health-monitoring-agent-non-nvidia instance types: 2 -> 1 (remove ml.trn1.32xlarge)",
+        "  - ml.trn1.48xlarge (health-monitoring-agent): family trn1 is neuron in gco/config/accelerator_catalog.json",
+        "  - ml.p5.48xlarge (health-monitoring-agent-non-nvidia): family p5 is nvidia in gco/config/accelerator_catalog.json",
         "HyperPod health agent:    2",
     )
     assert "HEALTH_MONITORING_AGENT_TAG:" not in run.output
     assert (
-        "| health-monitoring-agent-non-nvidia nodeAffinity (51-hyperpod-health-monitoring-agent.yaml) |"
-        " 2 instance types | 1 instance types | remove ml.trn1.32xlarge |"
+        "| ml.p5.48xlarge (family p5) | nvidia | neuron (health-monitoring-agent-non-nvidia) | check the "
+        "family against EC2 (scripts/accelerator_catalog.py check-online) and correct "
+        "gco/config/accelerator_catalog.json or report upstream's list |"
     ) in run.report
     # A Region whose ECR account moved is an update, not an add and a remove.
     run = scan(checkout, FAKE_HMA="account-moved")
@@ -2938,17 +2944,26 @@ def test_the_hyperpod_agent_check_reports_retired_types_and_a_moved_account_and_
         "- **HyperPod Health Monitoring Agent:** HyperPod chart lookup failed",
         "| HyperPod Health Monitoring Agent | skipped | — |",
     )
-    # Reordering a list is not drift: the lists compare as sets.
+    # A catalog family upstream lists no type of is not drift: GCO knows it first.
     edit(
-        checkout
-        / "lambda/kubectl-applier-simple/manifests/51-hyperpod-health-monitoring-agent.yaml",
-        (
-            "                      - ml.p5.48xlarge\n                      - ml.g5.xlarge\n",
-            "                      - ml.g5.xlarge\n                      - ml.p5.48xlarge\n",
-        ),
+        checkout / "gco/config/accelerator_catalog.json",
+        ('  "inf2":', '  "p7-rubin": {"accelerator": "nvidia"},\n  "inf2":'),
     )
     assert "HyperPod health agent:    0" in scan(checkout).output
+    # The catalog unreadable: a skip by file name, before any lookup.
+    (checkout / "gco/config/accelerator_catalog.json").write_text("{", encoding="utf-8")
+    run = scan(checkout)
+    assert_lines(
+        run.output,
+        "Could not read the accelerator families from gco/config/accelerator_catalog.json.",
+        "HyperPod health agent:    (skipped)",
+    )
+    assert not run.called(r"curl https://raw\.githubusercontent\.com/aws/sagemaker-hyperpod-cli/")
     # The config pins gone: a skip by file name.
+    write(
+        checkout / "gco/config/accelerator_catalog.json",
+        CONSISTENT_CHECKOUT["gco/config/accelerator_catalog.json"],
+    )
     (checkout / "gco/hyperpod_config.py").unlink()
     build_catalog(world, checkout, monkeypatch)
     run = scan(checkout)
@@ -3632,9 +3647,53 @@ def test_region_drift_reads_blank_lists_as_no_drift() -> None:
         "HyperPod Health Monitoring Agent", driver.ROUTINE, "pin|current|upstream|action"
     )
     driver.Scan._region_drift(surface, "gco/hyperpod_config.py", "", "")
-    driver.Scan._instance_type_drift(surface, "health-monitoring-agent", "a\nb", "b\na")
     driver.Scan._daemonset_drift(surface, ["a", "b"], ["b", "a"])
+    driver.Scan._accelerator_drift(surface, "catalog.json", {"g5": "nvidia"}, {})
     assert surface.count == 0
+
+
+def test_accelerator_drift_names_each_upstream_type_the_catalog_misses_or_reclassifies(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    surface = driver.Surface(
+        "HyperPod Health Monitoring Agent", driver.ROUTINE, "pin|current|upstream|action"
+    )
+    driver.Scan._accelerator_drift(
+        surface,
+        "catalog.json",
+        {"g5": "nvidia", "p6-b200": "nvidia", "trn1": "neuron"},
+        {
+            "health-monitoring-agent": [
+                "ml.g5.xlarge",
+                "ml.p6-b200.48xlarge",
+                "ml.g8.xlarge",
+                "ml.g8.2xlarge",
+                "ml.trn1.32xlarge",
+            ],
+            "health-monitoring-agent-non-nvidia": ["ml.trn1.2xlarge", "ml.inf3.xlarge"],
+        },
+    )
+    # One row per type, in upstream's order; the types the catalog agrees
+    # with give none.
+    check = (
+        "check the family against EC2 (scripts/accelerator_catalog.py check-online) and "
+        "correct catalog.json or report upstream's list"
+    )
+    assert surface.results.rows() == [
+        "ml.g8.xlarge (family g8)|missing (labelled none)|nvidia (health-monitoring-agent)|"
+        "add the family to catalog.json",
+        "ml.g8.2xlarge (family g8)|missing (labelled none)|nvidia (health-monitoring-agent)|"
+        "add the family to catalog.json",
+        f"ml.trn1.32xlarge (family trn1)|neuron|nvidia (health-monitoring-agent)|{check}",
+        "ml.inf3.xlarge (family inf3)|missing (labelled none)|neuron "
+        "(health-monitoring-agent-non-nvidia)|add the family to catalog.json",
+    ]
+    out = capsys.readouterr().out
+    assert "  - ml.g8.xlarge (health-monitoring-agent): family g8 missing from catalog.json" in out
+    assert (
+        "  - ml.trn1.32xlarge (health-monitoring-agent): family trn1 is neuron in catalog.json"
+        in out
+    )
 
 
 def test_daemonset_drift_names_the_daemonsets_to_add_and_to_remove(

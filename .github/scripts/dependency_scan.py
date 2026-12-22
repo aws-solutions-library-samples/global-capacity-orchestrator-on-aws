@@ -1771,11 +1771,15 @@ class Scan:
     def hyperpod_agent(self) -> None:
         """GCO's copy of the HyperPod team's health-monitoring agent chart against upstream.
 
-        Three things were copied and can drift: each DaemonSet's instance-type
-        list (a type missing from GCO's copy runs without the agent, so
-        HyperPod never sees its faults), the agent image tag, and the Regions
-        the image is published in. Public raw files: no AWS credentials, no
-        GitHub API quota.
+        The copy's DaemonSets select HyperPod nodes by GCO's ``gco.aws/accelerator``
+        label, which each instance group gets from its type's family in the
+        accelerator catalog, instead of copying upstream's instance-type lists.
+        So every type upstream's NVIDIA and Neuron DaemonSets list must have its
+        family in the catalog with the same accelerator: a type whose family is
+        missing runs the agent for nodes without accelerators, without its GPU or
+        Neuron checks. Also compared: the DaemonSets, the agent image tag, and
+        the Regions the image is published in. Public raw files: no AWS
+        credentials, no GitHub API quota.
         """
         surface = self.surface(
             "HyperPod Health Monitoring Agent", ROUTINE, "pin|current|upstream|action"
@@ -1785,14 +1789,16 @@ class Scan:
             "lambda/kubectl-applier-simple/manifests/51-hyperpod-health-monitoring-agent.yaml"
         )
         config = "gco/hyperpod_config.py"
-        nvidia = joined(lib.extract_hma_instance_types(manifest, "health-monitoring-agent"))
-        neuron = joined(
-            lib.extract_hma_instance_types(manifest, "health-monitoring-agent-non-nvidia")
-        )
+        catalog = "gco/config/accelerator_catalog.json"
+        daemonsets = lib.extract_hma_daemonsets(manifest)
+        families = lib.extract_hma_catalog_families(catalog)
         tag = lib.extract_python_string_constant("HEALTH_MONITORING_AGENT_TAG", config)
         regions = joined(lib.extract_hma_region_accounts(config))
-        if not nvidia or not neuron:
-            self.skip(surface, f"Could not read the DaemonSet instance-type lists from {manifest}.")
+        if not daemonsets:
+            self.skip(surface, f"Could not read the agent DaemonSets from {manifest}.")
+            return
+        if not families:
+            self.skip(surface, f"Could not read the accelerator families from {catalog}.")
             return
         if not tag or not regions:
             self.skip(
@@ -1811,27 +1817,20 @@ class Scan:
                 return
             files.append(text)
         template, chart_values, helpers, readme = files
-        upstream_nvidia = joined(
-            lib.hma_instance_types(template, "health-monitoring-agent", chart_values)
-        )
-        upstream_neuron = joined(
-            lib.hma_instance_types(template, "health-monitoring-agent-non-nvidia", chart_values)
-        )
+        upstream_types = {
+            daemonset: lib.hma_instance_types(template, daemonset, chart_values)
+            for daemonset in lib.HMA_ACCELERATED_DAEMONSETS
+        }
         upstream_tag = lib.hma_default_tag(helpers)
         upstream_regions = joined(lib.hma_readme_regions(readme))
-        if not (upstream_nvidia and upstream_neuron and upstream_tag and upstream_regions):
+        if not (all(upstream_types.values()) and upstream_tag and upstream_regions):
             self.skip(
                 surface,
                 "The HyperPod chart answered without its instance-type lists, default image tag or Region list (the chart layout changed).",
             )
             return
-        self._daemonset_drift(
-            surface, lib.extract_hma_daemonsets(manifest), lib.hma_daemonsets(template)
-        )
-        self._instance_type_drift(surface, "health-monitoring-agent", nvidia, upstream_nvidia)
-        self._instance_type_drift(
-            surface, "health-monitoring-agent-non-nvidia", neuron, upstream_neuron
-        )
+        self._daemonset_drift(surface, daemonsets, lib.hma_daemonsets(template))
+        self._accelerator_drift(surface, catalog, families, upstream_types)
         if tag != upstream_tag:
             say(f"  - HEALTH_MONITORING_AGENT_TAG: {tag} -> {upstream_tag}")
             # A release can need template changes as well as its tag.
@@ -1861,27 +1860,39 @@ class Scan:
         )
 
     @staticmethod
-    def _instance_type_drift(surface: Surface, daemonset: str, ours: str, upstream: str) -> None:
-        """One row per DaemonSet whose list differs from upstream; the lists compare as sets."""
-        our_types = set(lib.herestring_lines(ours))
-        upstream_types = set(lib.herestring_lines(upstream))
-        added = " ".join(sorted(upstream_types - our_types))
-        removed = " ".join(sorted(our_types - upstream_types))
-        if not added and not removed:
-            return
-        actions = []
-        if added:
-            actions.append("add " + added.replace(" ", ", "))
-        if removed:
-            actions.append("remove " + removed.replace(" ", ", "))
-        action = "; ".join(actions)
-        ours_count = sum(1 for line in lib.herestring_lines(ours) if line)
-        upstream_count = sum(1 for line in lib.herestring_lines(upstream) if line)
-        say(f"  - {daemonset} instance types: {ours_count} -> {upstream_count} ({action})")
-        surface.results.add(
-            f"{daemonset} nodeAffinity (51-hyperpod-health-monitoring-agent.yaml)|{ours_count} instance types|"
-            f"{upstream_count} instance types|{action}"
-        )
+    def _accelerator_drift(
+        surface: Surface, catalog: str, families: dict[str, str], upstream: dict[str, list[str]]
+    ) -> None:
+        """A row per upstream type whose family the catalog lacks or gives another accelerator.
+
+        Only the types upstream lists matter: a catalog family upstream lists
+        no type of is GCO knowing it first, and the order of a list is not
+        drift.
+        """
+        for daemonset, accelerator in lib.HMA_ACCELERATED_DAEMONSETS.items():
+            for instance_type in upstream.get(daemonset, []):
+                family = lib.hma_instance_family(instance_type)
+                ours = families.get(family, "")
+                if ours == accelerator:
+                    continue
+                if ours:
+                    say(
+                        f"  - {instance_type} ({daemonset}): family {family} is {ours} in {catalog}"
+                    )
+                    current = ours
+                    action = (
+                        "check the family against EC2 (scripts/accelerator_catalog.py "
+                        f"check-online) and correct {catalog} or report upstream's list"
+                    )
+                else:
+                    say(
+                        f"  - {instance_type} ({daemonset}): family {family} missing from {catalog}"
+                    )
+                    current = "missing (labelled none)"
+                    action = f"add the family to {catalog}"
+                surface.results.add(
+                    f"{instance_type} (family {family})|{current}|{accelerator} ({daemonset})|{action}"
+                )
 
     @staticmethod
     def _region_drift(surface: Surface, config: str, ours: str, upstream: str) -> None:
@@ -3300,16 +3311,20 @@ class Scan:
                 "GCO installs the HyperPod health-monitoring agent from a copy of the",
                 "HyperPod team's chart (`aws/sagemaker-hyperpod-cli`,",
                 "`helm_chart/HyperPodHelmChart/charts/health-monitoring-agent`): the",
-                "DaemonSets and their instance-type lists in",
+                "DaemonSets in",
                 "`lambda/kubectl-applier-simple/manifests/51-hyperpod-health-monitoring-agent.yaml`,",
                 "and the agent image tag (`HEALTH_MONITORING_AGENT_TAG`) and per-Region ECR",
                 "accounts (`HEALTH_MONITORING_AGENT_ACCOUNTS`) in `gco/hyperpod_config.py`.",
-                "A type missing from a list runs without the agent, so HyperPod never sees",
-                "its faults; a new tag carries the team's detector fixes and can come with",
-                "template changes (compare the release's chart templates); a new Region is",
-                "one more place HyperPod can be enabled. Apply the action, keeping the",
-                "lists in the order upstream writes them, then re-run the live release",
-                "validation (it deploys and proves the HyperPod backend).",
+                "The DaemonSets select on GCO's `gco.aws/accelerator` node label, which",
+                "each HyperPod instance group gets from its type's family in",
+                "`gco/config/accelerator_catalog.json`, so upstream's NVIDIA and Neuron",
+                "instance-type lists are checked against the catalog: a listed type whose",
+                "family the catalog lacks runs the agent for nodes without accelerators,",
+                "without its GPU or Neuron checks. A new tag carries the team's detector",
+                "fixes and can come with template changes (compare the release's chart",
+                "templates); a new Region is one more place HyperPod can be enabled. Apply",
+                "the action, then re-run the live release validation (it deploys and",
+                "proves the HyperPod backend).",
             ],
             "Pin|Current|Upstream|Action",
             self.rows("HyperPod Health Monitoring Agent"),

@@ -2085,13 +2085,18 @@ def fetch_pcs_slurm_versions() -> list[str]:
 #
 # GCO installs the agent on its HyperPod nodes from a copy of the HyperPod
 # team's chart (aws/sagemaker-hyperpod-cli,
-# helm_chart/HyperPodHelmChart/charts/health-monitoring-agent): the two
-# DaemonSets and their instance-type node affinities live in
+# helm_chart/HyperPodHelmChart/charts/health-monitoring-agent): the
+# DaemonSets live in
 # lambda/kubectl-applier-simple/manifests/51-hyperpod-health-monitoring-agent.yaml,
 # the agent image tag and the per-Region ECR accounts in gco/hyperpod_config.py.
-# The chart is published as source only (no index the helm-installer could
-# consume), so nothing else notices when the upstream copy moves. The raw
-# files are public and read without the GitHub API: no credentials, no quota.
+# The copy's DaemonSets select on GCO's gco.aws/accelerator node label, whose
+# value comes from each instance type's family in
+# gco/config/accelerator_catalog.json, where upstream's select on instance-type
+# lists. So the scan checks the types in upstream's NVIDIA and Neuron lists
+# against the catalog's families rather than against a copy of the lists. The
+# chart is published as source only (no index the helm-installer could
+# consume), so nothing else notices when it moves. The raw files are public
+# and read without the GitHub API: no credentials, no quota.
 # ---------------------------------------------------------------------------
 
 #: Where the upstream chart's files are read from; ``HMA_UPSTREAM_RAW_BASE``
@@ -2172,14 +2177,14 @@ def hma_values_list(text: str, key: str) -> list[str]:
 def hma_instance_types(text: str, daemonset: str, chart_values: str = "") -> list[str]:
     """The ``node.kubernetes.io/instance-type`` values of a DaemonSet's required node affinity.
 
-    A text scan rather than a YAML load, because the upstream copy is a Helm
-    template (``{{ .Values.namespace }}``) no YAML parser accepts, and both
-    files write the list the same way: the ``- key:`` line, then ``values:``
-    with one item per line (an inline ``values: [...]`` list is read too).
-    The upstream template takes its lists from the chart's values file
-    (``{{- toYaml .Values.nvidiaInstanceTypes | nindent 22 }}``, since the
-    1.0.3557.0 agent release); such a line is read from ``chart_values``, the
-    text of that file. Empty when the DaemonSet or the list is absent.
+    A text scan of the upstream chart's template rather than a YAML load,
+    because it is a Helm template (``{{ .Values.namespace }}``) no YAML parser
+    accepts: the ``- key:`` line, then ``values:`` with one item per line (an
+    inline ``values: [...]`` list is read too). The template takes its lists
+    from the chart's values file (``{{- toYaml .Values.nvidiaInstanceTypes |
+    nindent 22 }}``, since the 1.0.3557.0 agent release); such a line is read
+    from ``chart_values``, the text of that file. Empty when the DaemonSet or
+    the list is absent.
     """
     for name, document in _daemonset_documents(text):
         if name != daemonset:
@@ -2218,10 +2223,47 @@ def hma_instance_types(text: str, daemonset: str, chart_values: str = "") -> lis
     return []
 
 
-def extract_hma_instance_types(path: str | Path, daemonset: str) -> list[str]:
-    """:func:`hma_instance_types` of a file; empty for a missing one."""
-    text = read_text(path) if Path(path).is_file() else None
-    return hma_instance_types(text, daemonset) if text is not None else []
+#: Upstream's DaemonSets that select on an instance-type list, and the
+#: accelerator class (the ``gco.aws/accelerator`` value) each list's types
+#: must have in the catalog; every other type runs the non-accelerated agent.
+HMA_ACCELERATED_DAEMONSETS = {
+    "health-monitoring-agent": "nvidia",
+    "health-monitoring-agent-non-nvidia": "neuron",
+}
+
+
+def hma_instance_family(instance_type: str) -> str:
+    """The catalog family of an instance type: ``ml.p6-b200.48xlarge`` is ``p6-b200``.
+
+    The parse of ``gco/hyperpod_accelerators.py`` (``instance_family``), which
+    the scan cannot import; tests/test_lib_dependency_scan.py holds the two
+    together.
+    """
+    return instance_type.removeprefix("ml.").partition(".")[0]
+
+
+def extract_hma_catalog_families(
+    path: str | Path = "gco/config/accelerator_catalog.json",
+) -> dict[str, str]:
+    """``family -> accelerator`` from the accelerator catalog's ``families``.
+
+    Read as JSON by path: the scan does not import the gco package. Empty for
+    a missing or unreadable file, or one without families, so the caller
+    skips the section; a family without a string accelerator is left out.
+    """
+    text = read_text(path)
+    try:
+        document = json.loads(text) if text is not None else None
+    except ValueError:
+        return {}
+    families = document.get("families") if isinstance(document, dict) else None
+    if not isinstance(families, dict):
+        return {}
+    return {
+        str(family): str(policy["accelerator"])
+        for family, policy in families.items()
+        if isinstance(policy, dict) and isinstance(policy.get("accelerator"), str)
+    }
 
 
 def extract_hma_daemonsets(path: str | Path) -> list[str]:
