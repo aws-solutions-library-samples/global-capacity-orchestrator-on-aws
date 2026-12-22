@@ -106,6 +106,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [`gco -o json upgrade` prints only its document on stdout](#gco--o-json-upgrade-prints-only-its-document-on-stdout)
   - [`gco dag run` and `gco templates run` take `--auto-region`](#gco-dag-run-and-gco-templates-run-take---auto-region)
   - [The MCP submission tools take a Region or `auto_region`, and `stay_or_move` is new](#the-mcp-submission-tools-take-a-region-or-auto_region-and-stay_or_move-is-new)
+  - [`gco autopilot --engine opencode` starts again with Kimi K3](#gco-autopilot---engine-opencode-starts-again-with-kimi-k3)
   - [`gco stacks synth --no-quiet`](#gco-stacks-synth---no-quiet)
   - [`gco tasks`, `gco mission` and `gco swarm` error lines](#gco-tasks-gco-mission-and-gco-swarm-error-lines)
   - [AWS calls that give up sooner on an unreachable endpoint](#aws-calls-that-give-up-sooner-on-an-unreachable-endpoint)
@@ -2905,6 +2906,17 @@ Since v9.13.0.
 - **What to do.** Nothing for a client that passes `region`.
   The MCP server role's permissions are unchanged.
   Under `GCO_MCP_ROLE_ARN`, give `stay_or_move` its `data` with `data_size_gb`: the role lists no data bucket and reads no dataset manifest, so a size or a dataset it would have to read is reported as unknown.
+
+### `gco autopilot --engine opencode` starts again with Kimi K3
+
+Since the release after v9.13.0.
+
+- **What happened.** On 2026-12-22 OpenCode's models.dev catalog marked the Bedrock Kimi K3 profiles deprecated, while Bedrock still served them.
+  OpenCode drops a model its catalog marks deprecated, so every `gco autopilot --engine opencode` session on the shipped default, `global.moonshotai.kimi-k3`, failed at its first turn with `ProviderModelNotFoundError: Model not found`.
+- **What changed.** The generated `opencode.json` now declares every selected model with `status: active`, so OpenCode keeps a model the session chose explicitly.
+  Nothing else in the catalog's card changes: limits, prices and capabilities still come from models.dev.
+  A model Bedrock itself has retired fails at Bedrock, with Bedrock's error.
+- **What to do.** Nothing. To keep using an earlier release, pass a model the catalog still lists as active, for example `gco autopilot --engine opencode --model global.moonshotai.kimi-k3.1`, if the account has tokens-per-minute quota for it.
 
 ### `gco stacks synth --no-quiet`
 

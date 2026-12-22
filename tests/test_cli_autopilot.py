@@ -13,7 +13,7 @@ exact `opencode-ai@1.19.6` `--allow-scripts` lazy install, the generated
 `small_model` and its `--small-fast-model` override, autoupdate/share/ask-first
 permission floor, `local` MCP entries with a 60 s timeout, `skills.paths`), the
 model-card declarations with geography labels for uncatalogued lines and an
-empty declaration for catalogued models (Kimi K3 included), the AWS-profile rule across every credential-source
+status-only declaration (`active`) for catalogued models (Kimi K3 included), the AWS-profile rule across every credential-source
 variable, `OPENCODE_CONFIG`/project-config/autoupdate environment isolation,
 `--continue`/`--session` resume mapping with the bare `--resume` refusal,
 utility-subcommand passthrough without session flags (and its refusal alongside
@@ -2089,9 +2089,11 @@ def test_opencode_print_config_matches_the_bedrock_provider_schema(runner: CliRu
     bedrock = provider[OPENCODE_BEDROCK_PROVIDER]
     assert bedrock["options"] == {"region": "us-east-1", "profile": "default"}
     assert set(bedrock["models"]) == {default_model}
-    # models.dev catalogs the default, so its declaration stays empty and the
-    # catalog's card (limits, per-geography price) applies unmodified.
-    assert bedrock["models"][default_model] == {}
+    # models.dev catalogs the default, so its declaration carries only the
+    # status (the catalog's card, limits and per-geography price, applies
+    # unmodified), which keeps OpenCode from dropping a line the catalog
+    # marks deprecated while Bedrock still serves it.
+    assert bedrock["models"][default_model] == {"status": "active"}
 
     expected_servers = {"gco"} | {server.name for server in COMPANION_MCP_SERVERS}
     assert set(config["mcp"]) == expected_servers
@@ -2180,6 +2182,7 @@ def test_opencode_declares_a_model_card_with_the_geography_label(
 
     assert declaration["name"] == expected
     assert declaration["limit"] == {"context": 1_048_576, "output": 65_536}
+    assert declaration["status"] == "active"
 
 
 @pytest.mark.parametrize(
@@ -2193,16 +2196,20 @@ def test_opencode_declares_a_model_card_with_the_geography_label(
 )
 def test_opencode_leaves_kimi_k3_to_the_models_dev_catalog(model: str) -> None:
     """models.dev lists every Bedrock Kimi K3 profile with its own price, so
-    GCO declares it empty instead of overriding the catalog's card."""
-    assert opencode_model_declaration(model) == {}
+    GCO overrides only the status, never the catalog's card.
+
+    models.dev marked Kimi K3 deprecated on 2026-12-22 while Bedrock still
+    served it, and OpenCode drops a deprecated catalog model unless the config
+    sets its status.
+    """
+    assert opencode_model_declaration(model) == {"status": "active"}
 
 
-def test_opencode_declares_catalogued_models_with_an_empty_entry() -> None:
-    assert opencode_model_declaration("global.anthropic.claude-sonnet-4-6") == {}
-    assert (
-        opencode_model_declaration("arn:aws:bedrock:us-east-1:123:application-inference-profile/x")
-        == {}
-    )
+def test_opencode_declares_catalogued_models_with_only_the_status() -> None:
+    assert opencode_model_declaration("global.anthropic.claude-sonnet-4-6") == {"status": "active"}
+    assert opencode_model_declaration(
+        "arn:aws:bedrock:us-east-1:123:application-inference-profile/x"
+    ) == {"status": "active"}
 
 
 @pytest.mark.usefixtures("_fake_model_card")
@@ -2265,7 +2272,7 @@ def test_opencode_small_fast_model_pins_small_model_and_declares_it(runner: CliR
     assert config["small_model"] == _selector("us.anthropic.claude-haiku-4-5-v1:0")
     models = config["provider"][OPENCODE_BEDROCK_PROVIDER]["models"]
     assert set(models) == {"global.moonshotai.kimi-k3", "us.anthropic.claude-haiku-4-5-v1:0"}
-    assert models["us.anthropic.claude-haiku-4-5-v1:0"] == {}
+    assert models["us.anthropic.claude-haiku-4-5-v1:0"] == {"status": "active"}
 
 
 def test_opencode_small_fast_model_env_var_is_honoured(
