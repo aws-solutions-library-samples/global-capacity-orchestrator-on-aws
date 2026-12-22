@@ -7,9 +7,12 @@ block named), the enablement and its source, and the probe against a scripted
 SageMaker client, a scripted kubectl and a patched `_run_api_transport_lifecycle`
 (the cluster described `InService` with every group at its target count and
 every node `Running`, each unhealthy state named before any Job runs; every
-HyperPod node running exactly the health-monitoring agent its instance type
-selects in the shipped manifest, `Ready` on the pinned tag without restarts,
-each other agent state named; the probe Job's argv, a Job placed on a Spot or
+HyperPod node carrying the `gco.aws/accelerator` value of its instance type and
+running exactly the health-monitoring agent the shipped manifest's node
+affinity selects for its labels (In, NotIn, Exists and DoesNotExist evaluated
+as Kubernetes does, terms ORed and expressions ANDed, what the check cannot
+evaluate refused), `Ready` on the pinned tag without restarts, each other
+agent state named; the probe Job's argv, a Job placed on a Spot or
 unknown node or without a placement report refused). `actions/hyperpod.py`:
 validated with the override, skipped with the source without it, a probe
 failure propagated. `actions/preflight.py::_hyperpod_preflight`: every Region
@@ -40,8 +43,10 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+import yaml
 
 from cli.hyperpod_preflight import FAIL, PASS, WARN, Check, HyperpodPreflightReport
+from gco.hyperpod_accelerators import AGENT_DAEMONSETS, accelerator_class
 from gco.hyperpod_config import HEALTH_MONITORING_AGENT_TAG
 from scripts.live_release_validation.actions import hyperpod as actions_hyperpod
 from scripts.live_release_validation.actions import preflight as actions_preflight
@@ -140,16 +145,15 @@ def _nodes() -> list[dict[str, Any]]:
     return [_node(), _cpu_node()]
 
 
-def _k8s_node(name: str, instance_type: str) -> dict[str, Any]:
-    return {
-        "metadata": {
-            "name": name,
-            "labels": {
-                "gco.aws/capacity-provider": "hyperpod",
-                "node.kubernetes.io/instance-type": instance_type,
-            },
-        }
+def _k8s_node(name: str, instance_type: str, accelerator: str | None) -> dict[str, Any]:
+    """A HyperPod node as kubectl reports it; ``accelerator=None`` leaves the label off."""
+    labels = {
+        "gco.aws/capacity-provider": "hyperpod",
+        "node.kubernetes.io/instance-type": instance_type,
     }
+    if accelerator is not None:
+        labels["gco.aws/accelerator"] = accelerator
+    return {"metadata": {"name": name, "labels": labels}}
 
 
 def _agent_pod(
@@ -175,8 +179,8 @@ def _agent_pod(
     }
 
 
-_GPU_K8S = _k8s_node("hyperpod-i-0abc", "ml.g4dn.xlarge")
-_CPU_K8S = _k8s_node("hyperpod-i-0def", "ml.m5.xlarge")
+_GPU_K8S = _k8s_node("hyperpod-i-0abc", "ml.g4dn.xlarge", "nvidia")
+_CPU_K8S = _k8s_node("hyperpod-i-0def", "ml.m5.xlarge", "none")
 
 
 class _FakeKubectl:
@@ -374,20 +378,32 @@ class TestProbe:
                 {
                     "node": "hyperpod-i-0abc",
                     "instance_type": "ml.g4dn.xlarge",
+                    "accelerator": "nvidia",
                     "daemonset": _GPU_AGENT,
                     "pod": f"{_GPU_AGENT}-0abc",
                     "ready": True,
                     "restarts": 0,
                     "image_tag": HEALTH_MONITORING_AGENT_TAG,
+                    "labels": {
+                        "gco.aws/capacity-provider": "hyperpod",
+                        "node.kubernetes.io/instance-type": "ml.g4dn.xlarge",
+                        "gco.aws/accelerator": "nvidia",
+                    },
                 },
                 {
                     "node": "hyperpod-i-0def",
                     "instance_type": "ml.m5.xlarge",
+                    "accelerator": "none",
                     "daemonset": _CPU_AGENT,
                     "pod": f"{_CPU_AGENT}-0def",
                     "ready": True,
                     "restarts": 0,
                     "image_tag": HEALTH_MONITORING_AGENT_TAG,
+                    "labels": {
+                        "gco.aws/capacity-provider": "hyperpod",
+                        "node.kubernetes.io/instance-type": "ml.m5.xlarge",
+                        "gco.aws/accelerator": "none",
+                    },
                 },
             ],
             "job": lifecycle,
@@ -508,33 +524,212 @@ class TestProbe:
 # ---------------------------------------------------------------------------
 
 
-class TestHealthAgents:
-    def test_the_shipped_manifest_gives_every_type_one_daemonset(self) -> None:
-        owned, other = checks_hyperpod.agent_daemonsets(_REPO_ROOT)
-        assert owned["ml.g4dn.xlarge"] == _GPU_AGENT
-        assert owned["ml.p5.48xlarge"] == _GPU_AGENT
-        assert owned["ml.trn2.48xlarge"] == "health-monitoring-agent-non-nvidia"
-        assert "ml.m5.xlarge" not in owned
-        assert other == _CPU_AGENT
+def _pod_spec(
+    *terms: list[dict[str, Any]], node_selector: dict[str, str] | None = None
+) -> dict[str, Any]:
+    """A DaemonSet's pod spec with these required-affinity terms and node selector."""
+    spec: dict[str, Any] = {}
+    if node_selector is not None:
+        spec["nodeSelector"] = node_selector
+    if terms:
+        spec["affinity"] = {
+            "nodeAffinity": {
+                "requiredDuringSchedulingIgnoredDuringExecution": {
+                    "nodeSelectorTerms": [{"matchExpressions": list(term)} for term in terms]
+                }
+            }
+        }
+    return spec
 
-    def test_a_manifest_without_a_daemonset_for_other_types_is_refused(
-        self, tmp_path: Path
+
+def _write_agent_manifest(root: Path, *daemonsets: tuple[str, dict[str, Any]]) -> None:
+    """An agent manifest under ``root`` with these DaemonSets and one other object."""
+    manifest = root / checks_hyperpod.AGENT_MANIFEST
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    documents: list[dict[str, Any]] = [{"kind": "ServiceAccount", "metadata": {"name": "x"}}]
+    documents += [
+        {
+            "kind": "DaemonSet",
+            "metadata": {"name": name},
+            "spec": {"template": {"spec": spec}},
+        }
+        for name, spec in daemonsets
+    ]
+    manifest.write_text(yaml.safe_dump_all(documents), encoding="utf-8")
+
+
+class TestAgentSelection:
+    """``daemonset_selects``: a DaemonSet's node selection against a node's labels."""
+
+    @pytest.mark.parametrize(
+        ("expression", "labels", "selected"),
+        [
+            ({"key": "a", "operator": "In", "values": ["x", "y"]}, {"a": "y"}, True),
+            ({"key": "a", "operator": "In", "values": ["x"]}, {"a": "z"}, False),
+            ({"key": "a", "operator": "In", "values": ["x"]}, {}, False),
+            ({"key": "a", "operator": "NotIn", "values": ["x", "y"]}, {"a": "z"}, True),
+            ({"key": "a", "operator": "NotIn", "values": ["x"]}, {"a": "x"}, False),
+            # NotIn matches a node without the label: the non-accelerated agent
+            # covers a node HyperPod has not labelled yet.
+            ({"key": "a", "operator": "NotIn", "values": ["x"]}, {}, True),
+            ({"key": "a", "operator": "Exists"}, {"a": ""}, True),
+            ({"key": "a", "operator": "Exists"}, {"b": "x"}, False),
+            ({"key": "a", "operator": "DoesNotExist"}, {"b": "x"}, True),
+            ({"key": "a", "operator": "DoesNotExist"}, {"a": "x"}, False),
+        ],
+    )
+    def test_each_operator_reads_the_labels_as_kubernetes_does(
+        self, expression: dict[str, Any], labels: dict[str, str], selected: bool
     ) -> None:
-        manifest = tmp_path / checks_hyperpod.AGENT_MANIFEST
-        manifest.parent.mkdir(parents=True)
-        manifest.write_text(
-            "---\nkind: ServiceAccount\nmetadata: {name: x}\n---\nkind: DaemonSet\n"
-            "metadata: {name: only-gpu}\nspec:\n  template:\n    spec:\n      affinity:\n"
-            "        nodeAffinity:\n          requiredDuringSchedulingIgnoredDuringExecution:\n"
-            "            nodeSelectorTerms:\n              - matchExpressions:\n"
-            "                  - {key: gco.aws/capacity-provider, operator: In, values: [hyperpod]}\n"
-            "                  - {key: node.kubernetes.io/instance-type, operator: In, values: [ml.g5.xlarge]}\n",
-            encoding="utf-8",
+        assert checks_hyperpod.daemonset_selects("ds", _pod_spec([expression]), labels) is selected
+
+    def test_terms_are_ored_and_the_expressions_of_a_term_anded(self) -> None:
+        gpu = {"key": "kind", "operator": "In", "values": ["gpu"]}
+        big = {"key": "size", "operator": "In", "values": ["big"]}
+        spec = _pod_spec([gpu, big], [{"key": "pinned", "operator": "Exists"}])
+        assert checks_hyperpod.daemonset_selects("ds", spec, {"kind": "gpu", "size": "big"})
+        assert not checks_hyperpod.daemonset_selects("ds", spec, {"kind": "gpu", "size": "small"})
+        assert checks_hyperpod.daemonset_selects("ds", spec, {"pinned": "yes"})
+
+    def test_a_term_without_expressions_selects_no_node(self) -> None:
+        assert not checks_hyperpod.daemonset_selects("ds", _pod_spec([]), {"a": "x"})
+        empty_terms = {
+            "affinity": {"nodeAffinity": {"requiredDuringSchedulingIgnoredDuringExecution": {}}}
+        }
+        assert not checks_hyperpod.daemonset_selects("ds", empty_terms, {"a": "x"})
+
+    def test_the_node_selector_must_match_as_well(self) -> None:
+        spec = _pod_spec([{"key": "a", "operator": "Exists"}], node_selector={"pool": "hyperpod"})
+        assert checks_hyperpod.daemonset_selects("ds", spec, {"a": "1", "pool": "hyperpod"})
+        assert not checks_hyperpod.daemonset_selects("ds", spec, {"a": "1", "pool": "auto"})
+        # Without a required affinity the node selector alone decides, and
+        # without either every node is selected.
+        selector_only = _pod_spec(node_selector={"pool": "hyperpod"})
+        assert checks_hyperpod.daemonset_selects("ds", selector_only, {"pool": "hyperpod"})
+        assert not checks_hyperpod.daemonset_selects("ds", selector_only, {})
+        assert checks_hyperpod.daemonset_selects("ds", {}, {})
+
+    @pytest.mark.parametrize(
+        ("term", "fragment"),
+        [
+            (
+                {"matchExpressions": [{"key": "gpus", "operator": "Gt", "values": ["1"]}]},
+                "ds selects nodes with operator Gt on gpus, which the check does not evaluate",
+            ),
+            (
+                {"matchExpressions": [{"key": "gpus"}]},
+                "ds selects nodes with operator none on gpus",
+            ),
+            (
+                {"matchFields": [{"key": "metadata.name", "operator": "In", "values": ["n"]}]},
+                "ds selects nodes by matchFields, which the check does not evaluate",
+            ),
+        ],
+    )
+    def test_what_the_check_cannot_evaluate_fails_it_by_name(
+        self, term: dict[str, Any], fragment: str
+    ) -> None:
+        # The unknown term comes after one that already matches: every
+        # expression is evaluated, so it cannot hide behind the match.
+        spec = {
+            "affinity": {
+                "nodeAffinity": {
+                    "requiredDuringSchedulingIgnoredDuringExecution": {
+                        "nodeSelectorTerms": [
+                            {"matchExpressions": [{"key": "a", "operator": "Exists"}]},
+                            term,
+                        ]
+                    }
+                }
+            }
+        }
+        with pytest.raises(checks_hyperpod.HyperpodValidationError) as excinfo:
+            checks_hyperpod.daemonset_selects("ds", spec, {"a": "x"})
+        assert str(excinfo.value).startswith(f"{checks_hyperpod.AGENT_MANIFEST}: {fragment}")
+
+
+class TestHealthAgents:
+    def test_the_shipped_manifest_selects_exactly_the_agent_of_each_nodes_class(self) -> None:
+        selectors = checks_hyperpod.agent_selectors(_REPO_ROOT)
+        assert list(selectors) == list(AGENT_DAEMONSETS.values())
+        for instance_type in (
+            "ml.g4dn.xlarge",
+            "ml.p5.48xlarge",
+            "ml.trn1n.32xlarge",
+            "ml.trn2.48xlarge",
+            "ml.m5.xlarge",
+            "ml.c5.large",
+        ):
+            accelerator = accelerator_class(instance_type)
+            labels = _k8s_node("n", instance_type, accelerator)["metadata"]["labels"]
+            selecting = [
+                name
+                for name, spec in selectors.items()
+                if checks_hyperpod.daemonset_selects(name, spec, labels)
+            ]
+            assert selecting == [AGENT_DAEMONSETS[accelerator]], instance_type
+        # A node that is not a HyperPod node runs none of them.
+        auto_mode = {"node.kubernetes.io/instance-type": "ml.g4dn.xlarge"}
+        assert not any(
+            checks_hyperpod.daemonset_selects(name, spec, auto_mode)
+            for name, spec in selectors.items()
         )
+
+    def test_a_manifest_without_a_daemonset_is_refused(self, tmp_path: Path) -> None:
+        _write_agent_manifest(tmp_path)
         with pytest.raises(
             checks_hyperpod.HyperpodValidationError, match="names no agent DaemonSet"
         ):
-            checks_hyperpod.agent_daemonsets(tmp_path)
+            checks_hyperpod.agent_selectors(tmp_path)
+
+    def test_a_node_no_daemonset_or_two_daemonsets_select_is_named(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(checks_hyperpod, "_AGENT_TIMEOUT_SECONDS", 0)
+        _write_agent_manifest(
+            tmp_path,
+            (
+                "gpu",
+                _pod_spec([{"key": "gco.aws/accelerator", "operator": "In", "values": ["nvidia"]}]),
+            ),
+            (
+                "g4dn",
+                _pod_spec(
+                    [
+                        {
+                            "key": "node.kubernetes.io/instance-type",
+                            "operator": "In",
+                            "values": ["ml.g4dn.xlarge"],
+                        }
+                    ]
+                ),
+            ),
+        )
+        ctx = _ctx()
+        ctx.settings.repo_root = tmp_path
+        kubectl = _FakeKubectl(([_GPU_K8S, _CPU_K8S], [_agent_pod("hyperpod-i-0abc", "gpu")]))
+        with pytest.raises(checks_hyperpod.HyperpodValidationError) as excinfo:
+            checks_hyperpod.check_health_agents(ctx, _REGION, kubectl, expected_nodes=2)
+        assert str(excinfo.value) == (
+            f"{_REGION}: node hyperpod-i-0abc (ml.g4dn.xlarge) is selected by 2 agent "
+            "DaemonSet(s) (gpu, g4dn), expected exactly one; node hyperpod-i-0def "
+            "(ml.m5.xlarge) is selected by 0 agent DaemonSet(s) (none), expected exactly one"
+        )
+        assert kubectl.calls[1][5] == "app in (g4dn,gpu)"
+
+    def test_a_node_without_the_label_runs_the_cpu_agent_and_fails_by_name(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(checks_hyperpod, "_AGENT_TIMEOUT_SECONDS", 0)
+        unlabelled = _k8s_node("hyperpod-i-0def", "ml.m5.xlarge", None)
+        kubectl = _FakeKubectl(([_GPU_K8S, unlabelled], _healthy_agents()[1]))
+        with pytest.raises(checks_hyperpod.HyperpodValidationError) as excinfo:
+            checks_hyperpod.check_health_agents(_ctx(), _REGION, kubectl, expected_nodes=2)
+        # The one problem: the CPU agent that runs there is the one selected.
+        assert str(excinfo.value) == (
+            f"{_REGION}: node hyperpod-i-0def (ml.m5.xlarge) has no gco.aws/accelerator label, "
+            "expected none: HyperPod has not applied the instance group's labels"
+        )
 
     @pytest.mark.parametrize(
         ("nodes", "pods", "fragment"),
@@ -582,6 +777,12 @@ class TestHealthAgents:
                 [*_healthy_agents()[1], _agent_pod("i-auto-mode", _CPU_AGENT, name="stray")],
                 "agent pod stray runs on i-auto-mode, which is not a HyperPod node",
             ),
+            (
+                [_k8s_node("hyperpod-i-0abc", "ml.g4dn.xlarge", "none"), _CPU_K8S],
+                _healthy_agents()[1],
+                "node hyperpod-i-0abc (ml.g4dn.xlarge) has gco.aws/accelerator=none, expected "
+                "nvidia: HyperPod has not applied the instance group's labels",
+            ),
         ],
     )
     def test_each_unhealthy_agent_state_is_named(
@@ -597,6 +798,12 @@ class TestHealthAgents:
             checks_hyperpod.check_health_agents(_ctx(), _REGION, kubectl, expected_nodes=2)
         assert str(excinfo.value).startswith(f"{_REGION}: ")
         assert fragment in str(excinfo.value)
+
+    def test_pods_of_other_apps_are_not_counted(self) -> None:
+        nodes, pods = _healthy_agents()
+        kubectl = _FakeKubectl((nodes, [*pods, _agent_pod("hyperpod-i-0abc", "other-app")]))
+        evidence = checks_hyperpod.check_health_agents(_ctx(), _REGION, kubectl, expected_nodes=2)
+        assert [agent["daemonset"] for agent in evidence] == [_GPU_AGENT, _CPU_AGENT]
 
     def test_pods_that_are_still_starting_are_waited_for(self) -> None:
         starting = ([_GPU_K8S, _CPU_K8S], [_agent_pod("hyperpod-i-0abc", _GPU_AGENT, ready=False)])

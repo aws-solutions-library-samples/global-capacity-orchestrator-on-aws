@@ -118,11 +118,13 @@ proves the SageMaker HyperPod capacity every release run deploys through the
 deep health checks off, part of the resume identity like the other fixed
 overrides): SageMaker must describe the stack's cluster `InService` with
 every instance group at its target count and every instance `Running`; through
-the tunnelled kubectl, every HyperPod node must run exactly the one
-health-monitoring agent pod its instance type selects in
-`51-hyperpod-health-monitoring-agent.yaml` (`check_health_agents`, which reads
-the DaemonSets' instance-type lists from the manifest), `Ready` on the pinned
-tag without restarts; the
+the tunnelled kubectl, every HyperPod node must carry the
+`gco.aws/accelerator` label its instance type gets from the accelerator
+catalog and run exactly the one health-monitoring agent pod whose DaemonSet in
+`51-hyperpod-health-monitoring-agent.yaml` selects its labels
+(`check_health_agents`, which evaluates each DaemonSet's node affinity from the
+manifest against the node's labels), `Ready` on the pinned tag without
+restarts; the
 `manifests/hyperpod-smoke-job.yaml` probe, labelled for the `gco-hyperpod`
 Kueue queue and requesting one GPU, must complete through the shared
 API-transport lifecycle; and the lifecycle's `scheduling` evidence (the API's

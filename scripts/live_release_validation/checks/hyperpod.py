@@ -8,10 +8,13 @@ the deploy. The probe then proves the path the feature exists for:
 1. SageMaker describes the cluster the stack published as ``InService`` with
    every instance group at its target count, and lists every instance
    ``Running``;
-2. every HyperPod node runs exactly one health-monitoring agent pod, from the
-   DaemonSet of 51-hyperpod-health-monitoring-agent.yaml that its instance
-   type selects (NVIDIA, Neuron, or any other type), ``Ready`` on the pinned
-   image tag with no container restarts;
+2. every HyperPod node carries the ``gco.aws/accelerator`` label its instance
+   type classifies as (so HyperPod applied the instance group's labels), is
+   selected by exactly one DaemonSet of 51-hyperpod-health-monitoring-agent.yaml
+   (each DaemonSet's node affinity evaluated against the node's labels, so
+   the check knows nothing of which label the manifest selects on), and runs
+   one agent pod from it, ``Ready`` on the pinned image tag with no container
+   restarts;
 3. a Job labelled for the ``gco-hyperpod`` Kueue queue, requesting one GPU,
    completes through the GCO API (the same crash-safe lifecycle every
    scheduler probe uses), which proves the queue admitted it onto the
@@ -27,12 +30,14 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 import yaml
 
 from cli.hyperpod_preflight import raw_hyperpod_config
+from gco.hyperpod_accelerators import ACCELERATOR_LABEL, accelerator_class
 from gco.hyperpod_config import (
     CAPACITY_PROVIDER_HYPERPOD,
     CAPACITY_PROVIDER_LABEL,
@@ -84,6 +89,10 @@ AGENT_MANIFEST = Path(
 #: How long the agent pods get to be Ready on every HyperPod node.
 _AGENT_TIMEOUT_SECONDS = 600
 _INSTANCE_TYPE_LABEL = "node.kubernetes.io/instance-type"
+#: The node-affinity operators the selector evaluation knows. Kubernetes also
+#: has Gt and Lt, which the agent manifest has no use for; a DaemonSet that
+#: uses one fails the check instead of being guessed at.
+_AFFINITY_OPERATORS = frozenset({"In", "NotIn", "Exists", "DoesNotExist"})
 
 #: SageMaker's healthy states for the cluster and its instances.
 _CLUSTER_READY = "InService"
@@ -217,45 +226,87 @@ def _check_cluster(ctx: RunContext, region: str, config: dict[str, Any]) -> dict
     }
 
 
-def agent_daemonsets(repo_root: Path) -> tuple[dict[str, str], str]:
-    """``({instance type: DaemonSet}, DaemonSet for every other type)`` from the agent manifest.
+def agent_selectors(repo_root: Path) -> dict[str, dict[str, Any]]:
+    """``{DaemonSet: its pod spec}`` for every DaemonSet of the agent manifest, in file order.
 
-    Read from the manifest the deploy applied, so the check follows the copy
-    instead of keeping its own lists: each DaemonSet that selects
-    ``node.kubernetes.io/instance-type In`` a list owns those types, and the one
-    that selects ``NotIn`` takes the rest.
+    Read from the manifest the deploy applied, so the check follows the copy:
+    :func:`daemonset_selects` evaluates each pod spec's node selection against
+    a node's labels.
     """
-    owned: dict[str, str] = {}
-    other = ""
+    selectors: dict[str, dict[str, Any]] = {}
     for document in yaml.safe_load_all((repo_root / AGENT_MANIFEST).read_text("utf-8")):
-        if not isinstance(document, dict) or document.get("kind") != "DaemonSet":
-            continue
-        name = str(document["metadata"]["name"])
-        affinity = document["spec"]["template"]["spec"]["affinity"]["nodeAffinity"]
-        for term in affinity["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"]:
-            for expression in term["matchExpressions"]:
-                if expression["key"] != _INSTANCE_TYPE_LABEL:
-                    continue
-                if expression["operator"] == "In":
-                    owned.update({str(value): name for value in expression["values"]})
-                elif expression["operator"] == "NotIn":
-                    other = name
-    if not owned or not other:
+        if isinstance(document, dict) and document.get("kind") == "DaemonSet":
+            selectors[str(document["metadata"]["name"])] = dict(
+                document["spec"]["template"]["spec"]
+            )
+    if not selectors:
+        raise HyperpodValidationError(f"{AGENT_MANIFEST} names no agent DaemonSet")
+    return selectors
+
+
+def _requirement_matches(
+    daemonset: str, requirement: Mapping[str, Any], labels: Mapping[str, str]
+) -> bool:
+    """One ``matchExpressions`` entry against a node's labels, as Kubernetes evaluates it.
+
+    ``NotIn`` and ``DoesNotExist`` match a node without the label.
+    """
+    key = str(requirement.get("key") or "")
+    operator = str(requirement.get("operator") or "")
+    values = {str(value) for value in requirement.get("values") or []}
+    if operator not in _AFFINITY_OPERATORS:
         raise HyperpodValidationError(
-            f"{AGENT_MANIFEST} names no agent DaemonSet per instance type"
+            f"{AGENT_MANIFEST}: {daemonset} selects nodes with operator {operator or 'none'} "
+            f"on {key}, which the check does not evaluate"
         )
-    return owned, other
+    if operator == "In":
+        return key in labels and labels[key] in values
+    if operator == "NotIn":
+        return key not in labels or labels[key] not in values
+    return (key in labels) == (operator == "Exists")
+
+
+def daemonset_selects(
+    daemonset: str, pod_spec: Mapping[str, Any], labels: Mapping[str, str]
+) -> bool:
+    """Whether the scheduler would place ``daemonset``'s pod on a node with ``labels``.
+
+    The pod's ``nodeSelector`` (every pair) and its required node affinity:
+    the ``nodeSelectorTerms`` are ORed and each term's ``matchExpressions``
+    ANDed; a term without expressions matches no node, as in Kubernetes.
+    Taints are not evaluated: every agent DaemonSet tolerates them all.
+    Every expression is evaluated, so an operator the check does not know, or
+    ``matchFields`` (node fields rather than labels), fails it on the first
+    node rather than only on the nodes that reach it.
+    """
+    node_selector = pod_spec.get("nodeSelector") or {}
+    selected = all(labels.get(str(key)) == str(value) for key, value in node_selector.items())
+    affinity = (pod_spec.get("affinity") or {}).get("nodeAffinity") or {}
+    required = affinity.get("requiredDuringSchedulingIgnoredDuringExecution")
+    if required is None:
+        return selected
+    matched = False
+    for term in required.get("nodeSelectorTerms") or []:
+        if term.get("matchFields"):
+            raise HyperpodValidationError(
+                f"{AGENT_MANIFEST}: {daemonset} selects nodes by matchFields, which the check "
+                "does not evaluate"
+            )
+        results = [
+            _requirement_matches(daemonset, expression, labels)
+            for expression in term.get("matchExpressions") or []
+        ]
+        matched = matched or (bool(results) and all(results))
+    return selected and matched
 
 
 def _agent_problems(
     nodes: list[dict[str, Any]],
     pods: list[dict[str, Any]],
-    selectors: tuple[dict[str, str], str],
+    selectors: Mapping[str, Mapping[str, Any]],
     expected_nodes: int,
 ) -> tuple[list[str], list[dict[str, Any]]]:
     """What keeps each HyperPod node from running exactly its one healthy agent."""
-    owned, other = selectors
-    agents = set(owned.values()) | {other}
     problems: list[str] = []
     if len(nodes) != expected_nodes:
         problems.append(
@@ -265,7 +316,7 @@ def _agent_problems(
     node_names = {str(node["metadata"]["name"]) for node in nodes}
     by_node: dict[str, list[dict[str, Any]]] = {}
     for pod in pods:
-        if str((pod.get("metadata", {}).get("labels") or {}).get("app") or "") not in agents:
+        if str((pod.get("metadata", {}).get("labels") or {}).get("app") or "") not in selectors:
             continue
         node_name = str(pod.get("spec", {}).get("nodeName") or "")
         if node_name and node_name not in node_names:
@@ -276,8 +327,37 @@ def _agent_problems(
     evidence: list[dict[str, Any]] = []
     for node in nodes:
         name = str(node["metadata"]["name"])
-        instance_type = str((node["metadata"].get("labels") or {}).get(_INSTANCE_TYPE_LABEL) or "")
-        expected = owned.get(instance_type, other)
+        labels = {
+            str(key): str(value) for key, value in (node["metadata"].get("labels") or {}).items()
+        }
+        instance_type = labels.get(_INSTANCE_TYPE_LABEL, "")
+        # The label is GCO's (each instance group's KubernetesConfig.Labels),
+        # so a node whose value is not its type's class runs without the
+        # labels the deploy gave its group.
+        accelerator = labels.get(ACCELERATOR_LABEL)
+        wanted = accelerator_class(instance_type)
+        if accelerator != wanted:
+            found = (
+                f"{ACCELERATOR_LABEL}={accelerator}"
+                if accelerator is not None
+                else f"no {ACCELERATOR_LABEL} label"
+            )
+            problems.append(
+                f"node {name} ({instance_type}) has {found}, expected {wanted}: HyperPod has not "
+                "applied the instance group's labels"
+            )
+        selecting = [
+            daemonset
+            for daemonset, pod_spec in selectors.items()
+            if daemonset_selects(daemonset, pod_spec, labels)
+        ]
+        if len(selecting) != 1:
+            problems.append(
+                f"node {name} ({instance_type}) is selected by {len(selecting)} agent DaemonSet(s)"
+                f" ({', '.join(selecting) or 'none'}), expected exactly one"
+            )
+            continue
+        expected = selecting[0]
         running = by_node.get(name, [])
         if len(running) != 1:
             problems.append(
@@ -314,11 +394,13 @@ def _agent_problems(
             {
                 "node": name,
                 "instance_type": instance_type,
+                "accelerator": accelerator,
                 "daemonset": daemonset,
                 "pod": pod_name,
                 "ready": ready,
                 "restarts": restarts,
                 "image_tag": HEALTH_MONITORING_AGENT_TAG,
+                "labels": labels,
             }
         )
     return problems, evidence
@@ -333,8 +415,8 @@ def check_health_agents(
     start once each node joins; a restart counts as a failure, so a container
     that crashed on the locked-down pod spec cannot pass.
     """
-    selectors = agent_daemonsets(ctx.settings.repo_root)
-    agents = sorted(set(selectors[0].values()) | {selectors[1]})
+    selectors = agent_selectors(ctx.settings.repo_root)
+    agents = sorted(selectors)
     record: dict[str, Any] = {}
     deadline = time.monotonic() + _AGENT_TIMEOUT_SECONDS
     while True:
