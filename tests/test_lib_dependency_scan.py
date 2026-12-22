@@ -2513,6 +2513,104 @@ def test_get_latest_bedrock_embedding_model(bin_dir: Path, monkeypatch: pytest.M
     assert lib.get_latest_bedrock_embedding_model("") == ""
 
 
+def test_the_bedrock_profile_scopes_are_the_geographies_gco_bedrock_lists() -> None:
+    from gco.bedrock import INFERENCE_PROFILE_GEOGRAPHIES
+
+    assert lib.BEDROCK_PROFILE_SCOPES == INFERENCE_PROFILE_GEOGRAPHIES
+
+
+@pytest.mark.parametrize(
+    ("model_id", "base"),
+    [
+        ("global.anthropic.claude-opus-5-6", "anthropic.claude-opus-5-6"),
+        (
+            "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+            "anthropic.claude-sonnet-4-5-20250929-v1:0",
+        ),
+        (
+            "us-gov.anthropic.claude-sonnet-4-5-20250929-v1:0",
+            "anthropic.claude-sonnet-4-5-20250929-v1:0",
+        ),
+        ("global.openai.gpt-6.2-sol", "openai.gpt-6.2-sol"),
+        ("amazon.titan-embed-text-v2:0", "amazon.titan-embed-text-v2:0"),
+        # A foundation model id with a dotted version has no scope to drop.
+        ("openai.gpt-6.2-sol", "openai.gpt-6.2-sol"),
+        ("no-dots", "no-dots"),
+    ],
+)
+def test_bedrock_base_model_id(model_id: str, base: str) -> None:
+    assert lib.bedrock_base_model_id(model_id) == base
+
+
+def lifecycle_answer(**lifecycle: object) -> str:
+    """A GetFoundationModel answer, as the AWS CLI prints it, with ``lifecycle`` as its modelLifecycle."""
+    return json.dumps({"modelDetails": {"modelId": "m", "modelLifecycle": lifecycle}})
+
+
+def test_get_bedrock_model_lifecycle_reads_the_status_and_the_dates_bedrock_gives(
+    bin_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    legacy = lifecycle_answer(
+        status="LEGACY",
+        startOfLifeTime="2025-08-05T00:00:00Z",
+        legacyTime="2026-07-08T08:00:00Z",
+        publicExtendedAccessTime=None,
+        endOfLifeTime="2027-01-08T08:00:00+00:00",
+    )
+    calls = scripted(bin_dir, monkeypatch, "aws", stdout=legacy)
+    assert lib.get_bedrock_model_lifecycle(
+        "global.anthropic.claude-opus-4-1-20250805-v1:0", "us-east-1"
+    ) == lib.ModelLifecycle("LEGACY", "2026-07-08", "", "2027-01-08")
+    # The inference profile is read as the foundation model it routes to.
+    assert logged(calls) == [
+        [
+            "bedrock",
+            "get-foundation-model",
+            "--model-identifier",
+            "anthropic.claude-opus-4-1-20250805-v1:0",
+            "--region",
+            "us-east-1",
+            "--output",
+            "json",
+        ]
+    ]
+    for stdout, expected in [
+        # An AWS CLI older than the time fields prints the status alone.
+        (lifecycle_answer(status="ACTIVE"), lib.ModelLifecycle("ACTIVE")),
+        (lifecycle_answer(status="LEGACY", legacyTime=1783497600), lib.ModelLifecycle("LEGACY")),
+        (lifecycle_answer(state="ACTIVE"), None),
+        (lifecycle_answer(status=None), None),
+        (lifecycle_answer(status=""), None),
+        (json.dumps({"modelDetails": {"modelLifecycle": "ACTIVE"}}), None),
+        (json.dumps({"modelDetails": {}}), None),
+        ("[]", None),
+        ("not json", None),
+    ]:
+        monkeypatch.setenv("TOOL_STDOUT", stdout)
+        assert lib.get_bedrock_model_lifecycle("amazon.titan-embed-text-v2:0") == expected, stdout
+
+
+def test_a_model_bedrock_retired_reads_as_end_of_life_and_any_other_refusal_as_no_answer(
+    bin_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    refusal = "An error occurred ({}) when calling the GetFoundationModel operation: {}\n"
+    retired = refusal.format(
+        "ResourceNotFoundException",
+        "This model version has reached the end of its life. Use an active model version instead.",
+    )
+    scripted(bin_dir, monkeypatch, "aws", status=254, stderr=retired)
+    assert lib.get_bedrock_model_lifecycle(
+        "anthropic.claude-3-haiku-20240307-v1:0"
+    ) == lib.ModelLifecycle("END_OF_LIFE")
+    for stderr in (
+        refusal.format("ResourceNotFoundException", "Model not found."),
+        refusal.format("ValidationException", "The provided model identifier is invalid."),
+        refusal.format("AccessDeniedException", "not authorized"),
+    ):
+        monkeypatch.setenv("TOOL_STDERR", stderr)
+        assert lib.get_bedrock_model_lifecycle("anthropic.claude-opus-5-6") is None, stderr
+
+
 # ── workflow, composite action, Crossplane and kind pins ────────────────────
 
 

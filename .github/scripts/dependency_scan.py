@@ -20,9 +20,10 @@ from the root of the checkout to scan. It checks for drift across:
   kube-proxy pins and the minor SageMaker HyperPod supports), Aurora
   PostgreSQL, the ElastiCache Valkey major, the dashboard's Region coordinates
   against the public Region list, EMR Serverless release labels, the Bedrock
-  model defaults in cdk.json against the newest release of each model family,
-  the AWS PCS lifecycle scripts and AMI families, and the live EC2 accelerator
-  catalog
+  model defaults in cdk.json against the newest release of each model family
+  and against Bedrock's lifecycle of the model each calls (LEGACY, end of
+  life), the AWS PCS lifecycle scripts and AMI families, and the live EC2
+  accelerator catalog
 - the AWS PCS Slurm versions (a public page), the HyperPod health-monitoring
   agent's copy of the upstream chart (public raw files), the Dockerfile.cli
   ARG pins, the GCO Autopilot pins and companion MCP servers, the pre-commit
@@ -693,6 +694,8 @@ class Scan:
         #: ``(name, chart, current, latest, reference)`` of each chart the Helm
         #: section found a newest version for, for the deprecation check.
         self.chart_pins: list[tuple[str, str, str, str, str]] = []
+        #: Each Bedrock foundation model's lifecycle by model id, None for a failed read.
+        self.bedrock_lifecycles: dict[str, lib.ModelLifecycle | None] = {}
         self.surfaces: dict[str, Surface] = {}
         #: The registry holds in force, read on first use (None until then).
         self.holds: list[lib.Hold] | None = None
@@ -2079,14 +2082,19 @@ class Scan:
     # -- Bedrock defaults ------------------------------------------------------
 
     def bedrock_models(self) -> None:
-        """Each Bedrock model default in cdk.json against the newest release of its model family.
+        """Each Bedrock model default in cdk.json: its family's newest release and its lifecycle.
 
         The generation keys compare against system-defined inference
         profiles, the embedding keys against EMBEDDING foundation models. A
-        different tier or provider is never suggested. IAM:
-        ``bedrock:ListInferenceProfiles``, ``bedrock:ListFoundationModels``.
+        different tier or provider is never suggested. Each default's
+        foundation model (an inference profile's base model) is also read
+        for its lifecycle: one Bedrock lists as LEGACY, or no longer serves,
+        is an act-soon row with its dates. IAM: ``bedrock:ListInferenceProfiles``,
+        ``bedrock:ListFoundationModels``, ``bedrock:GetFoundationModel``.
         """
-        surface = self.surface("Bedrock Default Model", ROUTINE, "key|current|latest")
+        surface = self.surface(
+            "Bedrock Default Model", ROUTINE, "key|current|latest|lifecycle|action"
+        )
         say("", "=== Checking Bedrock default model ===")
         if not self.aws_credentials():
             self.skip(
@@ -2094,14 +2102,7 @@ class Scan:
                 "No AWS credentials available (scan needs bedrock:ListInferenceProfiles). Configure OIDC to enable.",
             )
             return
-        for leaf in (
-            "mission_default_model_id",
-            "capacity_advisor_default_model_id",
-            "claude_code_default_model_id",
-            "codex_default_model_id",
-            "opencode_default_model_id",
-            "embedding_model_id",
-        ):
+        for leaf in lib.BEDROCK_MODEL_KEYS:
             current = lib.extract_default_bedrock_model("cdk.json", leaf)
             if not current:
                 self.skip(surface, f"Could not read context.bedrock.{leaf} from cdk.json.")
@@ -2142,7 +2143,47 @@ class Scan:
             )
         elif current != latest and lib.compare_bedrock_model(current, latest) == "newer":
             say(f"  - {label}: {current} -> {latest}")
-            surface.results.add(f"context.{key}|{current}|{latest}")
+            surface.results.add(f"context.{key}|{current}|{latest}||")
+        self._bedrock_lifecycle(surface, key, label, current)
+
+    def _bedrock_lifecycle(self, surface: Surface, key: str, label: str, current: str) -> None:
+        """A default whose foundation model Bedrock lists as LEGACY, or no longer serves: act soon.
+
+        Read once per foundation model, which several defaults can share.
+        """
+        base = lib.bedrock_base_model_id(current)
+        if base not in self.bedrock_lifecycles:
+            self.bedrock_lifecycles[base] = lib.get_bedrock_model_lifecycle(base, "us-east-1")
+        lifecycle = self.bedrock_lifecycles[base]
+        if lifecycle is None:
+            self.incomplete(f"Bedrock model lifecycle lookup failed for {base} (context.{key}).")
+        elif lifecycle.status != "ACTIVE":
+            state, action = self.lifecycle_cells(lifecycle)
+            say(f"  - {label}: {current} is {state}")
+            surface.results.add(f"context.{key}|{current}||{state}|{action}")
+            surface.urgency = ACT_SOON
+
+    @staticmethod
+    def lifecycle_cells(lifecycle: lib.ModelLifecycle) -> tuple[str, str]:
+        """The Lifecycle and Action cells of a model Bedrock no longer lists as ACTIVE."""
+        if lifecycle.status == "END_OF_LIFE":
+            return (
+                "end of life: Bedrock no longer serves it",
+                "move the default to an ACTIVE model now",
+            )
+        since = f" since {lifecycle.legacy}" if lifecycle.legacy else ""
+        later = [
+            f"{what} {date}"
+            for what, date in (
+                ("public extended access, at higher prices, from", lifecycle.extended_access),
+                ("end of life", lifecycle.end_of_life),
+            )
+            if date
+        ]
+        state = lifecycle.status + since + "".join(f"; {part}" for part in later)
+        state += "" if since or later else " (Bedrock gives no dates)"
+        before = f" before {lifecycle.end_of_life}" if lifecycle.end_of_life else ""
+        return state, f"move the default to an ACTIVE model{before}"
 
     # -- AWS PCS ---------------------------------------------------------------
 
@@ -3983,7 +4024,12 @@ class Scan:
             "Bedrock Default Model",
             [
                 "A Bedrock model default configured in `cdk.json` is behind a newer",
-                "release in the same model family. For",
+                "release in the same model family (a **Latest** row), or Bedrock lists",
+                "the foundation model it calls as LEGACY or no longer serves it (a",
+                "**Lifecycle** row, act soon; an inference profile is read as the model",
+                "it routes to). A LEGACY model still answers until its end of life,",
+                "possibly at higher prices from its public extended access date; move",
+                "the default to an ACTIVE model before then. For",
                 "`bedrock.mission_default_model_id`, `bedrock.codex_default_model_id`",
                 "and `bedrock.opencode_default_model_id`, update the value and",
                 "re-capture the matching scaffold fixture",
@@ -3996,7 +4042,7 @@ class Scan:
                 "re-embed (for the vector store, re-ingest the corpus) or segregate",
                 "existing data before adopting the newer model.",
             ],
-            "Configuration key|Current|Latest",
+            "Configuration key|Current|Latest|Lifecycle|Action",
             self.rows("Bedrock Default Model"),
         )
 

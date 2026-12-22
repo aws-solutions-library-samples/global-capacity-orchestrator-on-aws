@@ -2635,6 +2635,84 @@ def get_latest_bedrock_embedding_model(current: str, region: str = "us-east-1") 
         return ""
 
 
+#: The scopes Bedrock puts in front of a system-defined cross-Region inference
+#: profile id, as ``INFERENCE_PROFILE_GEOGRAPHIES`` in ``gco/bedrock.py`` lists
+#: them (tests/test_lib_dependency_scan.py holds the two to each other).
+BEDROCK_PROFILE_SCOPES = ("global", "us", "us-gov", "ca", "eu", "apac", "jp", "au", "in")
+
+
+def bedrock_base_model_id(model_id: str) -> str:
+    """The foundation model an inference-profile id routes to: the id without its scope.
+
+    ``us.amazon.nova-pro-v1:0`` gives ``amazon.nova-pro-v1:0``; a foundation
+    model id (``amazon.titan-embed-text-v2:0``) is returned as it is.
+    ``GetFoundationModel`` answers "Model not found." for a profile id.
+    """
+    scope, dot, rest = model_id.partition(".")
+    return rest if dot and scope in BEDROCK_PROFILE_SCOPES else model_id
+
+
+@dataclass(frozen=True)
+class ModelLifecycle:
+    """A foundation model's lifecycle, as ``GetFoundationModel`` reports it."""
+
+    #: ``ACTIVE`` or ``LEGACY``, or ``END_OF_LIFE`` when Bedrock no longer serves the model.
+    status: str
+    #: When the model entered legacy, public extended access (at higher prices)
+    #: starts and the model reaches its end of life, as ``YYYY-MM-DD``; "" when
+    #: Bedrock gives no such time.
+    legacy: str = ""
+    extended_access: str = ""
+    end_of_life: str = ""
+
+
+#: Bedrock's refusal of a model past its end of life (GetFoundationModel, 2026-12):
+#: ``ResourceNotFoundException ... This model version has reached the end of its life.``
+_END_OF_LIFE = re.compile(r"ResourceNotFoundException.*end of its life", re.DOTALL)
+
+
+def _lifecycle_date(value: Any) -> str:
+    """The ``YYYY-MM-DD`` a lifecycle time starts with; "" for none or another value."""
+    match = _ISO_DATE.match(value) if isinstance(value, str) else None
+    return match.group(0) if match else ""
+
+
+def get_bedrock_model_lifecycle(model_id: str, region: str = "us-east-1") -> ModelLifecycle | None:
+    """The lifecycle of the foundation model ``model_id`` names, an inference profile's included.
+
+    From ``aws bedrock get-foundation-model`` (IAM: ``bedrock:GetFoundationModel``),
+    ``modelDetails.modelLifecycle``: its ``status`` and, when Bedrock gives
+    them, ``legacyTime``, ``publicExtendedAccessTime`` and ``endOfLifeTime``.
+    An AWS CLI whose service model predates those times prints the status
+    alone. A model past its end of life is refused with a
+    ResourceNotFoundException that says so, which reads as ``END_OF_LIFE``.
+    None for any other failure and for an answer without a status, which the
+    caller reports as an incomplete lookup.
+    """
+    result = run_tool(
+        [
+            "aws", "bedrock", "get-foundation-model",
+            "--model-identifier", bedrock_base_model_id(model_id),
+            "--region", region,
+            "--output", "json",
+        ]
+    )  # fmt: skip
+    if not result.ok:
+        return ModelLifecycle("END_OF_LIFE") if _END_OF_LIFE.search(result.stderr) else None
+    try:
+        lifecycle = json.loads(result.stdout)["modelDetails"]["modelLifecycle"]
+        status = lifecycle["status"]
+        times = [
+            _lifecycle_date(lifecycle.get(name))
+            for name in ("legacyTime", "publicExtendedAccessTime", "endOfLifeTime")
+        ]
+    except ValueError, KeyError, TypeError:
+        return None
+    if not isinstance(status, str) or not status:
+        return None
+    return ModelLifecycle(status, *times)
+
+
 # ---------------------------------------------------------------------------
 # api.github.com
 #

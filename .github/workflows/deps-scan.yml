@@ -36,8 +36,9 @@
 #     opencode_default_model_id, embedding_model_id)
 #     plus context.vector_store.embedding_model_id, each compared against the
 #     newest same-family release — inference profiles for the generation
-#     keys, EMBEDDING foundation models for the embedding keys (AWS creds
-#     via OIDC)
+#     keys, EMBEDDING foundation models for the embedding keys — and each
+#     against its foundation model's Bedrock lifecycle: LEGACY, with its
+#     dates, or past its end of life is act soon (AWS creds via OIDC)
 #   - AWS PCS Slurm versions: PCS_SUPPORTED_SLURM_VERSIONS and the managed
 #     default in gco/pcs_config.py against the supported/EOL tables of the PCS
 #     User Guide (public page, no AWS creds)

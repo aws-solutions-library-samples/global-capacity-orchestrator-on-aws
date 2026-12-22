@@ -730,6 +730,23 @@ against the Kimi K3 default. The check needs AWS credentials via OIDC; without
 them the scan skips it with a noted reason, so a credential-less run is not a
 false "up to date".
 
+The same section reads each default's lifecycle, because a model can stop
+working while it is still the newest of its family: `aws bedrock
+get-foundation-model` on the default's foundation model (an inference
+profile's base model, `global.anthropic.claude-opus-5-6` read as
+`anthropic.claude-opus-5-6`), `modelDetails.modelLifecycle`. A model Bedrock
+lists as `LEGACY` still answers until its end of life, and from its public
+extended access date at higher prices; the report gives it an act-soon row
+with each date Bedrock gives and the action, to move the default to an
+`ACTIVE` model before the end of life. A model past its end of life, which
+Bedrock refuses with `ResourceNotFoundException` ("This model version has
+reached the end of its life"), is an act-soon row to move it now, and a
+lookup that fails leaves the scan incomplete. An AWS CLI whose service model
+predates the lifecycle times prints the status alone (AWS CLI 2.32.2 does), so
+the row then says Bedrock gives no dates; the console's model catalog or a
+newer CLI has them. The OIDC role's `bedrock:GetFoundationModel` grant covers
+the read.
+
 When the scan flags a newer same-family model (or you decide to move the default
 deliberately):
 

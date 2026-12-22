@@ -43,7 +43,7 @@ FAKE_SWITCHES = (
     "FAKE_DRIFT", "FAKE_NETWORK", "FAKE_GITHUB", "FAKE_COMPANIONS", "FAKE_REMOTE_COMPANION",
     "FAKE_ENGINE_PACKAGES", "FAKE_NODE_LINE", "FAKE_ENDOFLIFE", "FAKE_PCS_SLURM", "FAKE_HMA",
     "FAKE_AWS", "FAKE_AWS_ADDON", "FAKE_ADDON_MINOR", "FAKE_AWS_K8S", "FAKE_AWS_AURORA",
-    "FAKE_AWS_VALKEY", "FAKE_AWS_EMR", "FAKE_EMR_DRIFT", "FAKE_AWS_BEDROCK", "FAKE_AWS_PCS",
+    "FAKE_AWS_VALKEY", "FAKE_AWS_EMR", "FAKE_EMR_DRIFT", "FAKE_AWS_BEDROCK", "FAKE_BEDROCK_LIFECYCLE", "FAKE_AWS_PCS",
     "FAKE_PCS_DRIFT", "FAKE_REGION_LIST", "FAKE_REGION_DETAILS", "FAKE_HYPERPOD_AMI",
     "FAKE_AWS_PCS_AMI", "FAKE_SKOPEO", "FAKE_HELM", "FAKE_PIP", "FAKE_RUNAI_API", "FAKE_DEPRECATED",
     "FAKE_RUNNER_IMAGES", "FAKE_VERSION_PINS", "FAKE_ACCELERATOR", "FAKE_AWS_CDK", "FAKE_CFN_LINT",
@@ -648,6 +648,8 @@ def aws():
             if DRIFT:
                 entries.append(f'{{"modelId": "{bump(mid)}", "modelLifecycle": {{"status": "ACTIVE"}}}}')
         print('{"modelSummaries": [' + ",".join(entries) + "]}")
+    elif command == "bedrock get-foundation-model":
+        bedrock_lifecycle(option("--model-identifier"))
     elif command == "s3api list-objects-v2":
         pcs_scripts()
     elif command == "ssm get-parameters-by-path":
@@ -662,6 +664,51 @@ def aws():
         if DRIFT:
             names.append(f"aws-pcs-sample_ami-{bump(family)}-x86_64-2026-06-01T00-00-00.000Z")
         print(json_list(names))
+
+
+def bedrock_lifecycle(model):
+    """GetFoundationModel for a foundation model of the tree's defaults: its lifecycle.
+
+    As Bedrock does, it answers "Model not found." for an inference-profile id
+    and refuses an id no default names. ACTIVE with null times, the API's
+    answer for a current model; under FAKE_DRIFT=1 LEGACY with every time.
+    FAKE_BEDROCK_LIFECYCLE=fail refuses the read, =retired answers that the
+    model reached its end of life, =undated answers LEGACY without times (an
+    AWS CLI older than the time fields prints that), and =reshaped a
+    lifecycle without a status.
+    """
+    known = {pid.split(".", 1)[-1] for pid in catalog_values("bedrock-profile")}
+    known |= set(catalog_values("bedrock-embedding"))
+    refusal = "An error occurred ({}) when calling the GetFoundationModel operation: {}\n"
+    if model.split(".", 1)[0] in ("global", "us", "eu", "apac"):
+        sys.stderr.write(refusal.format("ResourceNotFoundException", "Model not found."))
+        sys.exit(254)
+    if model not in known:
+        sys.stderr.write(refusal.format("ValidationException", "The provided model identifier is invalid."))
+        sys.exit(254)
+    mode = env("FAKE_BEDROCK_LIFECYCLE", "ok")
+    if mode == "fail":
+        denied("GetFoundationModel")
+    if mode == "retired":
+        sys.stderr.write(refusal.format(
+            "ResourceNotFoundException",
+            "This model version has reached the end of its life. Use an active model version instead.",
+        ))
+        sys.exit(254)
+    lifecycle = {
+        "status": "ACTIVE", "startOfLifeTime": "2026-01-01T00:00:00+00:00",
+        "legacyTime": None, "publicExtendedAccessTime": None, "endOfLifeTime": None,
+    }
+    if mode == "reshaped":
+        lifecycle = {"state": "ACTIVE"}
+    elif mode == "undated":
+        lifecycle = {"status": "LEGACY"}
+    elif DRIFT:
+        lifecycle.update(
+            status="LEGACY", legacyTime="2026-07-08T08:00:00+00:00",
+            publicExtendedAccessTime="2026-10-08T08:00:00+00:00", endOfLifeTime="2027-01-08T08:00:00+00:00",
+        )
+    print(json.dumps({"modelDetails": {"modelId": model, "modelLifecycle": lifecycle}}))
 
 
 def addon_versions():
@@ -1854,6 +1901,9 @@ def test_a_checkout_whose_pins_are_all_current_and_consistent_scans_clean_and_co
         r"aws ssm get-parameters-by-path --path /aws/service/sagemaker-hyperpod/ami/x86_64 --recursive --region us-east-1",
         r"aws ssm get-parameters-by-path --path /aws/service/global-infrastructure/regions --region us-east-1",
         r"aws bedrock list-foundation-models --by-output-modality EMBEDDING",
+        # Each default's lifecycle is its foundation model's, a profile's base model's.
+        r"aws bedrock get-foundation-model --model-identifier anthropic\.claude-opus-5 --region us-east-1 --output json$",
+        r"aws bedrock get-foundation-model --model-identifier amazon\.titan-embed-text-v2:0 --region us-east-1 --output json$",
         r"curl https://docs\.aws\.amazon\.com/pcs/latest/userguide/slurm-versions\.html$",
         r"aws s3api list-objects-v2 --bucket aws-pcs-repo-us-east-1 --prefix aws-pcs-node-lifecycle-scripts/ --region us-east-1",
         r"aws ssm get-parameters-by-path --path /aws/service/pcs/ami --recursive --region us-east-1",
@@ -1866,6 +1916,8 @@ def test_a_checkout_whose_pins_are_all_current_and_consistent_scans_clean_and_co
         assert run.called(pattern), pattern
     assert run.called(r"skopeo list-tags .*function-go-templating") == 0
     assert run.called(r"skopeo list-tags --retry-times 3 docker://docker\.io/kindest/node") == 1
+    # Once per foundation model: the three Opus defaults and the two embedding keys share one.
+    assert run.called(r"aws bedrock get-foundation-model ") == 4
     # kube-proxy for both pinned minors, in every checked Region.
     assert run.called(r"aws eks describe-addon-versions --addon-name kube-proxy") == 2 * len(
         driver.EKS_ADDON_REGIONS
@@ -1924,6 +1976,11 @@ DRIFT_CONSOLE = (
     # The Kimi generation marker folds into one model family.
     "  - bedrock opencode_default_model_id: global.moonshotai.kimi-k3 -> global.moonshotai.kimi-k4",
     "  - vector_store embedding_model_id: amazon.titan-embed-text-v2:0 -> amazon.titan-embed-text-v3:0",
+    # Every default's foundation model is LEGACY, with the dates Bedrock gives.
+    "  - bedrock mission_default_model_id: global.anthropic.claude-opus-5 is LEGACY since 2026-07-08;"
+    " public extended access, at higher prices, from 2026-10-08; end of life 2027-01-08",
+    "  - vector_store embedding_model_id: amazon.titan-embed-text-v2:0 is LEGACY since 2026-07-08;"
+    " public extended access, at higher prices, from 2026-10-08; end of life 2027-01-08",
     "  - PCS_SUPPORTED_SLURM_VERSIONS: 27.05 is supported upstream (EOL 2999-12-31) but not listed",
     "  - PCS_MOUNT_EFS_SCRIPT: mount-efs-v1.0.0.sh -> mount-efs-v1.0.1.sh",
     "  - PCS_MOUNT_FSX_SCRIPT: mount-fsx-lustre-v1.0.0.sh -> mount-fsx-lustre-v1.0.1.sh",
@@ -1993,6 +2050,12 @@ DRIFT_REPORT = (
     "| [Ubuntu LTS Base](#ubuntu-lts-base) | 1 update(s) | informational |",
     "| [ElastiCache Valkey Engine](#elasticache-valkey-engine) | 1 update(s) | routine |",
     "| valkey | 9 | 10 |",
+    # A LEGACY default makes the Bedrock section act soon; its row names the deadline.
+    "| [Bedrock Default Model](#bedrock-default-model) | 14 update(s) | act soon |",
+    "| context.bedrock.mission_default_model_id | global.anthropic.claude-opus-5 | global.anthropic.claude-opus-6 |  |",
+    "| context.bedrock.opencode_default_model_id | global.moonshotai.kimi-k3 |  | LEGACY since 2026-07-08;"
+    " public extended access, at higher prices, from 2026-10-08; end of life 2027-01-08 |"
+    " move the default to an ACTIVE model before 2027-01-08 |",
     "| [Dashboard Region Coordinates](#dashboard-region-coordinates) | 1 update(s) | routine |",
     "| ap-southeast-7 | Asia Pacific (Thailand) (TH, TH-10) | missing from REGION_COORDINATES | add the metro's (latitude, longitude) to REGION_COORDINATES in cli/dashboard/regions.py |",
     "| [HyperPod Health Monitoring Agent](#hyperpod-health-monitoring-agent) | 5 update(s) | routine |",
@@ -2137,6 +2200,21 @@ def test_one_release_newer_on_every_surface_produces_a_complete_drift_report_wit
         "2.0.2710.0_1.0.501.0",
         "bump the tag; compare the release's chart templates",
     )
+    bedrock = run.surface("Bedrock Default Model")
+    legacy = [row for row in bedrock["findings"] if row["lifecycle"]]
+    assert (bedrock["urgency"], [row["key"] for row in legacy]) == (
+        "act soon",
+        [f"context.bedrock.{leaf}" for leaf in lib.BEDROCK_MODEL_KEYS]
+        + ["context.vector_store.embedding_model_id"],
+    )
+    assert legacy[0] == {
+        "key": "context.bedrock.mission_default_model_id",
+        "current": "global.anthropic.claude-opus-5",
+        "latest": "",
+        "lifecycle": "LEGACY since 2026-07-08; public extended access, at higher prices, from"
+        " 2026-10-08; end of life 2027-01-08",
+        "action": "move the default to an ACTIVE model before 2027-01-08",
+    }
     assert len([record for record in findings["surfaces"] if record["count"] > 0]) >= 18
     # What is embedded is the document itself.
     embedded = embedded_findings(run.report)
@@ -2254,7 +2332,8 @@ def test_an_unreachable_network_marks_every_lookup_incomplete_instead_of_inventi
         checkout,
         FAKE_NETWORK="down", FAKE_PIP="list-fails", FAKE_AWS_ADDON="invalid", FAKE_AWS_K8S="fail",
         FAKE_AWS_AURORA="invalid", FAKE_AWS_VALKEY="invalid", FAKE_REGION_LIST="fail", FAKE_AWS_EMR="empty",
-        FAKE_AWS_BEDROCK="empty", FAKE_AWS_PCS="empty", FAKE_HELM="oci-fails", FAKE_ACCELERATOR="error",
+        FAKE_AWS_BEDROCK="empty", FAKE_BEDROCK_LIFECYCLE="fail", FAKE_AWS_PCS="empty", FAKE_HELM="oci-fails",
+        FAKE_ACCELERATOR="error",
     )  # fmt: skip
     assert run.status == 0
     assert_lines(
@@ -2277,6 +2356,7 @@ def test_an_unreachable_network_marks_every_lookup_incomplete_instead_of_inventi
         "ElastiCache Valkey engine lookup failed or returned no valid version.",
         "EMR release-label lookup failed or returned an empty response.",
         "Bedrock model lookup failed or returned no active release in the model family of context.bedrock.mission_default_model_id.",
+        "INCOMPLETE: Bedrock model lifecycle lookup failed for anthropic.claude-opus-5 (context.bedrock.mission_default_model_id).",
         "Could not read the supported Slurm versions from the AWS PCS User Guide (network, or the page layout changed).",
         "PCS lifecycle script listing failed or returned no objects (s3://aws-pcs-repo-us-east-1/aws-pcs-node-lifecycle-scripts/).",
         "INCOMPLETE: Node.js release-schedule lookup failed or returned no active LTS major.",
@@ -3770,6 +3850,81 @@ def test_an_emr_pin_holding_a_blank_line_reads_the_rest(
             if "list-release-labels" in call
         )
         == 2
+    )
+
+
+@pytest.mark.parametrize(
+    ("mode", "lifecycle", "action"),
+    [
+        (
+            "retired",
+            "end of life: Bedrock no longer serves it",
+            "move the default to an ACTIVE model now",
+        ),
+        ("undated", "LEGACY (Bedrock gives no dates)", "move the default to an ACTIVE model"),
+    ],
+)
+def test_a_default_whose_model_bedrock_retired_or_lists_as_legacy_is_an_act_soon_row(
+    checkout: Path,
+    section: Callable[[Path], Any],
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    lifecycle: str,
+    action: str,
+) -> None:
+    monkeypatch.setenv("FAKE_BEDROCK_LIFECYCLE", mode)
+    scan_ = section(checkout)
+    scan_.bedrock_models()
+    surface = scan_.surfaces["Bedrock Default Model"]
+    keys = [("bedrock", leaf) for leaf in lib.BEDROCK_MODEL_KEYS] + [
+        ("vector_store", "embedding_model_id")
+    ]
+    assert surface.urgency == "act soon"
+    assert surface.results.rows() == [
+        f"context.{block}.{leaf}|{lib.extract_default_bedrock_model('cdk.json', leaf, block)}||{lifecycle}|{action}"
+        for block, leaf in keys
+    ]
+    assert not scan_.reasons
+
+
+def test_a_lifecycle_answer_without_a_status_is_incomplete_and_each_model_is_read_once(
+    world: World, checkout: Path, section: Callable[[Path], Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_BEDROCK_LIFECYCLE", "reshaped")
+    scan_ = section(checkout)
+    scan_.bedrock_models()
+    assert scan_.surfaces["Bedrock Default Model"].count == 0
+    assert scan_.unique_reasons() == sorted(
+        f"Bedrock model lifecycle lookup failed for {model} (context.{key})."
+        for model, key in (
+            ("anthropic.claude-opus-5", "bedrock.mission_default_model_id"),
+            ("anthropic.claude-opus-5", "bedrock.capacity_advisor_default_model_id"),
+            ("anthropic.claude-opus-5", "bedrock.claude_code_default_model_id"),
+            ("openai.gpt-5.6-sol", "bedrock.codex_default_model_id"),
+            ("moonshotai.kimi-k3", "bedrock.opencode_default_model_id"),
+            ("amazon.titan-embed-text-v2:0", "bedrock.embedding_model_id"),
+            ("amazon.titan-embed-text-v2:0", "vector_store.embedding_model_id"),
+        )
+    )
+    # Foundation model ids, never the profile ids Bedrock answers "Model not found." for.
+    reads = [call.split() for call in world.calls.read_text(encoding="utf-8").splitlines()]
+    assert [call[4] for call in reads if call[1:3] == ["bedrock", "get-foundation-model"]] == [
+        "anthropic.claude-opus-5",
+        "openai.gpt-5.6-sol",
+        "moonshotai.kimi-k3",
+        "amazon.titan-embed-text-v2:0",
+    ]
+
+
+def test_the_lifecycle_cells_name_each_date_bedrock_gives() -> None:
+    cells = driver.Scan.lifecycle_cells
+    assert cells(lib.ModelLifecycle("LEGACY", "2026-09-30", "", "2027-03-30")) == (
+        "LEGACY since 2026-09-30; end of life 2027-03-30",
+        "move the default to an ACTIVE model before 2027-03-30",
+    )
+    assert cells(lib.ModelLifecycle("LEGACY", extended_access="2026-10-08")) == (
+        "LEGACY; public extended access, at higher prices, from 2026-10-08",
+        "move the default to an ACTIVE model",
     )
 
 
