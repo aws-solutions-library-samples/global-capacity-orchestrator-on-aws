@@ -978,7 +978,7 @@ charts:
     repo_name: opencost
     repo_url: https://opencost.github.io/opencost-helm-chart
     chart: opencost
-    version: "2.5.35"
+    version: "2.5.37"
     namespace: monitoring
     create_namespace: false
     wait: false
