@@ -224,7 +224,7 @@ Retrying with backoff makes that class self-healing; a genuinely missing or unau
 ```yaml
 env:
   # Tag and manifest-list digest; the real value is in lint.yml.
-  SHELLCHECK_IMAGE: "koalaman/shellcheck-alpine:v0.11.0@sha256:<digest>"
+  SHELLCHECK_IMAGE: "koalaman/shellcheck-alpine:v0.12.0@sha256:<digest>"
 steps:
   - name: Pre-pull shellcheck image
     uses: ./.github/actions/docker-pull-with-retry

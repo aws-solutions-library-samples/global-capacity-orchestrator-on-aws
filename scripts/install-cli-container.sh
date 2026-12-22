@@ -416,6 +416,7 @@ discover_socket() {
 # Arguments for `<runtime> run` that share the discovered socket.
 socket_args() {
     [ -n "$SOCKET_PATH" ] || return 0
+    # shellcheck disable=SC2059  # the format is the literal after --; ShellCheck 0.12.0 reads its -v as printf -v
     printf -- '-v %s ' "$(shell_quote "$SOCKET_PATH:/var/run/docker.sock")"
     if [ "$SOCKET_LABEL_OFF" -eq 1 ]; then
         printf -- '--security-opt label=disable '
