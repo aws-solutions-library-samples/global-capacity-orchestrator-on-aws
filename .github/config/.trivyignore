@@ -143,10 +143,13 @@ CVE-2025-47273 exp:2027-02-15
 # #586's on ad8ce2a8 at 17:58Z on 2026-12-08, was the first to report them,
 # and that PR changes no package the CLI image installs.
 #
-# Not clearable by a pin bump, re-checked 2026-12-08: npm 12.2.3 (2026-11-18),
-# the latest and next-12 dist-tags and the NPM_VERSION Dockerfile.cli pins,
-# bundles tar 7.5.22 (it declares tar ^7.5.22), and no npm release bundles a
-# fixed tar yet, although tar itself is at 8.1.5. Swapping the tar inside
+# Not clearable by a pin bump, re-checked 2026-12-22: npm 12.2.3 (2026-11-18)
+# is still the newest npm release, the latest and next-12 dist-tags and the
+# NPM_VERSION Dockerfile.cli pins. Its registry tarball (integrity checked)
+# bundles tar 7.5.22 (it declares tar ^7.5.22, as package.json on npm's
+# default branch still does), and the CI-pinned Trivy v0.77.0 with the CI
+# flags reports all twenty-two ids on that bundle. No npm release bundles a
+# fixed tar yet, although tar itself is at 8.1.12. Swapping the tar inside
 # npm's own bundle is unsupported and would run npm on a tar major it was
 # never released with.
 #
@@ -166,28 +169,28 @@ CVE-2025-47273 exp:2027-02-15
 # deps-scan tracks npm), confirm with `trivy image` on the CLI image, then
 # drop these ids. Advisories: https://github.com/advisories/<GHSA id> for
 # each id above, and https://avd.aquasec.com/nvd/<CVE id>.
-CVE-2026-140118 exp:2027-01-15
-CVE-2026-140119 exp:2027-01-15
-CVE-2026-140229 exp:2027-01-15
-CVE-2026-140230 exp:2027-01-15
-CVE-2026-140231 exp:2027-01-15
-CVE-2026-140234 exp:2027-01-15
-CVE-2026-140235 exp:2027-01-15
-CVE-2026-140236 exp:2027-01-15
-CVE-2026-140238 exp:2027-01-15
-CVE-2026-140239 exp:2027-01-15
-CVE-2026-140240 exp:2027-01-15
-CVE-2026-140241 exp:2027-01-15
-CVE-2026-140242 exp:2027-01-15
-CVE-2026-140244 exp:2027-01-15
-CVE-2026-140245 exp:2027-01-15
-CVE-2026-140246 exp:2027-01-15
-CVE-2026-140247 exp:2027-01-15
-CVE-2026-140248 exp:2027-01-15
-CVE-2026-140249 exp:2027-01-15
-CVE-2026-140250 exp:2027-01-15
-CVE-2026-140251 exp:2027-01-15
-CVE-2026-140252 exp:2027-01-15
+CVE-2026-140118 exp:2027-02-15
+CVE-2026-140119 exp:2027-02-15
+CVE-2026-140229 exp:2027-02-15
+CVE-2026-140230 exp:2027-02-15
+CVE-2026-140231 exp:2027-02-15
+CVE-2026-140234 exp:2027-02-15
+CVE-2026-140235 exp:2027-02-15
+CVE-2026-140236 exp:2027-02-15
+CVE-2026-140238 exp:2027-02-15
+CVE-2026-140239 exp:2027-02-15
+CVE-2026-140240 exp:2027-02-15
+CVE-2026-140241 exp:2027-02-15
+CVE-2026-140242 exp:2027-02-15
+CVE-2026-140244 exp:2027-02-15
+CVE-2026-140245 exp:2027-02-15
+CVE-2026-140246 exp:2027-02-15
+CVE-2026-140247 exp:2027-02-15
+CVE-2026-140248 exp:2027-02-15
+CVE-2026-140249 exp:2027-02-15
+CVE-2026-140250 exp:2027-02-15
+CVE-2026-140251 exp:2027-02-15
+CVE-2026-140252 exp:2027-02-15
 # -----------------------------------------------------------------------------
 # Go's 2026-12-08 security release: six advisories fixed in Go 1.26.12 and
 # 1.27.5 (GO-2026-7038 affects Go 1.27 only), the two marked "x/net" also in
