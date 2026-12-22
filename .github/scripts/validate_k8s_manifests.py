@@ -236,7 +236,7 @@ def kubernetes_schema_version(cdk_json: Path = CDK_JSON_PATH) -> str:
 # dependency scan (CI tooling) reports when main moves past it; to move it, set
 # CRD_CATALOG_COMMIT to main's head and run this script.
 CRD_CATALOG_REPOSITORY = "datreeio/CRDs-catalog"
-CRD_CATALOG_COMMIT = "3b743852b824013b4c6f16fbe7668882adb3e9af"
+CRD_CATALOG_COMMIT = "949aa8790a8382b195262b7b0655f7c91989fb62"
 CRD_CATALOG_SCHEMA_LOCATION = (
     f"https://raw.githubusercontent.com/{CRD_CATALOG_REPOSITORY}/{CRD_CATALOG_COMMIT}/"
     "{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
