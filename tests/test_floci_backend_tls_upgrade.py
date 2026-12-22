@@ -13,8 +13,11 @@ Floci keeps ACM strongly consistent and lenient where real ACM is neither, so
 three AWS behaviors are modeled on top of it (docs/FLOCI_TESTING.md, gap 8):
 the listing keeps naming a deleted certificate for a while, a reimport cannot
 change a certificate's key type, and a certificate a listener uses cannot be
-deleted. The first stopped ``gco upgrade`` from v9.9.0 in v9.10.0 and v9.10.1,
-and the first test proves the model reproduces that failure.
+deleted. Floci refuses that last delete itself when an ALB listener holds the
+certificate; the model marks certificates in use instead, because the test
+creates no load balancers. The first stopped ``gco upgrade`` from v9.9.0 in
+v9.10.0 and v9.10.1, and the first test proves the model reproduces that
+failure.
 
 Covered: the v9.10.1 manager failing that upgrade; an upgrade from the last
 P-256 release replacing each unused leaf with a P-384 one under a new ARN

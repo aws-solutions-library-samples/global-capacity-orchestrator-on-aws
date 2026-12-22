@@ -1,7 +1,7 @@
 """Documented Floci-gap shims, importable without pytest.
 
 Four emulator gaps affect GCO's AWS surface (each probed empirically, last
-against Floci 2.6.0; see docs/FLOCI_TESTING.md):
+against Floci 2.7.0; see docs/FLOCI_TESTING.md):
 
 * X-Ray ``GetTraceSegmentDestination`` is not modeled
   (``UnknownOperationException``; Floci 2.5.0 added X-Ray traces, summaries,
@@ -10,7 +10,7 @@ against Floci 2.6.0; see docs/FLOCI_TESTING.md):
   segment destination before anything deploys, so the Transaction Search
   state the run changes can be restored.
 * SageMaker ``ListClusters`` (the HyperPod cluster listing) is not among the
-  SageMaker actions Floci 2.6.0 models (``ValidationException: Action
+  SageMaker actions Floci 2.7.0 models (``ValidationException: Action
   ListClusters is not supported``), while the harness's inventory lists the
   project's HyperPod clusters in every Region to prove them absent.
 * The public global-infrastructure parameters
@@ -122,7 +122,7 @@ def shim_floci_sagemaker_list_clusters(events) -> None:
     The only SageMaker call the Floci layers reach is the harness inventory's
     HyperPod scanner (``scripts/live_release_validation/inventory/scanners.py``),
     which lists every Region's clusters to prove the project's absent. Floci
-    2.6.0 answers ``ValidationException: Action ListClusters is not supported``
+    2.7.0 answers ``ValidationException: Action ListClusters is not supported``
     (SageMaker is in its catalog; this action is not). Real AWS returns an
     empty page for an account with no HyperPod clusters, and an emulator
     account can have none: ``CreateCluster`` is not modeled either. Every
@@ -139,7 +139,7 @@ def shim_floci_sagemaker_list_clusters(events) -> None:
 def shim_floci_pcs_service_regions(events) -> None:
     """Answer the public ``…/services/pcs/regions`` parameters with a fixture list.
 
-    Floci 2.6.0 serves none of the public global-infrastructure parameters
+    Floci 2.7.0 serves none of the public global-infrastructure parameters
     (``GetParametersByPath`` under that tree answers an empty page). The
     harness inventory reads AWS PCS's Regions from exactly that path, because
     botocore's endpoint data names no Region for PCS, and fails the
@@ -181,7 +181,7 @@ def shim_floci_pcs_service_regions(events) -> None:
 def shim_floci_pcs_list_clusters(events) -> None:
     """Answer AWS PCS ``ListClusters`` with the no-clusters shape.
 
-    PCS is absent from Floci 2.6.0's catalog: ``ListClusters``, ``GetCluster``
+    PCS is absent from Floci 2.7.0's catalog: ``ListClusters``, ``GetCluster``
     and ``CreateCluster`` all answer ``UnknownOperationException``. The
     harness inventory lists every PCS Region's clusters to prove the
     project's absent; real AWS returns an empty page for an account with no

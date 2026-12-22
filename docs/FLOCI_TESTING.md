@@ -48,7 +48,7 @@ The globs are complements, so their union is always the whole layer.
 ```bash
 docker run --rm -p 4566:4566 -e FLOCI_STORAGE_MODE=memory \
   -e FLOCI_SERVICES_EKS_MOCK=true -e FLOCI_SERVICES_EC2_MOCK=true \
-  floci/floci:2.6.0    # finch/podman work identically
+  floci/floci:2.7.0    # finch/podman work identically
 GCO_FLOCI_ENDPOINT=http://127.0.0.1:4566 pytest tests/test_floci_*.py -v
 ```
 
@@ -93,7 +93,7 @@ isolation against a shared, long-lived local emulator.
 
 ## AWS services exercised
 
-Verified empirically against Floci 2.6.0 (every row is exercised by the
+Verified empirically against Floci 2.7.0 (every row is exercised by the
 committed tests, not inferred from Floci's docs):
 
 | Service | GCO path under test | Depth |
@@ -134,7 +134,7 @@ in-cluster behavior cannot be exercised honestly.
 
 ## Known emulator gaps
 
-Each gap below was probed empirically, last against Floci 2.6.0 on 2026-11-30 (gaps 8 and 9 on 2026-12-16).
+Each gap below was probed empirically, last against Floci 2.7.0 on 2026-12-22.
 Gaps 1, 4, 5 and 6 have narrow, documented answers in `tests/_floci_gap_shims.py`: a botocore `before-send` handler per read-only operation, with production code untouched, which harness subprocesses receive through `tests/_floci_sitecustomize/`.
 
 Three gaps this list used to carry are closed:
@@ -153,11 +153,11 @@ Three gaps this list used to carry are closed:
    Global Accelerator, absent through Floci 2.0.1, is modeled since 2.2.0, so the harness's GA scanner runs against the emulator unshimmed.
 2. **ECR image operations** are proxied to a `registry:2` container Floci starts through a Docker socket in the emulator container.
    The `floci:integration` job mounts the runner's socket so the `image-lookup` paths run for real in CI.
-   Under Finch/containerd-only local setups (no socket to mount) Floci 2.6.0 still records `CreateRepository` but answers `ServerException` on `DescribeImages` ("no Docker daemon is reachable from Floci") and `DeleteRepository` ("Backing registry unreachable"); before 2.4.0 the create itself failed with `InternalFailure`.
+   Under Finch/containerd-only local setups (no socket to mount) Floci 2.7.0 still records `CreateRepository` but answers `ServerException` on `DescribeImages` ("no Docker daemon is reachable from Floci") and `DeleteRepository` ("Backing registry unreachable"); before 2.4.0 the create itself failed with `InternalFailure`.
    Those tests skip themselves with that reason, probing from a throwaway emulator account so the undeletable canary repository never lands in the session's account, where the harness inventory tests describe every repository's images.
-3. **EC2 capacity APIs**: `GetSpotPlacementScores` and `DescribeCapacityBlockOfferings` reject with `UnsupportedOperation`, while `DescribeSpotPriceHistory` answers an empty history (Floci 2.2.0 through 2.6.0; earlier releases rejected all three).
+3. **EC2 capacity APIs**: `GetSpotPlacementScores` and `DescribeCapacityBlockOfferings` reject with `UnsupportedOperation`, while `DescribeSpotPriceHistory` answers an empty history (Floci 2.2.0 through 2.7.0; earlier releases rejected all three).
    No shim: the capacity poller recording that one authoritative signal, and nothing for the probes that failed, is the production behavior under test; the all-probes-fail path stays in the unit suite.
-4. **SageMaker HyperPod and training plans** are not among the SageMaker actions Floci 2.6.0 models: `ListClusters`, `DescribeCluster`, `ListClusterNodes`, `CreateCluster`, `ListTrainingPlans`, `DescribeTrainingPlan` and `SearchTrainingPlanOfferings` all answer `ValidationException: Action <name> is not supported`.
+4. **SageMaker HyperPod and training plans** are not among the SageMaker actions Floci 2.7.0 models: `ListClusters`, `DescribeCluster`, `ListClusterNodes`, `CreateCluster`, `ListTrainingPlans`, `DescribeTrainingPlan` and `SearchTrainingPlanOfferings` all answer `ValidationException: Action <name> is not supported`.
    The harness inventory lists every Region's HyperPod clusters to prove the project's absent, so the shim answers `ListClusters` with the empty page real AWS returns for an account with no HyperPod clusters, which an emulator account is, since `CreateCluster` is not modeled either.
    Nothing else is shimmed: `test_floci_hyperpod_preflight.py` proves each refusal lands on the documented path (a warning in the preflight, a named `HyperpodStatusError` in the status), and the scanner's ownership matching, the `hyperpod` live-validation check and the training-plan commands keep their coverage in patched-client unit tests.
 5. **The public global-infrastructure parameters** are not served: `GetParametersByPath` under `/aws/service/global-infrastructure/` answers an empty page.
@@ -170,9 +170,11 @@ Three gaps this list used to carry are closed:
    Floci models no PCS to do the stamping, and since 2.3 it refuses caller-set `aws:` keys the way EC2 does (`InvalidParameterValue: Tag keys starting with 'aws:' are reserved for internal use`, on `RunInstances` and `CreateTags` alike).
    No shim: `test_floci_pcs_login.py` launches its instances under a stand-in key and points the finder's filter at it, so the filter, state and newest-first logic run for real while the production key's spelling stays pinned in the unit suite (`test_pcs_login.py`).
 8. **ACM is strongly consistent, and lenient where real ACM is not.** A deleted certificate leaves `ListCertificates` at once, where real ACM went on listing one after its delete returned, which is what failed `gco upgrade` from v9.9.0 to v9.10.0 and v9.10.1.
-   A reimport into an existing ARN may change the key type, which real ACM refuses, and `InUseBy` is always empty, so `DeleteCertificate` never answers `ResourceInUseException`.
+   A reimport into an existing ARN may change the key type, which real ACM refuses.
    Floci does refuse a certificate that is not valid yet, as ACM does, and answers `ResourceNotFoundException` for every call on a deleted certificate.
-   `test_floci_backend_tls_upgrade.py` models the three behaviors with botocore event handlers on the managers' session: the listing names each deleted certificate for 30 more seconds, a key-type change is refused, and so is the delete of a certificate the test marks as in use.
+   It also tracks which load balancers use a certificate: while an ALB HTTPS listener uses one, `InUseBy` names the load balancer and `DeleteCertificate` answers `ResourceInUseException`; once the listener is deleted, `InUseBy` is empty and the delete succeeds.
+   `test_floci_backend_tls_upgrade.py` models the listing lag and the key-type refusal with botocore event handlers on the managers' session: the listing names each deleted certificate for 30 more seconds, and a key-type change is refused.
+   A third handler refuses the delete of a certificate the test marks as in use, which stands in for the regional ALB listeners the test does not create.
    Its first test proves the model reproduces the v9.10.1 failure, so the upgrades that pass after it mean something.
 9. **API Gateway security policies** are not modeled: `CreateRestApi` accepts any `securityPolicy` and `endpointAccessMode` and returns neither.
    The deploy's TLS policy check (`cli/stacks/api_tls.py`) creates and deletes a REST API with the stacks' policies to learn whether a Region offers them, so against the emulator it would pass whatever it asked for.
