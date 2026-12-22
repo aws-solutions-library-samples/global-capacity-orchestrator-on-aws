@@ -19,4 +19,33 @@
 #   <PYSEC-or-GHSA-or-CVE-ID> exp:YYYY-MM-DD
 # =============================================================================
 
-# (no active suppressions)
+# CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) — Pillow <= 13.0.0: ImageMath's
+# integer divide and modulo check for a zero divisor but not for INT32_MIN
+# divided by -1, which overflows and raises a hardware divide exception
+# (SIGFPE). An application that runs an ImageMath divide or modulo on a
+# mode-I image, obtainable from a crafted TIFF, against a -1 operand can be
+# crashed. Medium severity; a crash (denial of service), not code execution.
+#
+# Not introduced by any change of ours: the advisory was published
+# 2026-12-22T00:26Z, and the Security workflow was green on main at 6f2b75dd
+# (2026-12-21T17:40Z). pip-audit 2.10.1 reports it against the lock's
+# pillow==13.0.0 (pinned in the `test` and `security` groups, and pulled in by
+# streamlit and tensorboard).
+#
+# Not clearable by a pin bump, checked 2026-12-22: the advisory names no
+# patched release. The fix (python-pillow/Pillow#10641, commit f1d7ae17,
+# merged 2026-11-27) is on Pillow's main branch, and 13.0.0 (2026-10-16) is
+# still the newest release. Pillow releases quarterly (RELEASING.md: January
+# 2nd, April 1st, July 1st and October 15th), so 13.1.0 is due 2027-01-02.
+#
+# Low risk here: nothing in this repository calls ImageMath, and neither do
+# streamlit, tensorboard or tbparse. GCO opens images only in its own CI
+# (validate_demo_gifs.py decodes the tracked demo GIFs; the diagram tests read
+# the committed PNGs) and in the local dashboard.
+#
+# Clears when a Pillow release carries the fix: bump `pillow` in pyproject.toml
+# (`test` and `security` groups) and requirements-lock.txt, and drop this
+# entry.
+# Advisory: https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9
+# Fix: https://github.com/python-pillow/Pillow/pull/10641
+CVE-2026-137940 exp:2027-02-01
