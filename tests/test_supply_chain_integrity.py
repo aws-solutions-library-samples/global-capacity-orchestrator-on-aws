@@ -2034,6 +2034,40 @@ def test_slurm_ubuntu_base_is_covered_by_the_monthly_drift_scan() -> None:
     )
 
 
+def test_every_locked_package_and_pinned_chart_gets_the_deprecation_check() -> None:
+    """A pin on a retired project or a yanked release can be the newest there is.
+
+    So the version sweeps call it current, and only the Deprecated Packages
+    surface reports it. It must read every lock the scan knows of (the
+    Python lock, each owned npm graph's package-lock.json, and the charts the
+    Helm section resolved), ask each index in the form that carries its
+    deprecation signal, and reach the summary table, the console summary
+    and its own section. It never skips: a failed lookup is an incomplete
+    lookup, which already keeps the scan from claiming completeness.
+    """
+    section = "\n".join(
+        _scan_method(name)
+        for name in (
+            "deprecated_packages",
+            "_deprecated_python",
+            "_deprecated_npm",
+            "_deprecated_charts",
+        )
+    )
+    assert re.search(r'self\.surface\(\s*"Deprecated Packages"', section)
+    assert "lib.locked_python_pins(lock)" in section
+    assert 'lock = "requirements-lock.txt"' in section
+    assert 'Path(package_dir, "package-lock.json")' in section
+    assert "for name, chart, current, latest, reference in self.chart_pins:" in section
+    assert "self.chart_pins.append(" in _scan_method("helm_charts")
+    library = _read(".github/scripts/lib_dependency_scan.py")
+    assert 'PYPI_SIMPLE_JSON = "application/vnd.pypi.simple.v1+json"' in library
+    assert "self.skip(" not in section
+    wiring = _scan_surface_wiring("Deprecated Packages")
+    for output in ("summary table", "console summary", "detailed section", "all-clear condition"):
+        assert wiring[output], f"Deprecated Packages must reach the {output}: {wiring}"
+
+
 def _cache_restoring_steps(job: dict) -> list[dict]:
     """Steps of ``job`` that restore a GitHub Actions cache before running anything.
 

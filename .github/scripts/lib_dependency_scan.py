@@ -3223,6 +3223,190 @@ def get_registry_package_status(registry: str, package: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Deprecated, archived and yanked packages
+#
+# An outdated pin has a newer release to move to, so the version sweeps find
+# it. A pin on a project its maintainers archived, or on a release PyPI
+# yanked, can be the newest there is, and only the index says so. PyPI says
+# it in the JSON form of its Simple API (PEP 691): the project status of
+# PEP 792 and the per-file yank of PEP 592. npm keeps a deprecation message
+# on each version's document, and a Helm chart is retired by a version whose
+# Chart.yaml sets ``deprecated: true``.
+# ---------------------------------------------------------------------------
+
+#: The media type of PyPI's JSON Simple API (PEP 691), the form that carries
+#: the project status (PEP 792).
+PYPI_SIMPLE_JSON = "application/vnd.pypi.simple.v1+json"
+
+_LOCK_PIN = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?==([^\s;\\]+)")
+_LOCK_VIA_ONE = re.compile(r"[ \t]+#[ \t]+via[ \t]+(\S.*)")
+_LOCK_VIA_ITEM = re.compile(r"[ \t]+#[ \t]{3}(\S.*)")
+_SDIST_SUFFIXES = (".tar.gz", ".tar.bz2", ".tgz", ".zip")
+
+
+def locked_python_pins(
+    path: str | Path = "requirements-lock.txt",
+) -> list[tuple[str, str, list[str]]]:
+    """``(name, version, parents)`` for each exact pin of a pip-compile lock, in file order.
+
+    ``parents`` are the packages its ``# via`` comment names: on the next line
+    (``# via rich-rst``), or one per line after a bare ``# via``, without
+    pip-compile's ``(pyproject.toml)`` origin note. Empty for a missing or
+    unreadable file.
+    """
+    text = read_text(path) if Path(path).is_file() else None
+    if text is None:
+        return []
+    pins: list[tuple[str, str, list[str]]] = []
+    for line in text.split("\n"):
+        pin = _LOCK_PIN.match(line)
+        if pin:
+            pins.append((pin.group(1), pin.group(2), []))
+            continue
+        via = _LOCK_VIA_ONE.fullmatch(line) or _LOCK_VIA_ITEM.fullmatch(line)
+        if via and pins:
+            parent = re.sub(r"[ \t]+\(.*\)$", "", via.group(1).strip())
+            if parent not in pins[-1][2]:
+                pins[-1][2].append(parent)
+    return pins
+
+
+def pypi_simple_page(name: str) -> Completed:
+    """One project's page of PyPI's JSON Simple API, compressed in transit."""
+    return curl(
+        f"https://pypi.org/simple/{pep503(name)}/",
+        "-fsSL",
+        "--compressed",
+        "-H",
+        f"Accept: {PYPI_SIMPLE_JSON}",
+        max_time=30,
+    )
+
+
+def dist_file_version(filename: str) -> str:
+    """The version in a wheel's or an sdist's file name, lowercased; "" for any other file."""
+    if filename.endswith(".whl"):
+        parts = filename.removesuffix(".whl").split("-")
+        return parts[1].lower() if len(parts) in (5, 6) else ""
+    for suffix in _SDIST_SUFFIXES:
+        if filename.endswith(suffix):
+            name, _, version = filename.removesuffix(suffix).rpartition("-")
+            return version.lower() if name else ""
+    return ""
+
+
+def pypi_release_status(body: str, version: str) -> tuple[str, str, str | None] | None:
+    """``(status, reason, yanked)`` of one pinned release, read from its project's Simple API page.
+
+    ``status`` is the project's PEP 792 status (``active`` when the page states
+    none) and ``reason`` the text the index gives for it, or "". ``yanked`` is
+    the PEP 592 yank reason ("" when PyPI gives none) when every file of
+    ``version`` is yanked; None when one is not, or when the page lists no
+    file of it (a quarantined project lists none, and its status says why).
+    None for a body that is not a Simple API page.
+    """
+    try:
+        page = json.loads(body)
+    except ValueError:
+        return None
+    if not isinstance(page, dict) or not isinstance(page.get("files"), list):
+        return None
+    state = page.get("project-status")
+    state = state if isinstance(state, dict) else {}
+    marks = [
+        entry.get("yanked", False)
+        for entry in page["files"]
+        if isinstance(entry, dict)
+        and dist_file_version(str(entry.get("filename", ""))) == version.lower()
+    ]
+    yanked = None
+    if marks and all(mark is not False for mark in marks):
+        yanked = next((mark for mark in marks if isinstance(mark, str) and mark), "")
+    return str(state.get("status") or "active"), str(state.get("reason") or ""), yanked
+
+
+def locked_npm_packages(path: str | Path) -> list[tuple[str, str, bool]] | None:
+    """``(name, version, direct)`` for every registry package a package-lock.json (v2, v3) installs.
+
+    In lockfile order, each name and version once. ``name`` is the registry's
+    (an aliased install, ``"x": "npm:y@1.0.0"``, is ``y``), and ``direct``
+    says the root package depends on it by name. Linked workspaces, bundled
+    copies (their parent's tarball carries them), entries without a version
+    and packages resolved from anywhere but registry.npmjs.org are left out.
+    None for a missing or unreadable file, or one without the ``packages``
+    map lockfile v2 added.
+    """
+    text = read_text(path) if Path(path).is_file() else None
+    if text is None:
+        return None
+    try:
+        lock = json.loads(text)
+    except ValueError:
+        return None
+    packages = lock.get("packages") if isinstance(lock, dict) else None
+    if not isinstance(packages, dict):
+        return None
+    root = packages.get("")
+    root = root if isinstance(root, dict) else {}
+    direct: set[str] = set()
+    for section in ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies"):
+        names = root.get(section)
+        if isinstance(names, dict):
+            direct.update(names)
+    found: dict[tuple[str, str], bool] = {}
+    for key, entry in packages.items():
+        if not key or not isinstance(entry, dict) or entry.get("link") or entry.get("inBundle"):
+            continue
+        version = entry.get("version")
+        resolved = entry.get("resolved", "https://registry.npmjs.org/")
+        if not isinstance(version, str) or not version:
+            continue
+        if not isinstance(resolved, str) or not resolved.startswith("https://registry.npmjs.org/"):
+            continue
+        installed = key.rsplit("node_modules/", 1)[-1]
+        name = entry.get("name")
+        name = name if isinstance(name, str) and name else installed
+        top_level = key == f"node_modules/{installed}"
+        found[(name, version)] = found.get((name, version), False) or (
+            top_level and installed in direct
+        )
+    return [(name, version, is_direct) for (name, version), is_direct in found.items()]
+
+
+def npm_deprecation(body: str) -> str | None:
+    """The deprecation message of one npm version document, "" when it has none; None when it is not one."""
+    try:
+        document = json.loads(body)
+    except ValueError:
+        return None
+    if not isinstance(document, dict) or "version" not in document:
+        return None
+    message = document.get("deprecated")
+    if message is None or message is False or message == "":
+        return ""
+    return message if isinstance(message, str) else "deprecated"
+
+
+def chart_deprecated(text: str) -> bool | None:
+    """Whether a Chart.yaml (``helm show chart`` output) sets ``deprecated: true``; None when it is not one."""
+    try:
+        import yaml
+
+        chart = yaml.safe_load(text)
+    except Exception:
+        return None
+    if not isinstance(chart, dict) or "version" not in chart:
+        return None
+    return chart.get("deprecated") is True
+
+
+def row_text(value: str, limit: int = 160) -> str:
+    """``value`` fit for one cell of a result row: one line, no ``|``, at most ``limit`` characters."""
+    text = " ".join(value.replace("|", "/").split())
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+# ---------------------------------------------------------------------------
 # Machine-readable findings
 #
 # The Markdown report is for people. Anything that acts on the findings (a

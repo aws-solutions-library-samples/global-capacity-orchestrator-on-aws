@@ -11,6 +11,11 @@ from the root of the checkout to scan. It checks for drift across:
   in gco/stacks/default_images.json, and the digests of every image pinned by
   tag and digest
 - Helm chart versions from charts.yaml
+- deprecated pins: every requirements-lock.txt package against its PyPI
+  project status (archived, deprecated, quarantined) and a yanked release,
+  every package each owned package-lock.json installs against npm's
+  deprecation messages, and every charts.yaml chart against the
+  ``deprecated`` flag of its newest version
 - with AWS credentials: EKS add-ons, the EKS Kubernetes minor (and the per-minor
   kube-proxy pins and the minor SageMaker HyperPod supports), Aurora
   PostgreSQL, the ElastiCache Valkey major, the dashboard's Region coordinates
@@ -385,6 +390,7 @@ REPORT_ORDER = (
     "npm Packages",
     "Docker Images",
     "Helm Charts",
+    "Deprecated Packages",
     "EKS Add-ons",
     "EKS Kubernetes Version",
     "Aurora PostgreSQL Engine",
@@ -437,6 +443,7 @@ SUMMARY_LINES = (
     ("Python packages outdated: ", "Python Packages"),
     ("Docker images outdated:   ", "Docker Images"),
     ("Helm charts outdated:     ", "Helm Charts"),
+    ("Deprecated packages:      ", "Deprecated Packages"),
     ("EKS add-ons outdated:     ", "EKS Add-ons"),
     ("EKS Kubernetes version:   ", "EKS Kubernetes Version"),
     ("Aurora PostgreSQL:        ", "Aurora PostgreSQL Engine"),
@@ -545,6 +552,9 @@ class Scan:
         self.accelerator_online = ""
         self.runner_notes = Results()
         self.all_images: list[str] = []
+        #: ``(name, chart, current, latest, reference)`` of each chart the Helm
+        #: section found a newest version for, for the deprecation check.
+        self.chart_pins: list[tuple[str, str, str, str, str]] = []
         self.surfaces: dict[str, Surface] = {}
 
     # -- bookkeeping -------------------------------------------------------
@@ -966,21 +976,133 @@ class Scan:
                 )
                 continue
             if use_oci == "true":
-                latest = _helm_show_chart_version(f"{repo_url}/{chart}")
+                reference = f"{repo_url}/{chart}"
+                latest = _helm_show_chart_version(reference)
                 if not latest:
                     self.incomplete(f"Helm OCI lookup failed for {repo_url}/{chart}.")
                     continue
             else:
+                reference = f"{name}/{chart}"
                 if not lib.helm("repo", "add", name, repo_url, "--force-update").ok:
                     self.incomplete(f"Helm repository refresh failed for {name} ({repo_url}).")
                     continue
-                latest = _helm_search_version(f"{name}/{chart}")
+                latest = _helm_search_version(reference)
                 if not latest:
                     self.incomplete(f"Helm chart lookup failed for {name}/{chart}.")
                     continue
+            self.chart_pins.append((name, chart, current, latest, reference))
             if current != latest and current.removeprefix("v") != latest.removeprefix("v"):
                 say(f"  - {name} ({chart}): {current} -> {latest}")
                 surface.results.add(f"{name}|{chart}|{current}|{latest}")
+
+    # -- Deprecated packages -------------------------------------------------
+
+    def deprecated_packages(self) -> None:
+        """Pins their maintainers retired, or releases the index pulled, whether newest or not.
+
+        Every package requirements-lock.txt pins, direct or transitive, against
+        its PyPI project status (PEP 792: archived, deprecated or quarantined)
+        and whether the pinned release is yanked (PEP 592); every registry
+        package each owned npm graph's package-lock.json installs, against the
+        deprecation message npm keeps on that version; and every charts.yaml
+        chart the Helm section found a newest version of, against
+        ``deprecated: true`` in that version's Chart.yaml. A quarantined or
+        yanked pin makes the surface act-soon. A lookup that fails is
+        recorded, never read as "not deprecated".
+        """
+        surface = self.surface(
+            "Deprecated Packages", ROUTINE, "ecosystem|package|version|source|status|detail"
+        )
+        say("", "=== Checking for deprecated, archived and yanked packages ===")
+        self._deprecated_python(surface)
+        self._deprecated_npm(surface)
+        self._deprecated_charts(surface)
+        if surface.count == 0:
+            say("No locked package or pinned chart is deprecated, archived or yanked.")
+
+    @staticmethod
+    def _deprecation(surface: Surface, fields: tuple[str, str, str, str, str], detail: str) -> None:
+        """One finding, ``(ecosystem, package, version, source, status)`` and its detail."""
+        ecosystem, package, version, source, status = fields
+        detail = lib.row_text(detail)
+        say(f"  - {ecosystem} {package} {version} ({source}) is {status}: {detail}")
+        surface.results.add(f"{ecosystem}|{package}|{version}|{source}|{status}|{detail}")
+        if status in ("quarantined", "yanked"):
+            surface.urgency = ACT_SOON
+
+    def _deprecated_python(self, surface: Surface) -> None:
+        lock = "requirements-lock.txt"
+        pins = lib.locked_python_pins(lock)
+        if not pins:
+            self.incomplete(f"Could not read the pins of {lock}.")
+            return
+        direct = set(lib.extract_direct_python_deps("pyproject.toml"))
+        for name, version, parents in pins:
+            page = lib.pypi_simple_page(name)
+            status = lib.pypi_release_status(page.stdout, version) if page.ok else None
+            if status is None:
+                self.incomplete(f"PyPI project status lookup failed for {name}.")
+                continue
+            project, reason, yanked = status
+            others = [parent for parent in parents if lib.pep503(parent) != "gco-cli"]
+            source = (
+                "pyproject.toml"
+                if lib.pep503(name) in direct
+                else ("via " + ", ".join(others) if others else lock)
+            )
+            if project != "active":
+                self._deprecation(
+                    surface,
+                    ("PyPI", name, version, source, project),
+                    reason or "no reason given",
+                )
+            if yanked is not None:
+                self._deprecation(
+                    surface,
+                    ("PyPI", name, version, source, "yanked"),
+                    yanked or "no reason given",
+                )
+
+    def _deprecated_npm(self, surface: Surface) -> None:
+        dirs = lib.list_npm_package_dirs(".")
+        if not dirs:
+            self.incomplete("Could not enumerate repository-owned npm package manifests.")
+            return
+        answers: dict[tuple[str, str], str | None] = {}
+        for package_dir in dirs:
+            lockfile = Path(package_dir, "package-lock.json").as_posix()
+            packages = lib.locked_npm_packages(lockfile)
+            if packages is None:
+                self.incomplete(f"Could not read the packages of {lockfile}.")
+                continue
+            for name, version, direct in packages:
+                if (name, version) not in answers:
+                    encoded = name.replace("/", "%2F")
+                    body = lib.curl_body(f"https://registry.npmjs.org/{encoded}/{version}")
+                    answers[(name, version)] = lib.npm_deprecation(body.stdout) if body.ok else None
+                message = answers[(name, version)]
+                if message is None:
+                    self.incomplete(f"npm registry lookup failed for {name}@{version}.")
+                elif message:
+                    role = "direct" if direct else "transitive"
+                    self._deprecation(
+                        surface,
+                        ("npm", name, version, f"{lockfile}, {role}", "deprecated"),
+                        message,
+                    )
+
+    def _deprecated_charts(self, surface: Surface) -> None:
+        for name, chart, current, latest, reference in self.chart_pins:
+            shown = lib.helm("show", "chart", reference, "--version", latest)
+            deprecated = lib.chart_deprecated(shown.stdout) if shown.ok else None
+            if deprecated is None:
+                self.incomplete(f"Helm chart metadata lookup failed for {reference} {latest}.")
+            elif deprecated:
+                self._deprecation(
+                    surface,
+                    ("Helm", chart, current, f"charts.yaml: {name}", "deprecated"),
+                    f"newest version {latest} sets deprecated: true",
+                )
 
     # -- EKS add-ons -----------------------------------------------------------
 
@@ -2696,6 +2818,7 @@ class Scan:
             self.npm_packages,
             self.docker_images,
             self.helm_charts,
+            self.deprecated_packages,
             self.eks_addons,
             self.eks_kubernetes,
             self.aurora,
@@ -2906,6 +3029,7 @@ class Scan:
             ("npm Packages", self.md_npm),
             ("Docker Images", self.md_docker),
             ("Helm Charts", self.md_helm),
+            ("Deprecated Packages", self.md_deprecated),
             (
                 "EKS Add-ons",
                 lambda: _table_section(
@@ -2986,6 +3110,29 @@ class Scan:
             "",
         ]
         return "\n".join(lines) + "\n"
+
+    def md_deprecated(self) -> str:
+        rows = self.displayed(
+            "Deprecated Packages", 6, lambda f: f"{f[0]}|`{f[1]}`|{f[2]}|{f[3]}|{f[4]}|{f[5]}"
+        )
+        return _table_section(
+            "Deprecated Packages",
+            [
+                "Pins their maintainers have retired, or releases the index pulled: a PyPI",
+                "project the index marks archived, deprecated or quarantined (PEP 792), a",
+                "pinned PyPI release that is yanked (PEP 592), an npm version carrying a",
+                "deprecation message, and a chart whose newest version sets",
+                "`deprecated: true`. Replace a direct dependency (Source `pyproject.toml`,",
+                "`<lockfile>, direct` or `charts.yaml: <chart>`) with what its maintainers",
+                "name. For a transitive one (Source `via <package>` or `<lockfile>,",
+                "transitive`), bump the package that pulls it in once a release of it",
+                "drops the dependency. A quarantined project offers no files, so its pin",
+                "stops installing; a yanked release still installs from an exact pin, but",
+                "its maintainers withdrew it.",
+            ],
+            "Ecosystem|Package|Version|Source|Status|Detail",
+            rows,
+        )
 
     def md_npm(self) -> str:
         rows = self.displayed(

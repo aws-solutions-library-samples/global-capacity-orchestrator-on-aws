@@ -12,6 +12,11 @@
 #   - Docker images referenced from .github/workflows/*, K8s manifests, examples,
 #     and Helm chart values in lambda/helm-installer/charts.yaml
 #   - Helm chart versions from charts.yaml
+#   - Deprecated pins: every requirements-lock.txt package against its PyPI
+#     project status (archived, deprecated, quarantined) and a yanked
+#     release, every package each owned package-lock.json installs against
+#     npm's deprecation messages, and every charts.yaml chart against the
+#     deprecated flag of its newest version (public endpoints, no AWS creds)
 #   - EKS add-on versions from gco/stacks/regional_stack.py (requires AWS creds
 #     via OIDC; falls back gracefully when no creds are configured)
 #   - Aurora PostgreSQL engine versions (AWS creds via OIDC)
