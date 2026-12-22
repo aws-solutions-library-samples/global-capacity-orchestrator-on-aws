@@ -699,7 +699,7 @@ class TestPrometheusOperatorCrdValidation:
 
 
 def test_gateway_wrappers_keep_their_bundles_and_wait_until_established():
-    # Controller v3.7.0 detects the Gateway CRDs once, at startup.
+    # Controller v3.8.0 detects the Gateway CRDs once, at startup.
     with patch.object(helm_handler, "_apply_crd_bundles", return_value=[]) as apply:
         helm_handler._apply_gateway_crds("/tmp/kc")
     assert apply.call_args == call(

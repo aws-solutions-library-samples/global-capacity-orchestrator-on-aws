@@ -463,22 +463,24 @@ def test_load_balancer_policy_returns_fresh_partition_specific_documents() -> No
     assert "arn:aws-us-gov:" in json.dumps(first)
 
 
-def test_load_balancer_policy_is_the_upstream_v3_7_0_file() -> None:
-    """The pinned body is byte-for-byte upstream's v3.7.0 docs/install/iam_policy.json.
+def test_load_balancer_policy_is_the_upstream_v3_8_0_file() -> None:
+    """The pinned body is byte-for-byte upstream's v3.8.0 docs/install/iam_policy.json.
 
-    v3.7.0's file adds ec2:ValidateSecurityGroupQuotasForInterface, which ELB
+    v3.7.0's file added ec2:ValidateSecurityGroupQuotasForInterface, which ELB
     calls with the controller's credentials during CreateLoadBalancer
-    (kubernetes-sigs/aws-load-balancer-controller#4953); v3.4.2's file, pinned
-    before, lacked it.
+    (kubernetes-sigs/aws-load-balancer-controller#4953). v3.8.0's adds
+    secretsmanager:CreateSecret on arn:aws:secretsmanager:*:*:secret:elasticloadbalancing-nlb*,
+    the secret a Network Load Balancer creates for QUIC connection ID encryption
+    (kubernetes-sigs/aws-load-balancer-controller#5006).
     """
     import hashlib
 
     from gco.stacks import aws_load_balancer_controller_policy as policy
 
-    body = policy._AWS_LOAD_BALANCER_CONTROLLER_POLICY_V3_7_0.removeprefix("\n")
+    body = policy._AWS_LOAD_BALANCER_CONTROLLER_POLICY_V3_8_0.removeprefix("\n")
     assert (
         hashlib.sha256(body.encode()).hexdigest()
-        == "0d028fc8a4e35db73618098b3f6b9bdd2941425fde8c0e054c4f89fc6d667bb8"
+        == "9b0312b44e72f940570984b72d4f28b964dc8526cbb5ddd58033a5e8541a6b3d"
     )
     actions = {
         action
@@ -488,6 +490,7 @@ def test_load_balancer_policy_is_the_upstream_v3_7_0_file() -> None:
         )
     }
     assert "ec2:ValidateSecurityGroupQuotasForInterface" in actions
+    assert "secretsmanager:CreateSecret" in actions
 
 
 # ---------------------------------------------------------------------------

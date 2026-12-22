@@ -1,12 +1,12 @@
-"""Pinned AWS Load Balancer Controller v3.7.0 IAM policy.
+"""Pinned AWS Load Balancer Controller v3.8.0 IAM policy.
 
 The JSON body is the exact upstream ``docs/install/iam_policy.json`` from tag
-``v3.7.0``, the controller version charts.yaml pins (chart 3.7.0).
+``v3.8.0``, the controller version charts.yaml pins (chart 3.8.0).
 Only the ARN partition is substituted at synth time so the same
 policy works in every AWS partition supported by GCO.
 
 Source:
-https://github.com/kubernetes-sigs/aws-load-balancer-controller/blob/v3.7.0/docs/install/iam_policy.json
+https://github.com/kubernetes-sigs/aws-load-balancer-controller/blob/v3.8.0/docs/install/iam_policy.json
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-_AWS_LOAD_BALANCER_CONTROLLER_POLICY_V3_7_0 = r"""
+_AWS_LOAD_BALANCER_CONTROLLER_POLICY_V3_8_0 = r"""
 {
     "Version": "2012-10-17",
     "Statement": [
@@ -29,6 +29,13 @@ _AWS_LOAD_BALANCER_CONTROLLER_POLICY_V3_7_0 = r"""
                     "iam:AWSServiceName": "elasticloadbalancing.amazonaws.com"
                 }
             }
+        },
+        {
+            "Effect": "Allow",
+            "Action": [
+                "secretsmanager:CreateSecret"
+            ],
+            "Resource": "arn:aws:secretsmanager:*:*:secret:elasticloadbalancing-nlb*"
         },
         {
             "Effect": "Allow",
@@ -274,7 +281,7 @@ def aws_load_balancer_controller_policy_document(partition: str) -> dict[str, An
     """Return a fresh policy document with only ARN partitions substituted."""
     if not partition or ":" in partition:
         raise ValueError(f"Invalid AWS partition: {partition!r}")
-    document = _AWS_LOAD_BALANCER_CONTROLLER_POLICY_V3_7_0.replace("arn:aws:", f"arn:{partition}:")
+    document = _AWS_LOAD_BALANCER_CONTROLLER_POLICY_V3_8_0.replace("arn:aws:", f"arn:{partition}:")
     parsed = json.loads(document)
     if not isinstance(parsed, dict):  # pragma: no cover - pinned literal invariant
         raise RuntimeError("Pinned AWS Load Balancer Controller policy is not an object")

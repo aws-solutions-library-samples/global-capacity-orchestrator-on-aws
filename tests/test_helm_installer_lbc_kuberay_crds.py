@@ -92,7 +92,7 @@ class TestPinnedBundles:
             f"v{version}/helm/aws-load-balancer-controller/crds/crds.yaml"
         )
         assert bundle.name == f"aws-lbc-v{version}-crds"
-        assert (bundle.size, bundle.object_count, bundle.crd_count) == (70_581, 4, 4)
+        assert (bundle.size, bundle.object_count, bundle.crd_count) == (73_091, 4, 4)
         assert re.fullmatch(r"[0-9a-f]{64}", bundle.sha256)
         assert bundle.version_annotation is None
         assert bundle.match_live_schema is True

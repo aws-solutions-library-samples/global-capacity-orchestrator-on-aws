@@ -8,7 +8,7 @@
 # to enable Slurm, set "helm": { "slurm": { "enabled": true } } in cdk.json.
 # The cdk.json setting always takes precedence over the value here.
 #
-# Last updated: 2026-11-30
+# Last updated: 2026-12-22
 # Version check sources:
 #   - KEDA: https://artifacthub.io/packages/helm/kedacore/keda
 #   - OpenCost: https://github.com/opencost/opencost-helm-chart/releases
@@ -43,7 +43,7 @@ charts:
     # that under the older v1.5.0 CRD bundle). Bump this version only in
     # lockstep with PINNED_GATEWAY_CRD_BUNDLES, PINNED_LBC_CRD_BUNDLES and
     # LBC_CRDS_CHART_VERSION in lambda/helm-installer/handler.py.
-    version: "3.7.0"
+    version: "3.8.0"
     namespace: kube-system
     create_namespace: false
     # The chart's crds/ (crds.yaml with the TargetGroupBinding,

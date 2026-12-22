@@ -531,7 +531,7 @@ class ServiceRolesMixin(RegionalStackBase):
         return " " + _TRACING_EXPORT_NAG_REASON
 
     def _create_aws_load_balancer_controller_role(self) -> None:
-        """Create the controller's exact OIDC-only IRSA role and v3.7.0 policy."""
+        """Create the controller's exact OIDC-only IRSA role and v3.8.0 policy."""
         self.aws_load_balancer_controller_role = RegionalStackBase._create_irsa_role(
             self,
             "AwsLoadBalancerControllerRole",
@@ -560,12 +560,15 @@ class ServiceRolesMixin(RegionalStackBase):
                 {
                     "id": "AwsSolutions-IAM5",
                     "reason": (
-                        "This is the exact upstream AWS Load Balancer Controller v3.7.0 "
+                        "This is the exact upstream AWS Load Balancer Controller v3.8.0 "
                         "IAM policy. Its Resource::* entries cover AWS APIs that cannot "
                         "be resource-scoped, while its wildcard ARN segments are limited "
                         "to the controller's supported EC2 and ELB resource types and "
-                        "constrained by upstream cluster ownership tag conditions. The "
-                        "role trust is restricted to kube-system/aws-load-balancer-controller."
+                        "constrained by upstream cluster ownership tag conditions, and "
+                        "its one Secrets Manager statement allows only CreateSecret on "
+                        "the elasticloadbalancing-nlb* secrets a Network Load Balancer "
+                        "creates for QUIC connection ID encryption. The role trust is "
+                        "restricted to kube-system/aws-load-balancer-controller."
                     ),
                     "appliesTo": [
                         "Resource::*",
@@ -594,6 +597,10 @@ class ServiceRolesMixin(RegionalStackBase):
                         (
                             "Resource::arn:<AWS::Partition>:elasticloadbalancing:*:*:"
                             "listener/net/*/*/*"
+                        ),
+                        (
+                            "Resource::arn:<AWS::Partition>:secretsmanager:*:*:"
+                            "secret:elasticloadbalancing-nlb*"
                         ),
                     ],
                 }

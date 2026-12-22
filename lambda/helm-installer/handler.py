@@ -260,7 +260,7 @@ def _load_manifest_documents(text: str) -> list[Any]:
 
 
 PINNED_GATEWAY_CRD_BUNDLES = (
-    # Controller v3.7.0 is built against Gateway API v1.6.0 and requires the
+    # Controller v3.8.0 is built against Gateway API v1.6.0 and requires the
     # CRDs to be updated BEFORE the controller (release notes: upgrading the
     # controller first silently disables gateway reconciliation until the
     # CRDs catch up — exactly the stale-Accepted failure the 2026-08 live
@@ -279,13 +279,13 @@ PINNED_GATEWAY_CRD_BUNDLES = (
         crd_count=10,
     ),
     _PinnedManifestBundle(
-        name="aws-lbc-gateway-v3.7.0",
+        name="aws-lbc-gateway-v3.8.0",
         url=(
             "https://raw.githubusercontent.com/kubernetes-sigs/"
-            "aws-load-balancer-controller/v3.7.0/config/crd/gateway/gateway-crds.yaml"
+            "aws-load-balancer-controller/v3.8.0/config/crd/gateway/gateway-crds.yaml"
         ),
-        size=131_769,
-        sha256="e94736cb073d04622d91882626babc4c14acec4f114ec3ea22218c92a4b1515b",
+        size=138_999,
+        sha256="ed9c88bb46ff45cf593253848160447264c6b9e2f4ffcd0e241c89a92ddb5fdd",
         object_count=3,
         crd_count=3,
     ),
@@ -420,13 +420,15 @@ PINNED_JOBSET_CRD_BUNDLES = (
 # GlobalAccelerator CRDs. Helm installed crds.yaml once, so a cluster kept the
 # copy of the chart it was first deployed with: every chart GCO pinned since
 # 3.4.2 ships all four CRDs at the same versions, but 3.6.0 added the
-# TargetGroupBinding field registerTargetsWithPodAvailabilityZone and 3.7.0 the
-# GENEVE target group protocol. The installer applies chart 3.7.0's file (the
-# upstream file at the v3.7.0 tag, byte-identical) with the gateway bundles,
-# and Helm runs with ``--skip-crds``. Its CRDs keep controller-gen v0.19.0 in
-# every one of those charts, so release validation compares the live schemas
+# TargetGroupBinding field registerTargetsWithPodAvailabilityZone, 3.7.0 the
+# GENEVE target group protocol and 3.8.0 the QUIC connection ID encryption
+# fields (spec.quicCidEncryptionKeyDelivery, status.quicCidEncryption). The
+# installer applies chart 3.8.0's file (the upstream file at the v3.8.0 tag,
+# byte-identical) with the gateway bundles, and Helm runs with
+# ``--skip-crds``. Its CRDs keep controller-gen v0.19.0 in every one of those
+# charts, so release validation compares the live schemas
 # (``match_live_schema``). Bump with the chart and PINNED_GATEWAY_CRD_BUNDLES.
-LBC_CRDS_CHART_VERSION = "3.7.0"
+LBC_CRDS_CHART_VERSION = "3.8.0"
 PINNED_LBC_CRD_BUNDLES = (
     _PinnedManifestBundle(
         name=f"aws-lbc-v{LBC_CRDS_CHART_VERSION}-crds",
@@ -434,8 +436,8 @@ PINNED_LBC_CRD_BUNDLES = (
             "https://raw.githubusercontent.com/kubernetes-sigs/aws-load-balancer-controller/"
             f"v{LBC_CRDS_CHART_VERSION}/helm/aws-load-balancer-controller/crds/crds.yaml"
         ),
-        size=70_581,
-        sha256="e58313cdef2bed6d2e90eaf3b29f3281248451b3e07a7a7170bbd5b5fea39040",
+        size=73_091,
+        sha256="714de8a3ccc3985952c83f30f2b6c741d6cf2e8cc299c80073b188147a5bb1d4",
         object_count=4,
         crd_count=4,
         match_live_schema=True,
@@ -2612,7 +2614,7 @@ def _apply_crd_bundles(
 def _apply_gateway_crds(kubeconfig: str) -> list[dict[str, Any]]:
     """Apply both verified Gateway API bundles before LBC install, and wait until Established.
 
-    Controller v3.7.0 checks for the Gateway API CRDs once, at startup, and
+    Controller v3.8.0 checks for the Gateway API CRDs once, at startup, and
     runs without its Gateway support when they are missing, so they must be
     served before the chart's Helm step starts the controller.
     """
