@@ -564,11 +564,8 @@ class ServiceRolesMixin(RegionalStackBase):
                         "IAM policy. Its Resource::* entries cover AWS APIs that cannot "
                         "be resource-scoped, while its wildcard ARN segments are limited "
                         "to the controller's supported EC2 and ELB resource types and "
-                        "constrained by upstream cluster ownership tag conditions, and "
-                        "its one Secrets Manager statement allows only CreateSecret on "
-                        "the elasticloadbalancing-nlb* secrets a Network Load Balancer "
-                        "creates for QUIC connection ID encryption. The role trust is "
-                        "restricted to kube-system/aws-load-balancer-controller."
+                        "constrained by upstream cluster ownership tag conditions. The "
+                        "role trust is restricted to kube-system/aws-load-balancer-controller."
                     ),
                     "appliesTo": [
                         "Resource::*",
@@ -597,10 +594,6 @@ class ServiceRolesMixin(RegionalStackBase):
                         (
                             "Resource::arn:<AWS::Partition>:elasticloadbalancing:*:*:"
                             "listener/net/*/*/*"
-                        ),
-                        (
-                            "Resource::arn:<AWS::Partition>:secretsmanager:*:*:"
-                            "secret:elasticloadbalancing-nlb*"
                         ),
                     ],
                 }

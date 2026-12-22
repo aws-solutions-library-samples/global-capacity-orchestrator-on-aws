@@ -490,7 +490,34 @@ def test_load_balancer_policy_is_the_upstream_v3_8_0_file() -> None:
         )
     }
     assert "ec2:ValidateSecurityGroupQuotasForInterface" in actions
-    assert "secretsmanager:CreateSecret" in actions
+    # The pasted file keeps upstream's CreateSecret statement; the document
+    # GCO grants leaves it out (UNUSED_UPSTREAM_STATEMENTS).
+    assert "secretsmanager:CreateSecret" in body
+    assert not any(action.startswith("secretsmanager:") for action in actions)
+
+
+def test_load_balancer_policy_leaves_out_exactly_the_unused_upstream_statements() -> None:
+    """Only the NLB QUIC secret statement is dropped, in every partition."""
+    import json
+
+    from gco.stacks import aws_load_balancer_controller_policy as policy
+
+    for partition in ("aws", "aws-cn", "aws-us-gov"):
+        upstream = json.loads(
+            policy._AWS_LOAD_BALANCER_CONTROLLER_POLICY_V3_8_0.replace(
+                "arn:aws:", f"arn:{partition}:"
+            )
+        )["Statement"]
+        granted = policy.aws_load_balancer_controller_policy_document(partition)["Statement"]
+        dropped = [statement for statement in upstream if statement not in granted]
+        assert dropped == [
+            {
+                "Effect": "Allow",
+                "Action": ["secretsmanager:CreateSecret"],
+                "Resource": f"arn:{partition}:secretsmanager:*:*:secret:elasticloadbalancing-nlb*",
+            }
+        ]
+        assert len(granted) == len(upstream) - 1
 
 
 # ---------------------------------------------------------------------------

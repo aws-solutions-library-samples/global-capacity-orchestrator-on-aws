@@ -1,9 +1,10 @@
 """Pinned AWS Load Balancer Controller v3.8.0 IAM policy.
 
 The JSON body is the exact upstream ``docs/install/iam_policy.json`` from tag
-``v3.8.0``, the controller version charts.yaml pins (chart 3.8.0).
-Only the ARN partition is substituted at synth time so the same
-policy works in every AWS partition supported by GCO.
+``v3.8.0``, the controller version charts.yaml pins (chart 3.8.0), so a bump
+pastes the new file. At synth time the ARN partition is substituted, so the
+same policy works in every AWS partition supported by GCO, and the statements
+in :data:`UNUSED_UPSTREAM_STATEMENTS` are left out.
 
 Source:
 https://github.com/kubernetes-sigs/aws-load-balancer-controller/blob/v3.8.0/docs/install/iam_policy.json
@@ -277,12 +278,34 @@ _AWS_LOAD_BALANCER_CONTROLLER_POLICY_V3_8_0 = r"""
 """
 
 
+#: Upstream statements GCO leaves out, as (actions, resource) with the
+#: partition already substituted for ``aws``. v3.8.0 added CreateSecret on the
+#: secrets a Network Load Balancer creates for QUIC connection ID encryption
+#: (kubernetes-sigs/aws-load-balancer-controller#5006). GCO creates no Network
+#: Load Balancers, and a Secrets Manager grant must name one secret
+#: (tests/test_cdk_synthesis_matrix.py), so the statement is not granted.
+UNUSED_UPSTREAM_STATEMENTS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("secretsmanager:CreateSecret",), "secretsmanager:*:*:secret:elasticloadbalancing-nlb*"),
+)
+
+
+def _unused(statement: dict[str, Any]) -> bool:
+    actions = statement.get("Action")
+    actions = (actions,) if isinstance(actions, str) else tuple(actions or ())
+    resource = str(statement.get("Resource") or "")
+    return any(
+        actions == unused_actions and resource.split(":", 2)[-1] == unused_resource
+        for unused_actions, unused_resource in UNUSED_UPSTREAM_STATEMENTS
+    )
+
+
 def aws_load_balancer_controller_policy_document(partition: str) -> dict[str, Any]:
-    """Return a fresh policy document with only ARN partitions substituted."""
+    """Return a fresh policy document: ARN partitions substituted, unused statements left out."""
     if not partition or ":" in partition:
         raise ValueError(f"Invalid AWS partition: {partition!r}")
     document = _AWS_LOAD_BALANCER_CONTROLLER_POLICY_V3_8_0.replace("arn:aws:", f"arn:{partition}:")
     parsed = json.loads(document)
     if not isinstance(parsed, dict):  # pragma: no cover - pinned literal invariant
         raise RuntimeError("Pinned AWS Load Balancer Controller policy is not an object")
+    parsed["Statement"] = [statement for statement in parsed["Statement"] if not _unused(statement)]
     return parsed
