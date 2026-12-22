@@ -2718,14 +2718,14 @@ def test_dev_container_downloads_fail_closed_and_are_checksummed() -> None:
     for anchor in (
         'amd64) KUBECTL_SHA256="dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8"',
         'arm64) KUBECTL_SHA256="266da77a984d697e61062c7e37ddfee81b95804913ea7e564a9188a04784d871"',
-        'amd64) AWSCLI_SHA256="cee18910517b04198a454cc23c52c17181974f90f22a04b02b7d01d7935227ec"',
-        'arm64) AWSCLI_SHA256="6258377c4517a9c8faee3df3402f3b7573288576be32676cebf84faa6720dc73"',
+        'amd64) AWSCLI_SHA256="b708499fae77c88d3ba061ca06ac1b0391f2a743b5f23f1f727a78dff33b5b42"',
+        'arm64) AWSCLI_SHA256="3bcfe314760883f68a7791f9bdb1db6adc6f389f7f3c7fb5c2f0320e383983e6"',
         'amd64) DOCKER_SHA256="6813af07af22b513006ef8c5a06ce9de8e19342274fdd300999ebd11ef5501d9"',
         'arm64) DOCKER_SHA256="99b00c61e432feedd1c723fb95c9d8b639e7d46948d527346764f467611d205f"',
     ):
         assert anchor in dockerfile, anchor
     assert "ARG KUBECTL_VERSION=v1.37.4" in dockerfile
-    assert "ARG AWSCLI_VERSION=2.42.7" in dockerfile
+    assert "ARG AWSCLI_VERSION=2.44.6" in dockerfile
     assert "ARG DOCKER_VERSION=29.10.2" in dockerfile
 
     # One kubectl release, one amd64 binary: the installer Lambda pins the same.
