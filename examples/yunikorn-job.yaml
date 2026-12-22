@@ -112,7 +112,7 @@ spec:
         runAsGroup: 1000
       containers:
       - name: gpu-worker
-        image: nvidia/cuda:13.5.0-base-ubuntu24.04
+        image: nvidia/cuda:13.5.1-base-ubuntu24.04
         command: ['sh', '-c', 'nvidia-smi && sleep 30 && echo "YuniKorn GPU job done!"']
         securityContext:
           allowPrivilegeEscalation: false

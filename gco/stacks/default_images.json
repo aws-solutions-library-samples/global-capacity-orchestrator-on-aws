@@ -28,7 +28,7 @@
     },
     "cuda": {
       "repository": "nvidia/cuda",
-      "tag": "13.5.0-base-ubuntu24.04",
+      "tag": "13.5.1-base-ubuntu24.04",
       "description": "The CUDA base of the GPU example Jobs and of the client examples' GPU Job."
     },
     "neuron-monitor": {

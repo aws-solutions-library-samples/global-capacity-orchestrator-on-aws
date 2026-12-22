@@ -97,7 +97,7 @@ spec:
     spec:
       containers:
       - name: gpu-test
-        image: nvidia/cuda:13.5.0-base-ubuntu24.04
+        image: nvidia/cuda:13.5.1-base-ubuntu24.04
         command: ['sh', '-c', 'nvidia-smi && echo "GPU job completed!"']
         resources:
           limits:

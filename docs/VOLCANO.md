@@ -105,7 +105,7 @@ For GPU tasks, `limits.nvidia.com/gpu` must equal `requests.nvidia.com/gpu`:
 ```yaml
 containers:
 - name: gpu-worker
-  image: nvidia/cuda:13.5.0-base-ubuntu24.04
+  image: nvidia/cuda:13.5.1-base-ubuntu24.04
   resources:
     requests:
       cpu: "4"
