@@ -45,7 +45,7 @@ FAKE_SWITCHES = (
     "FAKE_AWS", "FAKE_AWS_ADDON", "FAKE_ADDON_MINOR", "FAKE_AWS_K8S", "FAKE_AWS_AURORA",
     "FAKE_AWS_VALKEY", "FAKE_AWS_EMR", "FAKE_EMR_DRIFT", "FAKE_AWS_BEDROCK", "FAKE_AWS_PCS",
     "FAKE_PCS_DRIFT", "FAKE_REGION_LIST", "FAKE_REGION_DETAILS", "FAKE_HYPERPOD_AMI",
-    "FAKE_AWS_PCS_AMI", "FAKE_SKOPEO", "FAKE_HELM", "FAKE_PIP", "FAKE_RUNAI_API",
+    "FAKE_AWS_PCS_AMI", "FAKE_SKOPEO", "FAKE_HELM", "FAKE_PIP", "FAKE_RUNAI_API", "FAKE_DEPRECATED",
     "FAKE_RUNNER_IMAGES", "FAKE_VERSION_PINS", "FAKE_ACCELERATOR", "FAKE_AWS_CDK",
     "GITHUB_TOKEN", "GH_TOKEN", "WORKFLOWS_DIR", "CDK_ENUM_PYTHON", "SUPPRESSION_EXPIRY_WARN_DAYS",
     "SECURITY_EPOCH_STALE_DAYS", "PCS_SLURM_EOL_WARN_DAYS", "FINDINGS_EMBED_MAX_BYTES",
@@ -214,6 +214,10 @@ def curl():
             sys.exit(0)
         yanked = "true" if not known and companions == "unhealthy" else "false"
         finish("200", f'{{"info": {{"version": "{answer("pypi", package, "1.0.0")}"}}, "urls": [{{"yanked": {yanked}}}]}}')
+    if re.fullmatch(r".*pypi\.org/simple/[^/]+/", url):
+        deprecated_pypi(url.split("pypi.org/simple/", 1)[1].rstrip("/"), reply, finish)
+    if re.fullmatch(r".*registry\.npmjs\.org/[^/]+/[0-9][^/]*", url):
+        deprecated_npm(url.split("registry.npmjs.org/", 1)[1], reply, finish)
     if re.fullmatch(r".*registry\.npmjs\.org/.*/latest", url):
         package = url.split("registry.npmjs.org/", 1)[1].removesuffix("/latest").replace("%2F", "/")
         known = catalog_get("npm", package)
@@ -288,6 +292,47 @@ def curl():
         hma_files(url, reply, finish)
     reply("404", "")
     sys.exit(0)
+
+
+def deprecated_pypi(name, reply, finish):
+    """A project's JSON Simple API page, its pinned release's file from the catalog.
+
+    Every project is active and its pin a live release; FAKE_DRIFT=1 archives
+    every project; FAKE_DEPRECATED=yanked yanks the pinned release,
+    =quarantined quarantines the project (which then lists no files),
+    =malformed answers HTML and =fail refuses.
+    """
+    mode = env("FAKE_DEPRECATED", "ok")
+    if mode == "fail":
+        reply("404", "")
+        sys.exit(22)
+    if mode == "malformed":
+        finish("200", "<html><body>not the JSON form</body></html>")
+    version = catalog_get("pylock", name)
+    yanked = "broken wheel metadata" if mode == "yanked" else False
+    files = [{"filename": f"{name}-{version}.tar.gz", "yanked": yanked}] if version else []
+    status = {"status": "active"}
+    if DRIFT:
+        status = {"status": "archived", "reason": f"moved to {name}-ng"}
+    if mode == "quarantined":
+        status, files = {"status": "quarantined"}, []
+    finish("200", json.dumps({"meta": {"api-version": "1.4"}, "name": name, "project-status": status, "files": files}))
+
+
+def deprecated_npm(path, reply, finish):
+    """One version's npm document; FAKE_DRIFT=1 deprecates every version, FAKE_DEPRECATED fails or garbles it."""
+    mode = env("FAKE_DEPRECATED", "ok")
+    if mode == "fail":
+        reply("404", "")
+        sys.exit(22)
+    if mode == "malformed":
+        finish("200", "{}")
+    encoded, version = path.rsplit("/", 1)
+    name = encoded.replace("%2F", "/")
+    document = {"name": name, "version": version}
+    if DRIFT:
+        document["deprecated"] = f"use {name}-ng instead"
+    finish("200", json.dumps(document))
 
 
 def pcs_page(reply, finish):
@@ -687,12 +732,20 @@ def helm():
         version = answer("helm", ARGS[2])
         print(f'[{{"version": "{version}"}}]' if version else "[]")
     elif command == "show chart":
-        if env("FAKE_HELM", "ok") == "oci-fails":
+        reference = ARGS[2]
+        oci = reference.startswith("oci://")
+        if oci and env("FAKE_HELM", "ok") == "oci-fails":
             sys.exit(1)
-        version = answer("helm-oci", ARGS[2])
+        mode = env("FAKE_DEPRECATED", "ok")
+        if "--version" in ARGS and mode == "fail":
+            sys.exit(1)
+        if "--version" in ARGS and mode == "malformed":
+            print("- not\n- a chart")
+            sys.exit(0)
+        version = option("--version") or answer("helm-oci" if oci else "helm", reference)
         if not version:
             sys.exit(1)
-        print(f"apiVersion: v2\nversion: {version}")
+        print(f"apiVersion: v2\nversion: {version}" + ("\ndeprecated: true" if DRIFT else ""))
 
 
 def pip():
@@ -1038,6 +1091,10 @@ def build_catalog(world_: World, root: Path, monkeypatch: pytest.MonkeyPatch) ->
             if version:
                 lines.append(f"pypi|{name}|{version}")
         lines += _direct_python_pins()
+        lines += [
+            f"pylock|{lib.pep503(name)}|{version}"
+            for name, version, _parents in lib.locked_python_pins("requirements-lock.txt")
+        ]
         installer = lib.extract_helm_installer_pins()
         kind = lib.extract_kind_pins()
         lines += [
@@ -1210,7 +1267,10 @@ dev = ["ruff==0.16.5"]
     "lambda/helm-installer/requirements.txt": "boto3==1.40.0\n",
     "package.json": '{"name": "tooling", "packageManager": "npm@12.0.2", "engines": {"node": ">=24"},\n'
     ' "devDependencies": {"aws-cdk": "2.1140.0"}}\n',
-    "package-lock.json": "{}\n",
+    "package-lock.json": '{"name": "tooling", "lockfileVersion": 3, "packages": {\n'
+    ' "": {"name": "tooling", "devDependencies": {"aws-cdk": "2.1140.0"}},\n'
+    ' "node_modules/aws-cdk": {"version": "2.1140.0", "dev": true,\n'
+    '  "resolved": "https://registry.npmjs.org/aws-cdk/-/aws-cdk-2.1140.0.tgz"}}}\n',
     ".github/dependabot.yml": 'version: 2\nupdates:\n  - package-ecosystem: "npm"\n    directory: "/"\n'
     "    schedule:\n      interval: monthly\n",
     ".github/workflows/lint.yml": """name: Lint
@@ -1596,6 +1656,8 @@ def test_a_checkout_whose_pins_are_all_current_and_consistent_scans_clean_and_co
         "every published version from the contract's minimum serves what the reader uses.",
         "PCS scripts and AMIs:     0",
         "HyperPod health agent:    0",
+        "No locked package or pinned chart is deprecated, archived or yanked.",
+        "Deprecated packages:      0",
     )
     assert "INCOMPLETE:" not in run.output
     assert (run.outputs["has_drift"], run.outputs["scan_complete"]) == ("false", "true")
@@ -1606,7 +1668,7 @@ def test_a_checkout_whose_pins_are_all_current_and_consistent_scans_clean_and_co
     assert f"Wrote findings to {run.outputs['findings_path']}" in run.output
     assert run.findings["schema"] == "gco.dependency-scan.findings/1"
     assert (run.findings["has_drift"], run.findings["scan_complete"]) == (False, True)
-    assert len(run.findings["surfaces"]) == 28
+    assert len(run.findings["surfaces"]) == 29
     assert sum(record["count"] for record in run.findings["surfaces"]) == 0
     assert not [record for record in run.findings["surfaces"] if record["skipped"] is not None]
     # Every surface was consulted through the faked tools.
@@ -1635,6 +1697,12 @@ def test_a_checkout_whose_pins_are_all_current_and_consistent_scans_clean_and_co
         r"skopeo list-tags --retry-times 3 docker://docker\.io/hadolint/hadolint",
         r"helm repo add keda https://kedacore\.github\.io/charts --force-update",
         r"helm show chart oci://registry\.k8s\.io/kueue/charts/kueue",
+        # The deprecation check reads each lock's pins and each chart's newest version.
+        r"curl https://pypi\.org/simple/boto3/$",
+        r"curl https://pypi\.org/simple/ruff/$",
+        r"curl https://registry\.npmjs\.org/aws-cdk/2\.1140\.0$",
+        r"helm show chart keda/keda --version 2\.20\.2$",
+        r"helm show chart oci://registry\.k8s\.io/kueue/charts/kueue --version 0\.19\.2$",
         r"aws eks describe-addon-versions --addon-name metrics-server --kubernetes-version 1\.37",
         # kube-proxy is pinned per minor: one lookup each.
         r"aws eks describe-addon-versions --addon-name kube-proxy --kubernetes-version 1\.37",
@@ -1680,6 +1748,13 @@ DRIFT_CONSOLE = (
     "  - cfn-lint (CFN_LINT_VERSION): 1.61.0 -> v2.61.0",
     "  - keda (keda): 2.20.2 -> 3.20.2",
     "  - kueue (kueue): 0.19.2 -> 1.19.2",
+    # Every project archived, every npm version and every newest chart deprecated.
+    "  - PyPI boto3 1.40.0 (pyproject.toml) is archived: moved to boto3-ng",
+    "  - PyPI ruff 0.16.5 (pyproject.toml) is archived: moved to ruff-ng",
+    "  - npm aws-cdk 2.1140.0 (package-lock.json, direct) is deprecated: use aws-cdk-ng instead",
+    "  - Helm keda 2.20.2 (charts.yaml: keda) is deprecated: newest version 3.20.2 sets deprecated: true",
+    "  - Helm slurm 1.2.3 (charts.yaml: slinky-slurm) is deprecated: newest version 2.2.3 sets deprecated: true",
+    "Deprecated packages:      6",
     "  - metrics-server: v0.9.0-eksbuild.7 -> v1.9.0-eksbuild.7",
     "  - vpc-cni: v1.23.0-eksbuild.1 -> v2.23.0-eksbuild.1",
     "  - coredns: v1.14.0-eksbuild.1 -> v2.14.0-eksbuild.1",
@@ -1745,7 +1820,7 @@ DRIFT_CONSOLE = (
 
 REPORT_SECTIONS = (
     "## Summary", "## Python Packages", "## npm Packages", "## Docker Images", "## Helm Charts",
-    "## EKS Add-ons", "## EKS Kubernetes Version", "## Aurora PostgreSQL Engine",
+    "## Deprecated Packages", "## EKS Add-ons", "## EKS Kubernetes Version", "## Aurora PostgreSQL Engine",
     "## ElastiCache Valkey Engine", "## Dashboard Region Coordinates", "## EMR Serverless",
     "## Bedrock Default Model", "## PCS Slurm Versions", "## PCS Lifecycle Scripts and AMIs",
     "## HyperPod Health Monitoring Agent", "## Accelerator Catalog and NodePools", "## Dockerfile.cli Pins",
@@ -1759,6 +1834,10 @@ DRIFT_REPORT = (
     "| `UV_VERSION` | 0.12.11 | 1.12.11 | — |",
     "| docker.io/library/python, public.ecr.aws/docker/library/python | 3.14.9-slim | 4.14.9-slim | 3.14.10-slim |",
     "| [Python Packages](#python-packages) | 3 update(s) | routine |",
+    "| [Deprecated Packages](#deprecated-packages) | 6 update(s) | routine |",
+    "| PyPI | `boto3` | 1.40.0 | pyproject.toml | archived | moved to boto3-ng |",
+    "| npm | `aws-cdk` | 2.1140.0 | package-lock.json, direct | deprecated | use aws-cdk-ng instead |",
+    "| Helm | `kueue` | 0.19.2 | charts.yaml: kueue | deprecated | newest version 1.19.2 sets deprecated: true |",
     "| [Ubuntu LTS Base](#ubuntu-lts-base) | 1 update(s) | informational |",
     "| [ElastiCache Valkey Engine](#elasticache-valkey-engine) | 1 update(s) | routine |",
     "| valkey | 9 | 10 |",
@@ -1852,6 +1931,16 @@ def test_one_release_newer_on_every_surface_produces_a_complete_drift_report_wit
     ]
     assert node["latest_in_line"] == "v24.21.1"
     (cdk,) = [row for row in run.surface("npm Packages")["findings"] if row["package"] == "aws-cdk"]
+    retired = run.surface("Deprecated Packages")
+    assert (retired["urgency"], retired["count"]) == ("routine", 6)
+    assert retired["findings"][2] == {
+        "ecosystem": "npm",
+        "package": "aws-cdk",
+        "version": "2.1140.0",
+        "source": "package-lock.json, direct",
+        "status": "deprecated",
+        "detail": "use aws-cdk-ng instead",
+    }
     assert (cdk["graph"], cdk["current"], cdk["latest"]) == (".", "2.1140.0", "3.1140.0")
     emr = run.surface("EMR Serverless")["findings"][0]
     assert (emr["release"], emr["current"], emr["latest"]) == (
@@ -2456,6 +2545,7 @@ EMPTY_TREE_LINES = (
     "  - build-system requires (pyproject.toml): missing or unparseable",
     "  - Lambda runtime pins: pyproject.toml: missing or unparseable, cannot verify Lambda pins",
     "INCOMPLETE: Lockfile freshness validation failed; inspect its error above.",
+    "INCOMPLETE: Could not read the pins of requirements-lock.txt.",
 )
 
 
@@ -2867,6 +2957,71 @@ def test_the_hyperpod_agent_check_reports_retired_types_and_a_moved_account_and_
         "Could not read HEALTH_MONITORING_AGENT_TAG and HEALTH_MONITORING_AGENT_ACCOUNTS from gco/hyperpod_config.py.",
         "HyperPod health agent:    (skipped)",
     )
+
+
+def test_the_deprecation_check_names_what_pulls_a_package_in_and_degrades_by_name(
+    world: World, tmp_path: Path, scan: Callable[..., ScanRun], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = make_consistent_checkout(tmp_path / "checkout")
+    # Transitive pins: one pip-compile names parents for, one it names none for.
+    write(
+        root / "requirements-lock.txt",
+        "boto3==1.40.0\n    # via gco-cli (pyproject.toml)\nruff==0.16.5\n"
+        "urllib3==2.5.0\n    # via\n    #   botocore\n    #   requests\nlonely==1.0.0\n",
+    )
+    # A second graph that locks the same aws-cdk beside a transitive package,
+    # and a third whose lock is missing.
+    write(
+        root / "tools/cdk/package.json",
+        '{"name": "cdk", "packageManager": "npm@12.0.2", "devDependencies": {"aws-cdk": "2.1140.0"}}\n',
+    )
+    write(
+        root / "tools/cdk/package-lock.json",
+        json.dumps(
+            {
+                "packages": {
+                    "": {"devDependencies": {"aws-cdk": "2.1140.0"}},
+                    "node_modules/aws-cdk": {"version": "2.1140.0"},
+                    "node_modules/aws-cdk/node_modules/left-pad": {"version": "1.3.0"},
+                }
+            }
+        ),
+    )
+    write(root / "tools/unlocked/package.json", '{"name": "unlocked", "devDependencies": {}}\n')
+    build_catalog(world, root, monkeypatch)
+    run = scan(root, FAKE_DRIFT="1")
+    assert_lines(
+        run.output,
+        "  - PyPI urllib3 2.5.0 (via botocore, requests) is archived: moved to urllib3-ng",
+        "  - PyPI lonely 1.0.0 (requirements-lock.txt) is archived: moved to lonely-ng",
+        "  - npm left-pad 1.3.0 (tools/cdk/package-lock.json, transitive) is deprecated: use left-pad-ng instead",
+        "  - npm aws-cdk 2.1140.0 (tools/cdk/package-lock.json, direct) is deprecated: use aws-cdk-ng instead",
+        "INCOMPLETE: Could not read the packages of tools/unlocked/package-lock.json.",
+    )
+    # A package two graphs lock at one version is looked up once.
+    assert run.called(r"curl https://registry\.npmjs\.org/aws-cdk/2\.1140\.0$") == 1
+    # A yanked or quarantined pin makes the surface act soon.
+    for mode, line in (
+        ("yanked", "  - PyPI boto3 1.40.0 (pyproject.toml) is yanked: broken wheel metadata"),
+        ("quarantined", "  - PyPI ruff 0.16.5 (pyproject.toml) is quarantined: no reason given"),
+    ):
+        run = scan(root, FAKE_DEPRECATED=mode)
+        assert line in run.output, mode
+        assert run.surface("Deprecated Packages")["urgency"] == "act soon", mode
+        assert (
+            "| [Deprecated Packages](#deprecated-packages) | 4 update(s) | act soon |" in run.report
+        )
+    # Answers that fail or are not what they claim are incomplete lookups.
+    for mode in ("fail", "malformed"):
+        run = scan(root, FAKE_DEPRECATED=mode)
+        assert_lines(
+            run.output,
+            "INCOMPLETE: PyPI project status lookup failed for boto3.",
+            "INCOMPLETE: npm registry lookup failed for aws-cdk@2.1140.0.",
+            "INCOMPLETE: Helm chart metadata lookup failed for keda/keda 2.20.2.",
+            "INCOMPLETE: Helm chart metadata lookup failed for oci://registry.k8s.io/kueue/charts/kueue 0.19.2.",
+        )
+        assert "Deprecated packages:      0" in run.output, mode
 
 
 MINOR_BUILDS = r"aws eks describe-addon-versions --addon-name {name} --kubernetes-version 1\.36 --query addons\[0\]\.addonVersions\[\]\.addonVersion"
