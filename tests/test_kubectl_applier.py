@@ -4021,7 +4021,7 @@ class TestQueueingCustomObjectMapConsistency:
         """Every object a {{HYPERPOD_ENABLED}} manifest applies is pruned on disable.
 
         The base key covers the aws-hyperpod namespace, the three identities'
-        RBAC and the health-monitoring agent DaemonSets; the post-Helm key
+        RBAC and the three health-monitoring agent DaemonSets; the post-Helm key
         covers the Kueue topology, which also carries the Kueue gate.
         """
         inventory = handler_module._FEATURE_RESOURCE_INVENTORY
@@ -4035,7 +4035,7 @@ class TestQueueingCustomObjectMapConsistency:
         # Workloads before their ServiceAccount, bindings before roles, the
         # fixed-name namespace last.
         kinds = [kind for _api, kind, _ns, _name in base]
-        assert kinds[:2] == ["DaemonSet", "DaemonSet"]
+        assert kinds[:3] == ["DaemonSet", "DaemonSet", "DaemonSet"]
         assert kinds[-1] == "Namespace"
         for binding_index, (_api, kind, _ns, name) in enumerate(base):
             if kind != "ClusterRoleBinding":
@@ -4052,6 +4052,62 @@ class TestQueueingCustomObjectMapConsistency:
             "ClusterQueue",
             "ResourceFlavor",
         ]
+
+    def test_health_monitoring_agents_cover_every_hyperpod_node_once(self) -> None:
+        """One agent DaemonSet per HyperPod node class, each hardened as the header says.
+
+        HyperPod's chart (agent 1.0.3557.0 on) runs the agent on NVIDIA types,
+        on Neuron types and on every other HyperPod type; the third
+        DaemonSet's NotIn list must be exactly the other two lists, or a node
+        runs two agents or none. All three share the host network and PID
+        namespaces for the agent's node checker and keep the rest locked down.
+        """
+        path = (
+            Path(__file__).parent.parent
+            / "lambda"
+            / "kubectl-applier-simple"
+            / "manifests"
+            / "51-hyperpod-health-monitoring-agent.yaml"
+        )
+        daemonsets = {
+            doc["metadata"]["name"]: doc for doc in yaml.safe_load_all(path.read_text("utf-8"))
+        }
+        assert list(daemonsets) == [
+            "health-monitoring-agent",
+            "health-monitoring-agent-non-nvidia",
+            "health-monitoring-agent-non-accelerated",
+        ]
+
+        def terms(name: str) -> dict[str, tuple[str, list[str]]]:
+            spec = daemonsets[name]["spec"]["template"]["spec"]
+            (term,) = spec["affinity"]["nodeAffinity"][
+                "requiredDuringSchedulingIgnoredDuringExecution"
+            ]["nodeSelectorTerms"]
+            return {e["key"]: (e["operator"], e["values"]) for e in term["matchExpressions"]}
+
+        nvidia = terms("health-monitoring-agent")
+        neuron = terms("health-monitoring-agent-non-nvidia")
+        other = terms("health-monitoring-agent-non-accelerated")
+        for selector in (nvidia, neuron, other):
+            assert selector["gco.aws/capacity-provider"] == ("In", ["hyperpod"])
+        assert nvidia["node.kubernetes.io/instance-type"][0] == "In"
+        assert neuron["node.kubernetes.io/instance-type"][0] == "In"
+        nvidia_types = nvidia["node.kubernetes.io/instance-type"][1]
+        neuron_types = neuron["node.kubernetes.io/instance-type"][1]
+        assert not set(nvidia_types) & set(neuron_types)
+        assert other["node.kubernetes.io/instance-type"] == ("NotIn", nvidia_types + neuron_types)
+
+        for name, daemonset in daemonsets.items():
+            pod = daemonset["spec"]["template"]["spec"]
+            assert pod["hostNetwork"] is True and pod["hostPID"] is True, name
+            assert pod["securityContext"]["runAsNonRoot"] is True, name
+            (container,) = pod["containers"]
+            assert container["image"] == "{{HYPERPOD_HMA_IMAGE}}", name
+            hardening = container["securityContext"]
+            assert hardening["allowPrivilegeEscalation"] is False, name
+            assert hardening["readOnlyRootFilesystem"] is True, name
+            assert hardening["capabilities"] == {"drop": ["ALL"]}, name
+            assert "privileged" not in hardening, name
 
     def test_pcs_prune_inventory_matches_the_gated_manifest(self, handler_module) -> None:
         """The API's egress policy to the PCS controller is pruned when PCS is disabled."""

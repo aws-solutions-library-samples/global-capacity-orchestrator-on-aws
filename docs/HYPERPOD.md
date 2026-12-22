@@ -321,7 +321,13 @@ nodes that ran a job (see [How work reaches HyperPod nodes](#how-work-reaches-hy
   cluster group), never a CIDR.
 - The health-monitoring agent runs non-root with every capability dropped,
   a read-only root filesystem and `RuntimeDefault` seccomp; its host `/var/log`,
-  `/dev/kmsg` and `/etc/localtime` mounts are the agent's contract.
+  `/dev/kmsg` and `/etc/localtime` mounts are the agent's contract, and so are
+  the node's network and PID namespaces, which its node checker uses (since
+  agent 1.0.3557.0) to read the host's network interfaces and the VPC CNI's
+  introspection endpoint and to find the `aws-k8s-agent` process.
+- Three agent DaemonSets cover every HyperPod node once: one for the NVIDIA
+  instance types, one for the Trainium and Inferentia types, and one for any
+  other type (CPU-only instance groups).
 - The `aws-hyperpod` namespace is labelled for the `privileged` Pod Security
   level because of those mounts; nothing else runs there.
 - The agent manifest is a copy of the HyperPod team's chart
@@ -336,9 +342,12 @@ nodes that ran a job (see [How work reaches HyperPod nodes](#how-work-reaches-hy
 ## Live release validation
 
 Every release run deploys HyperPod through the run-scoped `hyperpod_overrides`
-context (one `ml.g4dn.xlarge` instance group, deep health checks off) and the `hyperpod` action proves
-it end to end: SageMaker describes the cluster `InService` with the instance
-group at its target count and its instance `Running`, a Job submitted through
+context (an `ml.g4dn.xlarge` and an `ml.m5.xlarge` instance group of one instance each, deep health checks off) and the `hyperpod` action proves
+it end to end: SageMaker describes the cluster `InService` with every instance
+group at its target count and every instance `Running`, each node runs the
+health-monitoring agent its instance type selects (the NVIDIA DaemonSet on the
+GPU node, the non-accelerated one on the CPU node), `Ready` with no restarts,
+a Job submitted through
 the GCO API to the `gco-hyperpod` queue and requesting one GPU completes, and
 the jobs API's placement report puts its pod on a `hyperpod` node. The account
 preflight runs first, and the final inventory counts HyperPod clusters as a

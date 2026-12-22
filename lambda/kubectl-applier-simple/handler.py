@@ -1095,6 +1095,7 @@ _FEATURE_RESOURCE_INVENTORY: dict[
     ("{{HYPERPOD_ENABLED}}", False): (
         ("apps/v1", "DaemonSet", "aws-hyperpod", "health-monitoring-agent"),
         ("apps/v1", "DaemonSet", "aws-hyperpod", "health-monitoring-agent-non-nvidia"),
+        ("apps/v1", "DaemonSet", "aws-hyperpod", "health-monitoring-agent-non-accelerated"),
         ("rbac.authorization.k8s.io/v1", "ClusterRoleBinding", None, "health-monitoring-agent"),
         ("rbac.authorization.k8s.io/v1", "ClusterRole", None, "health-monitoring-agent"),
         ("v1", "ServiceAccount", "aws-hyperpod", "health-monitoring-agent"),

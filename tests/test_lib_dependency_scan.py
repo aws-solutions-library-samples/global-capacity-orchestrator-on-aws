@@ -3935,6 +3935,7 @@ def test_the_committed_agent_manifest_splits_gpu_and_neuron_types(in_repo: Path)
     assert lib.extract_hma_daemonsets(HMA_MANIFEST) == [
         "health-monitoring-agent",
         "health-monitoring-agent-non-nvidia",
+        "health-monitoring-agent-non-accelerated",
     ]
 
 

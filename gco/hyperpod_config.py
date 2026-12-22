@@ -92,7 +92,7 @@ JOB_AUTO_RESTART_NAME = "job-auto-restart"
 #: (account differs by Region; the tag is one pin). Source: the "Supported
 #: Regions and their ECR URIs" table in aws/sagemaker-hyperpod-cli's
 #: helm_chart/readme.md. A Region missing here cannot enable HyperPod.
-HEALTH_MONITORING_AGENT_TAG = "1.0.2710.0_1.0.501.0"
+HEALTH_MONITORING_AGENT_TAG = "1.0.3557.0_1.0.529.0"
 HEALTH_MONITORING_AGENT_ACCOUNTS: Mapping[str, str] = {
     "us-east-1": "767398015722",
     "us-west-2": "905418368575",
