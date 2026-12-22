@@ -34,6 +34,12 @@ from the root of the checkout to scan. It checks for drift across:
   management), base-image security epochs, suppression expiries, lockfile
   freshness and the accelerator catalog's NodePool policy
 
+A row whose offered version a deliberate hold in
+``.github/config/dependency-holds.yaml`` covers is reported in a held table
+instead of as drift. A hold past its ``review_by`` date stops applying, and
+the Dependency Holds surface reports it, a malformed entry and a hold no row
+matched.
+
 The Markdown report and the machine-readable findings document are written to
 temporary files, and ``$GITHUB_OUTPUT`` receives ``has_drift``,
 ``scan_complete``, ``findings_path`` and (with drift) ``report_path`` so the
@@ -147,6 +153,10 @@ class Surface:
     skip: str = ""
     #: The Python surface counts JSON entries, not result rows.
     fixed_count: int | None = None
+    #: Rows a hold covers, each with its hold: reported, never counted.
+    held: list[tuple[str, lib.Hold]] = field(default_factory=list)
+    #: Rows that stay drift although a hold covers one version they offer.
+    noted: list[tuple[str, lib.Hold]] = field(default_factory=list)
 
     @property
     def count(self) -> int:
@@ -415,6 +425,7 @@ REPORT_ORDER = (
     "Base-image Security Epochs",
     "Suppression Expiries",
     "Lockfile Freshness",
+    "Dependency Holds",
 )
 
 #: The sections that can be skipped, each skip making the scan incomplete
@@ -441,6 +452,7 @@ COMPLETENESS_SKIPS = (
 #: The console summary: label (padded to one column) and surface.
 SUMMARY_LINES = (
     ("Python packages outdated: ", "Python Packages"),
+    ("npm packages outdated:    ", "npm Packages"),
     ("Docker images outdated:   ", "Docker Images"),
     ("Helm charts outdated:     ", "Helm Charts"),
     ("Deprecated packages:      ", "Deprecated Packages"),
@@ -468,6 +480,7 @@ SUMMARY_LINES = (
     ("Base-image epochs:        ", "Base-image Security Epochs"),
     ("Suppression expiries:     ", "Suppression Expiries"),
     ("Lockfile freshness:       ", "Lockfile Freshness"),
+    ("Dependency holds:         ", "Dependency Holds"),
 )
 
 #: The job summary's skip notes for a scan with no drift, in order; the online
@@ -532,6 +545,34 @@ SKIPPED_BLOCK_LABELS = (
     ("NVIDIA Run:ai API", "NVIDIA Run:ai API"),
 )
 
+#: The row columns that offer a version, the ones a hold can cover.
+OFFER_COLUMNS = ("latest", "latest_in_line", "upstream")
+
+#: The surfaces whose rows offer a version: the surfaces a hold may name.
+HOLDABLE_SURFACES = (
+    "Python Packages",
+    "npm Packages",
+    "Docker Images",
+    "Helm Charts",
+    "EKS Add-ons",
+    "EKS Kubernetes Version",
+    "Aurora PostgreSQL Engine",
+    "ElastiCache Valkey Engine",
+    "EMR Serverless",
+    "Bedrock Default Model",
+    "PCS Slurm Versions",
+    "PCS Lifecycle Scripts and AMIs",
+    "HyperPod Health Monitoring Agent",
+    "Dockerfile.cli Pins",
+    "GCO Autopilot Pins",
+    "Pre-commit Hooks",
+    "CDK Enum Constants",
+    "Python Release",
+    "Ubuntu LTS Base",
+    "Runner Images",
+    "CI Tooling",
+)
+
 
 class Scan:
     """One run of the scan: the sections in report order, then the summary and the outputs."""
@@ -556,6 +597,13 @@ class Scan:
         #: section found a newest version for, for the deprecation check.
         self.chart_pins: list[tuple[str, str, str, str, str]] = []
         self.surfaces: dict[str, Surface] = {}
+        #: The registry holds in force, read on first use (None until then).
+        self.holds: list[lib.Hold] | None = None
+        #: Why registry entries are not holds, and holds past their review date (with the days since).
+        self.hold_problems: list[str] = []
+        self.expired_holds: list[tuple[lib.Hold, int]] = []
+        #: The registry holds some row matched, which are therefore not stale.
+        self.matched_holds: set[lib.Hold] = set()
 
     # -- bookkeeping -------------------------------------------------------
 
@@ -594,6 +642,138 @@ class Scan:
     def aws_credentials(self) -> bool:
         """The credential preflight every AWS-backed section repeats."""
         return lib.run_tool(["aws", "sts", "get-caller-identity"]).ok
+
+    # -- deliberate holds ----------------------------------------------------
+
+    def registry_holds(self, title: str) -> list[lib.Hold]:
+        """The registry holds in force for one surface; the registry is read on first use.
+
+        A hold whose ``review_by`` date has passed stops applying, so its rows
+        count as drift again, and the Dependency Holds surface says so, beside
+        the entries that are not holds. "Today" is the local date the
+        suppression expiries count from.
+        """
+        if self.holds is None:
+            holds, self.hold_problems = lib.load_dependency_holds()
+            self.holds = []
+            for hold in holds:
+                days_left = days_between(hold.review_by, until=True) or 0
+                if days_left < 0:
+                    self.expired_holds.append((hold, -days_left))
+                else:
+                    self.holds.append(hold)
+        return [hold for hold in self.holds if hold.surface == title]
+
+    def hold_for(
+        self, title: str, subject: str, offered: Sequence[str]
+    ) -> tuple[lib.Hold | None, bool]:
+        """The registry hold covering a version one row offers, and whether it covers every one.
+
+        A row left with nothing to offer is held; one that still offers a
+        version no hold covers (a takeable patch in its line) stays drift,
+        with the hold noted.
+        """
+        for hold in self.registry_holds(title):
+            covered = [version for version in offered if hold.covers(version)]
+            if hold.subject == subject and covered:
+                self.matched_holds.add(hold)
+                return hold, len(covered) == len(offered)
+        return None, False
+
+    def apply_holds(self) -> None:
+        """Take every row a registry hold covers out of its surface's drift, once every section ran."""
+        for title in HOLDABLE_SURFACES:
+            surface = self.surfaces.get(title)
+            if surface is None or not self.registry_holds(title):
+                continue
+            if title == "Python Packages":
+                self._hold_python(surface)
+                continue
+            columns = surface.keys.split("|")
+            kept = []
+            for line in surface.results.records():
+                row = lib.findings_rows(surface.keys, [line])[0]
+                offered = [row[name] for name in columns if name in OFFER_COLUMNS and row[name]]
+                hold, whole = self.hold_for(title, row[columns[0]], offered)
+                if hold is None:
+                    kept.append(line)
+                    continue
+                say(f"  {title}: {row[columns[0]]} {', '.join(offered)} is held ({hold.version})")
+                if whole:
+                    surface.held.append((line, hold))
+                else:
+                    surface.noted.append((line, hold))
+                    kept.append(line)
+            surface.results = Results("".join(f"{line}\n" for line in kept))
+
+    def _hold_python(self, surface: Surface) -> None:
+        """The Python rows a hold covers leave ``python_outdated`` and the surface's count."""
+        kept: list[Any] = []
+        for entry in self.python_outdated or []:
+            if isinstance(entry, dict):
+                name, current, latest = (
+                    jq_interpolate(entry.get(key)) for key in ("name", "version", "latest_version")
+                )
+                hold, _ = self.hold_for("Python Packages", name, [latest])
+                if hold is not None:
+                    say(f"  Python Packages: {name} {latest} is held ({hold.version})")
+                    surface.held.append((f"{name}|{current}|{latest}", hold))
+                    continue
+            kept.append(entry)
+        self.python_outdated = kept
+        surface.fixed_count = len(kept)
+
+    def dependency_holds(self) -> None:
+        """The hold registry itself: entries that are not holds, holds past their review date, holds no row matched.
+
+        Runs last, once the holds are applied. A hold is judged stale only
+        when its surface ran on a scan in which no section was skipped and no
+        lookup failed, because a row can be missing for either reason too. A
+        hold naming a surface whose rows offer no version never applies,
+        whatever the scan.
+        """
+        surface = self.surface(
+            "Dependency Holds", ROUTINE, "surface|subject|version|review_by|finding|action"
+        )
+        say("", "=== Checking dependency holds ===")
+        self.registry_holds("")
+        for problem in self.hold_problems:
+            say(f"  - {lib.DEPENDENCY_HOLDS}: {problem}")
+            surface.results.add(
+                f"||||{lib.DEPENDENCY_HOLDS}: {problem}|fix the entry; until then it holds nothing"
+            )
+        for hold, days in self.expired_holds:
+            say(
+                f"  - {hold.surface}: the hold of {hold.subject} {hold.version} expired on {hold.review_by}"
+            )
+            surface.results.add(
+                f"{hold.surface}|{hold.subject}|{hold.version}|{hold.review_by}|"
+                f"review date passed {days} day(s) ago, so the hold no longer applies|"
+                "re-check it, then take the bump or extend review_by with fresh evidence"
+            )
+        complete = not self.reasons and not self.accelerator_skip
+        complete = complete and not any(
+            self.surfaces[title].skip for title in COMPLETENESS_SKIPS if title in self.surfaces
+        )
+        for hold in self.holds or []:
+            if hold in self.matched_holds:
+                continue
+            if hold.surface not in HOLDABLE_SURFACES:
+                finding = "names no surface whose rows offer a version"
+                action = "name a surface of the summary table whose rows offer a version, or remove the hold"
+            elif complete and hold.surface in self.surfaces:
+                finding = "matches no row of the scan"
+                action = "remove the hold: the bump landed, or the row's subject or version changed"
+            else:
+                continue
+            say(f"  - {hold.surface}: the hold of {hold.subject} {hold.version} {finding}")
+            surface.results.add(
+                f"{hold.surface}|{hold.subject}|{hold.version}|{hold.review_by}|{finding}|{action}"
+            )
+
+    def hold_counts(self, surface: Surface) -> list[str]:
+        """``["2 held"]``: what a surface does not count as drift, for the summaries."""
+        return [f"{len(surface.held)} held"] if surface.held else []
 
     # -- Python packages -----------------------------------------------------
 
@@ -2856,6 +3036,8 @@ class Scan:
             self.accelerator_catalog,
         ):
             section()
+        self.apply_holds()
+        self.dependency_holds()
         self.print_summary()
         complete = lib.dependency_scan_is_complete(
             lib.text_lines(self.reasons),
@@ -2899,12 +3081,21 @@ class Scan:
             elif surface.skip and title in COMPLETENESS_SKIPS:
                 say(f"{label}(skipped)")
             else:
-                say(f"{label}{surface.count}")
+                notes = ", ".join(self.hold_counts(surface))
+                say(f"{label}{surface.count}" + (f" ({notes})" if notes else ""))
         say(f"Incomplete lookups:       {sum(1 for reason in self.unique_reasons() if reason)}")
+        say(f"Held updates:             {sum(len(s.held) for s in self.surfaces.values())}")
 
     def findings_record(self, title: str) -> dict[str, Any]:
         """One surface record of the findings document, its rows keyed by column."""
         surface = self.surfaces[title]
+        # Held rows are not findings: they ride beside them, each with its hold.
+        extra: dict[str, Any] = {
+            "held": [
+                {**self.keyed_row(title, line), "hold": hold.record()}
+                for line, hold in surface.held
+            ]
+        }
         if title == "Python Packages":
             findings: Any = [
                 {
@@ -2915,31 +3106,37 @@ class Scan:
                 for entry in (self.python_outdated or [])
                 if isinstance(entry, dict)
             ]
-        elif title == "Docker Images":
-            findings = [
-                {
-                    **row,
-                    "spellings": [row["image"]]
-                    if row["spellings"] == ""
-                    else row["spellings"].split(", "),
-                }
-                for row in lib.findings_rows(surface.keys, surface.results.records())
-            ]
         elif title == "Accelerator Catalog and NodePools":
-            return lib.findings_surface(
-                title,
-                surface.urgency,
-                surface.count,
-                surface.skip,
-                [],
-                {
-                    "offline_report_markdown": self.accelerator_offline,
-                    "online_report_markdown": self.accelerator_online,
-                },
-            )
+            extra = {
+                "offline_report_markdown": self.accelerator_offline,
+                "online_report_markdown": self.accelerator_online,
+                **extra,
+            }
+            findings = []
         else:
-            findings = lib.findings_rows(surface.keys, surface.results.records())
-        return lib.findings_surface(title, surface.urgency, surface.count, surface.skip, findings)
+            noted = dict(surface.noted)
+            findings = []
+            for line in surface.results.records():
+                row = self.keyed_row(title, line)
+                if line in noted:
+                    row["hold"] = noted[line].record()
+                findings.append(row)
+        return lib.findings_surface(
+            title, surface.urgency, surface.count, surface.skip, findings, extra
+        )
+
+    def keyed_row(self, title: str, line: str) -> dict[str, Any]:
+        """One result row keyed by its surface's columns, as the findings document has it.
+
+        A Docker Images row's ``spellings`` is the list of every spelling the
+        tree uses for the image.
+        """
+        row: dict[str, Any] = lib.findings_rows(self.surfaces[title].keys, [line])[0]
+        if title == "Docker Images":
+            row["spellings"] = (
+                [row["image"]] if row["spellings"] == "" else row["spellings"].split(", ")
+            )
+        return row
 
     def all_clear(self, complete: bool, findings_path: Path) -> None:
         """No drift: say so (or that the scan is incomplete), with every skip named."""
@@ -2953,15 +3150,23 @@ class Scan:
         if self.reasons:
             notes.append(f"Incomplete checks: {self.joined_reasons()}")
         skip_notes = "; ".join(notes)
+        held = sum(len(surface.held) for surface in self.surfaces.values())
         message = (
             "All dependencies are up to date."
             if complete
             else "No drift was found in completed checks, but the scan is incomplete."
         )
+        if complete and held:
+            message = f"All dependencies are up to date, apart from {held} held update(s)."
         say(message)
         summary = f"# Dependency Update Report\n\n{message}\n"
         if skip_notes:
             summary += f"\n_Incomplete or skipped checks: {skip_notes}_\n"
+        # The rolling issue closes on a run like this one, so the held rows
+        # are named where the run is read: the job summary.
+        held_section = self.held_section()
+        if held_section:
+            summary += f"\n{held_section}"
         append_output("GITHUB_STEP_SUMMARY", summary)
         append_output(
             "GITHUB_OUTPUT",
@@ -3014,23 +3219,84 @@ class Scan:
         for title, render in self.section_renderers():
             if self.surfaces[title].count > 0:
                 text += render()
+        text += self.held_section()
         text += "\n".join([*self.skipped_block(), *self.action_required(findings_path)]) + "\n"
         return text
+
+    def held_section(self) -> str:
+        """``## Held Updates``: each row a hold covers, then the drift rows that sit beside one; "" for none."""
+        held = [
+            (title, line, hold)
+            for title in REPORT_ORDER
+            for line, hold in self.surfaces[title].held
+        ]
+        noted = [
+            (title, line, hold)
+            for title in REPORT_ORDER
+            for line, hold in self.surfaces[title].noted
+        ]
+        if not held and not noted:
+            return ""
+        lines = [
+            "## Held Updates",
+            "",
+            "Newer versions the scan found and does not count as drift, because a",
+            "deliberate hold from `.github/config/dependency-holds.yaml` covers them",
+            "until its review date. When a hold's reason has cleared, take the bump and",
+            "remove the hold; to keep one past its review date, extend `review_by` with",
+            "fresh evidence.",
+            "",
+        ]
+        if held:
+            rows = [self._held_row(title, line, hold) for title, line, hold in held]
+            header = "Surface|Subject|Current|Held version|Reason|Review by"
+            lines += [*emit_md_table(header, rows), ""]
+        for title, line, hold in noted:
+            row = self.keyed_row(title, line)
+            columns = list(row)
+            free = ", ".join(
+                row[name]
+                for name in columns
+                if name in OFFER_COLUMNS and row[name] and not hold.covers(row[name])
+            )
+            lines.append(
+                f"- {title} `{row[columns[0]]}`: {hold.version} is held, but the row also offers"
+                f" {free}, which no hold covers, so it stays in its section above."
+            )
+        if noted:
+            lines.append("")
+        return "\n".join(lines) + "\n"
+
+    def _held_row(self, title: str, line: str, hold: lib.Hold) -> str:
+        """One row of the held table: surface, subject, current, held version, reason, review date."""
+        row = self.keyed_row(title, line)
+        columns = list(row)
+        offered = ", ".join(row[name] for name in columns if name in OFFER_COLUMNS and row[name])
+        reason = f"{hold.reason} {hold.clears_when}"
+        if hold.docs:
+            reason += f" See [{hold.docs}](../blob/main/{hold.docs})."
+        return (
+            f"{title}|`{row[columns[0]]}`|{row['current']}|{hold.version} (offered: {offered})|"
+            f"{lib.row_text(reason, 600)}|{hold.review_by or 're-checked on every run'}"
+        )
 
     def summary_row(self, title: str, complete: bool) -> str:
         """One row of the top-of-report table; a surface with drift links to its section."""
         surface = self.surfaces[title]
         label, urgency, shown = "up to date", "—", title
+        notes = ", ".join(self.hold_counts(surface))
         if surface.skip:
             label = "skipped"
         elif surface.count > 0:
             label, urgency, shown = (
-                f"{surface.count} update(s)",
+                f"{surface.count} update(s)" + (f", {notes}" if notes else ""),
                 surface.urgency,
                 f"[{title}](#{md_anchor(title)})",
             )
         elif not complete:
-            label = "no drift found (incomplete scan)"
+            label = "no drift found (incomplete scan)" + (f", {notes}" if notes else "")
+        elif notes:
+            label = notes
         return f"| {shown} | {label} | {urgency} |"
 
     def section_renderers(self) -> list[tuple[str, Callable[[], str]]]:
@@ -3082,6 +3348,7 @@ class Scan:
             ("Version Consistency", self.md_consistency),
             ("Base-image Security Epochs", self.md_epochs),
             ("Suppression Expiries", self.md_suppressions),
+            ("Dependency Holds", self.md_dependency_holds),
             (
                 "Lockfile Freshness",
                 lambda: _table_section(
@@ -3445,10 +3712,11 @@ class Scan:
         ]
         release_lines = lib.text_lines(self.surfaces["Python Release"].results.text)
         latest = lib.cut_field(release_lines[0], 3) if release_lines else ""
+        enums = self.surfaces["CDK Enum Constants"]
         enum = next(
             (
                 [*line.split("|"), "", "", ""][3]
-                for line in lib.text_lines(self.surfaces["CDK Enum Constants"].results.text)
+                for line in [*lib.text_lines(enums.results.text), *(row for row, _ in enums.held)]
                 if line.split("|")[0] == "LAMBDA_PYTHON_RUNTIME"
             ),
             "",
@@ -3570,6 +3838,20 @@ class Scan:
             rows,
         )
 
+    def md_dependency_holds(self) -> str:
+        return _table_section(
+            "Dependency Holds",
+            [
+                "Entries of `.github/config/dependency-holds.yaml` that need an edit: one",
+                "that is not a valid hold (it holds nothing until it is fixed), a hold past",
+                "its `review_by` date (it no longer applies, so its rows are drift again",
+                "above), and a hold that matched no row of a complete scan. See",
+                "[docs/MAINTENANCE.md](../blob/main/docs/MAINTENANCE.md#holding-a-dependency-back).",
+            ],
+            "Surface|Subject|Held version|Review by|Finding|Action",
+            self.rows("Dependency Holds"),
+        )
+
     def md_suppressions(self) -> str:
         rows = self.displayed(
             "Suppression Expiries", 4, lambda f: f"`{f[0]}`|`{f[1]}`|{f[2]}|{f[3]}"
@@ -3621,6 +3903,8 @@ class Scan:
             "4. Regenerate `requirements-lock.txt` if Python deps changed",
             "5. Reconcile any **Version Consistency** rows so every copy of a pin agrees",
             "6. Run tests locally to verify compatibility, then open a PR",
+            "7. To leave a row on purpose, record why in `docs/MAINTENANCE.md` and add a hold",
+            "   with a review date to `.github/config/dependency-holds.yaml`",
             "",
             "The findings below are the same report as JSON, for a script or an agent",
             "session that acts on them: `gco deps scan -o json` returns the document",

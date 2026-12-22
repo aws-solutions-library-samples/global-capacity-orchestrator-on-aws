@@ -1671,7 +1671,7 @@ def test_a_checkout_whose_pins_are_all_current_and_consistent_scans_clean_and_co
     assert f"Wrote findings to {run.outputs['findings_path']}" in run.output
     assert run.findings["schema"] == "gco.dependency-scan.findings/1"
     assert (run.findings["has_drift"], run.findings["scan_complete"]) == (False, True)
-    assert len(run.findings["surfaces"]) == 29
+    assert len(run.findings["surfaces"]) == 30
     assert sum(record["count"] for record in run.findings["surfaces"]) == 0
     assert not [record for record in run.findings["surfaces"] if record["skipped"] is not None]
     # Every surface was consulted through the faked tools.
@@ -1912,7 +1912,7 @@ def test_one_release_newer_on_every_surface_produces_a_complete_drift_report_wit
         [],
     )
     assert findings["surfaces"][0]["surface"] == "Python Packages"
-    assert findings["surfaces"][-1]["surface"] == "Lockfile Freshness"
+    assert findings["surfaces"][-1]["surface"] == "Dependency Holds"
     python = run.surface("Python Packages")
     assert python["count"] == 3 and sorted(python["findings"][0]) == ["current", "latest", "name"]
     docker = [
@@ -3766,3 +3766,212 @@ def test_a_lockfile_check_that_crashes_is_an_incomplete_lookup_with_its_tracebac
     err = capfd.readouterr().err
     assert "RuntimeError: lockfile parser bug" in err
     assert "INCOMPLETE: Lockfile freshness validation failed; inspect its error above." in err
+
+
+# ── deliberate holds ────────────────────────────────────────────────────────
+
+
+def hold_entry(surface: str, subject: str, version: str, review_by: str = "2999-01-01") -> str:
+    """One entry of a hold registry, as the YAML file lists it."""
+    return (
+        f"  - surface: {surface}\n    subject: {subject}\n    version: {json.dumps(version)}\n"
+        "    reason: Held for the test.\n    clears_when: Take it when the test says so.\n"
+        "    docs: docs/MAINTENANCE.md#holding-a-dependency-back\n"
+        f"    review_by: {review_by}\n"
+    )
+
+
+def write_holds(root: Path, *entries: str) -> Path:
+    return write(root / ".github/config/dependency-holds.yaml", "holds:\n" + "".join(entries))
+
+
+def test_held_rows_leave_the_drift_count_and_expired_stale_and_broken_holds_are_findings(
+    checkout: Path, scan: Callable[..., ScanRun]
+) -> None:
+    write_holds(
+        checkout,
+        hold_entry("Python Packages", "boto3", "2"),
+        hold_entry("CDK Enum Constants", "LAMBDA_PYTHON_RUNTIME", "PYTHON_4"),
+        hold_entry("Bedrock Default Model", "context.bedrock.mission_default_model_id", "global.anthropic.claude-opus-6"),
+        # The newest tag is held, the patch in its line is not: the row stays.
+        hold_entry("Docker Images", "docker.io/library/python", "4.14"),
+        hold_entry("Helm Charts", "keda", "3", review_by="2020-01-01"),
+        hold_entry("EMR Serverless", "emr-serverless", "emr-9"),
+        hold_entry("Version Consistency", "anything", "1"),
+        hold_entry("Pre-commit Hooks", "https://github.com/astral-sh/ruff-pre-commit", "v1").replace(
+            "    review_by: 2999-01-01\n", ""
+        ),
+    )  # fmt: skip
+    run = scan(checkout, FAKE_DRIFT="1")
+    assert run.status == 0
+    assert_lines(
+        run.output,
+        "  Python Packages: boto3 2.40.0 is held (2)",
+        "  CDK Enum Constants: LAMBDA_PYTHON_RUNTIME PYTHON_4_14 is held (PYTHON_4)",
+        "  Docker Images: docker.io/library/python 4.14.9-slim, 3.14.10-slim is held (4.14)",
+        "Python packages outdated: 2 (1 held)",
+        "CDK enum constants:       1 (1 held)",
+        "Held updates:             3",
+        "  - Helm Charts: the hold of keda 3 expired on 2020-01-01",
+        "  - EMR Serverless: the hold of emr-serverless emr-9 matches no row of the scan",
+        "  - Version Consistency: the hold of anything 1 names no surface whose rows offer a version",
+        "  - .github/config/dependency-holds.yaml: entry 8 review_by must be an ISO date (YYYY-MM-DD)",
+        "Dependency holds:         4",
+    )
+    assert (run.outputs["has_drift"], run.outputs["scan_complete"]) == ("true", "true")
+    assert_lines(
+        run.report,
+        "| [Python Packages](#python-packages) | 2 update(s), 1 held | routine |",
+        "| [CDK Enum Constants](#cdk-enum-constants) | 1 update(s), 1 held | routine |",
+        "| [Dependency Holds](#dependency-holds) | 4 update(s) | routine |",
+        "## Held Updates",
+        "| Surface | Subject | Current | Held version | Reason | Review by |",
+        "| Python Packages | `boto3` | 1.40.0 | 2 (offered: 2.40.0) | Held for the test. Take it when the test says so."
+        " See [docs/MAINTENANCE.md#holding-a-dependency-back](../blob/main/docs/MAINTENANCE.md#holding-a-dependency-back). | 2999-01-01 |",
+        "| CDK Enum Constants | `LAMBDA_PYTHON_RUNTIME` | PYTHON_3_14 | PYTHON_4 (offered: PYTHON_4_14) |",
+        "- Docker Images `docker.io/library/python`: 4.14 is held, but the row also offers 3.14.10-slim,"
+        " which no hold covers, so it stays in its section above.",
+        "## Dependency Holds",
+        "| Helm Charts | keda | 3 | 2020-01-01 | review date passed",
+        "| EMR Serverless | emr-serverless | emr-9 | 2999-01-01 | matches no row of the scan |",
+        "|  |  |  |  | .github/config/dependency-holds.yaml: entry 8 review_by must be an ISO date (YYYY-MM-DD) |",
+        # The held runtime enum still tells the Python Release section that Lambda is ready.
+        "already exposes `Runtime.PYTHON_4_14`",
+    )
+    # An expired hold applies to nothing: its row is drift again.
+    assert "  - keda (keda): 2.20.2 -> 3.20.2" in run.output
+    assert "| keda | keda | 2.20.2 | 3.20.2 |" in run.report
+    python = run.surface("Python Packages")
+    assert python["count"] == 2 and "boto3" not in [row["name"] for row in python["findings"]]
+    assert python["held"] == [
+        {
+            "name": "boto3",
+            "current": "1.40.0",
+            "latest": "2.40.0",
+            "hold": {
+                "version": "2",
+                "reason": "Held for the test.",
+                "clears_when": "Take it when the test says so.",
+                "review_by": "2999-01-01",
+                "docs": "docs/MAINTENANCE.md#holding-a-dependency-back",
+                "source": "registry",
+            },
+        }
+    ]
+    (python_image,) = [
+        row
+        for row in run.surface("Docker Images")["findings"]
+        if row["image"] == "docker.io/library/python" and row["latest"] == "4.14.9-slim"
+    ]
+    assert python_image["hold"]["version"] == "4.14"
+    assert run.surface("Docker Images")["held"] == []
+    bedrock = run.surface("Bedrock Default Model")
+    assert [row["key"] for row in bedrock["held"]] == ["context.bedrock.mission_default_model_id"]
+    holds = run.surface("Dependency Holds")
+    assert (holds["count"], holds["urgency"]) == (4, "routine")
+    findings = holds["findings"]
+    assert [row["subject"] for row in findings] == ["", "keda", "emr-serverless", "anything"]
+    assert findings[1]["finding"].startswith("review date passed ")
+    assert findings[1]["action"].startswith("re-check it, then take the bump or extend review_by")
+    assert all("held" in record for record in run.findings["surfaces"])
+    # A hold that only notes a row leaves the held table out; a surface
+    # whose every row is held reads as held in the summary table, and a hold
+    # without a docs link has no link in its reason.
+    write_holds(checkout, hold_entry("Docker Images", "docker.io/library/python", "4.14"))
+    run = scan(checkout, FAKE_DRIFT="1")
+    assert "## Held Updates" in run.report and "| Surface | Subject | Current |" not in run.report
+    assert "4.14 is held, but the row also offers 3.14.10-slim" in run.report
+    write_holds(
+        checkout,
+        hold_entry("Python Release", "python", "4.14").replace(
+            "    docs: docs/MAINTENANCE.md#holding-a-dependency-back\n", ""
+        ),
+    )
+    run = scan(checkout, FAKE_DRIFT="1")
+    assert_lines(
+        run.report,
+        "| Python Release | 1 held | — |",
+        "| Python Release | `python` | 3.14 | 4.14 (offered: 4.14) | Held for the test. Take it when the test says so. | 2999-01-01 |",
+    )
+    assert "## Python Release" not in run.report
+
+
+def test_a_scan_that_finds_only_held_rows_is_clean_and_names_the_holds_in_the_job_summary(
+    checkout: Path, scan: Callable[..., ScanRun]
+) -> None:
+    write_holds(checkout, hold_entry("Runner Images", "ubuntu-latest", "ubuntu-24.04"))
+    run = scan(checkout, FAKE_RUNNER_IMAGES="drift")
+    assert run.status == 0
+    assert_lines(
+        run.output,
+        "  Runner Images: ubuntu-latest ubuntu-24.04 is held (ubuntu-24.04)",
+        "Runner images:            0 (1 held)",
+        "Held updates:             1",
+        "Dependency holds:         0",
+        "All dependencies are up to date, apart from 1 held update(s).",
+    )
+    # The rolling issue closes on this run: has_drift alone keys it.
+    assert (run.outputs["has_drift"], run.outputs["scan_complete"]) == ("false", "true")
+    assert "report_path" not in run.outputs
+    assert_lines(
+        run.step_summary,
+        "All dependencies are up to date, apart from 1 held update(s).",
+        "## Held Updates",
+        "| Runner Images | `ubuntu-latest` | ubuntu-22.04 | ubuntu-24.04 (offered: ubuntu-24.04) |",
+    )
+    assert run.surface("Runner Images")["held"][0]["label"] == "ubuntu-latest"
+    # A hold is judged stale only on a complete scan: a skipped section can
+    # be why it matched nothing.
+    write_holds(
+        checkout,
+        hold_entry("Runner Images", "ubuntu-latest", "ubuntu-24.04"),
+        hold_entry("Bedrock Default Model", "context.bedrock.mission_default_model_id", "x"),
+    )
+    run = scan(checkout, FAKE_AWS="none")
+    assert "Dependency holds:         0" in run.output
+    assert "matches no row" not in run.output
+    assert run.outputs["scan_complete"] == "false"
+
+
+def test_the_hold_steps_degrade_for_a_partial_scan_and_entries_pip_cannot_describe(
+    world: World, checkout: Path, section: Callable[[Path], Any]
+) -> None:
+    write_holds(
+        checkout,
+        hold_entry("Python Packages", "b", "2"),
+        hold_entry("Docker Images", "busybox", "9"),
+    )
+    scan_ = section(checkout)
+    # No section ran: there is nothing to hold, and nothing to judge stale.
+    scan_.apply_holds()
+    scan_.dependency_holds()
+    assert scan_.surfaces["Dependency Holds"].count == 0
+    # pip's entries pass through as they came, a held one aside.
+    surface = scan_.surface("Python Packages", driver.ROUTINE, "name|current|latest")
+    scan_.python_outdated = [None, {"name": "a", "version": "1", "latest_version": "2"}, "text",
+                             {"name": "b", "version": "1", "latest_version": "2.1"}]  # fmt: skip
+    scan_._hold_python(surface)
+    assert scan_.python_outdated == [
+        None,
+        {"name": "a", "version": "1", "latest_version": "2"},
+        "text",
+    ]
+    assert (surface.count, [line for line, _ in surface.held]) == (3, ["b|1|2.1"])
+
+
+def test_every_holdable_surface_offers_a_version_and_no_other_surface_does(
+    checkout: Path, scan: Callable[..., ScanRun], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, str] = {}
+    real = driver.Scan.surface
+
+    def recording(self: Any, title: str, urgency: str, keys: str) -> Any:
+        seen[title] = keys
+        return real(self, title, urgency, keys)
+
+    monkeypatch.setattr(driver.Scan, "surface", recording)
+    scan(checkout)
+    assert set(driver.HOLDABLE_SURFACES) <= set(driver.REPORT_ORDER)
+    for title in driver.REPORT_ORDER:
+        offers = any(column in driver.OFFER_COLUMNS for column in seen[title].split("|"))
+        assert offers == (title in driver.HOLDABLE_SURFACES), title

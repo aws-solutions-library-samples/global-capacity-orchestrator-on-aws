@@ -1258,6 +1258,7 @@ Dependency drift is tracked through three layers:
   with AWS credentials, compares the catalog with NVIDIA GPU and AWS Neuron instance types returned by EC2 across enabled commercial Regions
 - **Pre-commit Hooks**: `rev:` pins in `.pre-commit-config.yaml` are compared against the latest tag published by the upstream GitHub repo
 - **NVIDIA Run:ai API**: the routes and fields `gco capacity runai` reads (`gco/config/runai_api_contract.json`) are checked against every published Run:ai API reference version from the contract's minimum, plus latest (public documentation, no credentials)
+- **Dependency Holds**: a row a deliberate hold in `.github/config/dependency-holds.yaml` covers is listed under **Held Updates** instead of as drift; a hold past its `review_by` date, one that matched no row and an entry that is not a hold are findings (see [Holding a dependency back](docs/MAINTENANCE.md#holding-a-dependency-back))
 
 #### Bumping a default container image
 

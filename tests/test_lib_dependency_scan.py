@@ -4648,3 +4648,134 @@ def test_a_dependabot_npm_entry_without_a_directory_counts_for_nothing(tmp_path:
     assert lib.check_npm_package_management(tmp_path) == [
         "package.json|missing Dependabot npm entry for /"
     ]
+
+
+# ── deliberate holds ────────────────────────────────────────────────────────
+
+
+def _hold(**overrides: str) -> Any:
+    values = {
+        "surface": "Docker Images",
+        "subject": "python",
+        "version": "3.15",
+        "reason": "Held on purpose.",
+        "clears_when": "Take it later.",
+    }
+    return lib.Hold(**{**values, **overrides})
+
+
+def test_a_hold_covers_its_version_and_every_release_of_it_on_a_version_boundary() -> None:
+    hold = _hold()
+    for offered in ("3.15", "3.15.3-slim", "3.15rc1", "3.15-slim"):
+        assert hold.covers(offered), offered
+    for offered in ("3.150", "3.14.11-slim", "3.1", "", "v3.15"):
+        assert not hold.covers(offered), offered
+    assert _hold(version="PYTHON_3_15").covers("PYTHON_3_15")
+    assert not _hold(version="global.moonshotai.kimi-k3.1").covers("global.moonshotai.kimi-k3.10")
+
+
+def test_a_hold_records_its_fields_with_absent_ones_as_null() -> None:
+    assert _hold(review_by="2027-01-31", docs="docs/MAINTENANCE.md#python-315").record() == {
+        "version": "3.15",
+        "reason": "Held on purpose.",
+        "clears_when": "Take it later.",
+        "review_by": "2027-01-31",
+        "docs": "docs/MAINTENANCE.md#python-315",
+        "source": "registry",
+    }
+    assert _hold(source="toolchain").record()["review_by"] is None
+    assert _hold().record()["docs"] is None
+
+
+HOLD_ENTRY = """  - surface: Docker Images
+    subject: python
+    version: "3.15"
+    reason: Held on purpose.
+    clears_when: Take it later.
+    docs: docs/MAINTENANCE.md#python-315
+    review_by: 2027-01-31
+"""
+
+
+def test_parse_dependency_holds_reads_each_entry_and_normalises_the_date() -> None:
+    text = (
+        "holds:\n"
+        + HOLD_ENTRY
+        + HOLD_ENTRY.replace('"3.15"', '"3.16"')
+        .replace("review_by: 2027-01-31", 'review_by: "2027-02-28"')
+        .replace("    docs: docs/MAINTENANCE.md#python-315\n", "")
+    )
+    holds, problems = lib.parse_dependency_holds(text)
+    assert problems == []
+    assert [(hold.version, hold.review_by, hold.docs) for hold in holds] == [
+        ("3.15", "2027-01-31", "docs/MAINTENANCE.md#python-315"),
+        ("3.16", "2027-02-28", ""),
+    ]
+    assert holds[0].source == "registry"
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        ("holds: [\n", "is not valid YAML"),
+        ("- 1\n", "must be a mapping with one key, holds, whose value is a list of entries"),
+        ("holds: {}\n", "must be a mapping with one key, holds, whose value is a list of entries"),
+        (
+            "holds: []\nextra: 1\n",
+            "must be a mapping with one key, holds, whose value is a list of entries",
+        ),
+    ],
+)
+def test_parse_dependency_holds_refuses_a_document_of_another_shape(
+    text: str, problem: str
+) -> None:
+    assert lib.parse_dependency_holds(text) == ([], [problem])
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "problem"),
+    [
+        ("  - surface: Docker Images\n", "  - surface: Docker Images\n    owner: me\n", "has unknown keys: owner"),
+        ("    subject: python\n", "", "subject must be a non-empty, one-line string"),
+        ("    subject: python\n", '    subject: ""\n', "subject must be a non-empty, one-line string"),
+        ('    version: "3.15"\n', "    version: 3.15\n", "version must be a non-empty, one-line string"),
+        ("    reason: Held on purpose.\n", '    reason: "one\\ntwo"\n', "reason must be a non-empty, one-line string"),
+        ("    review_by: 2027-01-31\n", "", "review_by must be an ISO date (YYYY-MM-DD)"),
+        ("    review_by: 2027-01-31\n", "    review_by: soon\n", "review_by must be an ISO date (YYYY-MM-DD)"),
+        ("    review_by: 2027-01-31\n", '    review_by: "2027-02-30"\n', "review_by must be an ISO date (YYYY-MM-DD)"),
+        ("    review_by: 2027-01-31\n", "    review_by: 2027-01-31 10:00:00\n", "review_by must be an ISO date (YYYY-MM-DD)"),
+        ("    docs: docs/MAINTENANCE.md#python-315\n", "    docs: docs/MAINTENANCE.md\n", "docs must be a repository path with an anchor"),
+        ("    docs: docs/MAINTENANCE.md#python-315\n", "    docs: 7\n", "docs must be a non-empty, one-line string"),
+    ],
+)  # fmt: skip
+def test_parse_dependency_holds_names_the_entry_that_is_not_a_hold_and_keeps_the_rest(
+    old: str, new: str, problem: str
+) -> None:
+    assert old in HOLD_ENTRY
+    broken = HOLD_ENTRY.replace(old, new)
+    holds, problems = lib.parse_dependency_holds("holds:\n" + broken + HOLD_ENTRY)
+    assert [hold.version for hold in holds] == ["3.15"]
+    assert len(problems) == 1 and problems[0].startswith(f"entry 1 {problem}"), problems
+
+
+def test_parse_dependency_holds_refuses_an_entry_that_is_not_a_mapping_or_repeats_a_hold() -> None:
+    holds, problems = lib.parse_dependency_holds(
+        "holds:\n  - just text\n" + HOLD_ENTRY + HOLD_ENTRY
+    )
+    assert len(holds) == 1
+    assert problems == ["entry 1 is not a mapping", "entry 3 repeats the hold of python 3.15"]
+
+
+def test_load_dependency_holds_reads_the_registry_or_nothing(tmp_path: Path) -> None:
+    assert lib.load_dependency_holds(tmp_path / "absent.yaml") == ([], [])
+    registry = write(tmp_path / "holds.yaml", "holds:\n" + HOLD_ENTRY)
+    holds, problems = lib.load_dependency_holds(registry)
+    assert (len(holds), problems) == (1, [])
+    registry.write_bytes(b"\xff\xfe")
+    assert lib.load_dependency_holds(registry) == ([], ["cannot be read as UTF-8 text"])
+
+
+def test_the_committed_hold_registry_parses_without_a_problem(in_repo: Path) -> None:
+    holds, problems = lib.load_dependency_holds()
+    assert problems == []
+    assert holds and lib.DEPENDENCY_HOLDS == ".github/config/dependency-holds.yaml"

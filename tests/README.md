@@ -367,6 +367,7 @@ and inverse-derivation logic.
 | `test_cli_container_live.py` | `.github/scripts/cli_container_live.py`: the live proof of the generated `gco` function. |
 | `test_container_smoke_scripts.py` | `.github/scripts/functional_container_test.py` and `rie_smoke_test.py`: CI's container contracts. |
 | `test_default_images.py` | The default container image pins, the copies that follow them and the code that reads them. |
+| `test_dependency_holds.py` | `.github/config/dependency-holds.yaml`: every deliberate hold of the dependency scan is well formed. |
 | `test_dependency_scan_driver.py` | `.github/scripts/dependency_scan.py`: the monthly dependency scan, end to end, in a faked world. |
 | `test_free_disk_space_action.py` | The free-disk-space composite action cleans up only when a job needs the space. |
 | `test_install_calico.py` | `.github/scripts/install_calico.py`: the pinned Calico release in a kind cluster. |

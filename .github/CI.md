@@ -668,6 +668,7 @@ without a row). The ones the workflows lean on most:
 `scripts/dependency_scan.py` is the engine behind the monthly `deps-scan` workflow, built from the helpers in `scripts/lib_dependency_scan.py`.
 It detects drift across every dependency surface the project controls and, when run from CI, writes a Markdown report.
 The workflow opens or refreshes one rolling issue while drift exists, then posts a dated resolution comment and closes that issue only when a later scan reports both no drift and no explicitly skipped checks.
+Rows a deliberate hold covers are not drift, so the issue closes once a complete scan finds only held rows: the workflow's open and close steps key on `has_drift` and `scan_complete` alone.
 The script's `scan_complete` output prevents missing AWS credentials or another recorded skip from being mistaken for a clean result.
 
 #### What it checks
@@ -703,6 +704,7 @@ The script's `scan_complete` output prevents missing AWS credentials or another 
 | Base-image security epochs | `APT_SECURITY_EPOCH` / `DNF_SECURITY_EPOCH` ARGs in `Dockerfile.cli`, `Dockerfile.dashboard`, `service_images/*`, `lambda/helm-installer/Dockerfile`, and `lambda/tls-certificate-manager/Dockerfile` | No network. Flags an epoch older than `SECURITY_EPOCH_STALE_DAYS` (default 45) so a stale cache-bust date masking new OS patches gets bumped |
 | Suppression expiries | `exp:` markers in `.github/config/.trivyignore`, `.pip-audit-ignore` and `.npm-audit-ignore` | No network. Surfaces entries expiring within `SUPPRESSION_EXPIRY_WARN_DAYS` (default 30) so they're renewed before the CI validator hard-fails a build on the expiry date |
 | Lockfile freshness | `pyproject.toml` direct deps vs `requirements-lock.txt` | No network. Requires concrete exact direct pins and matches lock records by normalized package name, canonical marker identity, and exact version. Missing or mismatched records are reported as drift; malformed or non-exact inputs make the scan incomplete |
+| Dependency holds | `.github/config/dependency-holds.yaml`, the index of the project's deliberate holds (`load_dependency_holds` in `lib_dependency_scan.py`; the reasoning of each is in [Holding a dependency back](../docs/MAINTENANCE.md#holding-a-dependency-back)) | No network. Applied after every other section: a row whose offered version (`latest`, `latest_in_line` or `upstream`) a hold covers moves to the report's **Held Updates** table and the `held` list of its surface's findings record, and stops counting towards the surface's updates and `has_drift`. A hold's version is a prefix of the offered version ending on a version boundary (`3.15` covers `3.15.3-slim`, not `3.150`); a row that still offers a version no hold covers, such as a Docker Images row's takeable patch, stays drift with the hold noted (`hold` on the finding). This surface's own rows are the registry's problems, each a routine finding: an entry that is not a valid hold, a hold past its `review_by` date (it stops applying, so its rows are drift again; "today" is the local date the suppression expiries use), and a hold that matched no row, judged only when its surface ran on a scan with no skip and no failed lookup |
 
 Images matching `gco/*` are skipped (we build those).
 Tags without a leading numeric version (`latest`, branch names, SHAs) are ignored.
@@ -775,6 +777,8 @@ The findings document (`schema: gco.dependency-scan.findings/1`) is the same rep
 The Docker Images rows also carry `spellings`, the array of every spelling the tree uses for the image.
 The Docker Images and Dockerfile.cli rows carry `latest_in_line`, empty when the pin's own line has nothing newer or the pin tracks no line.
 Both fields are additive under the same schema name, so a consumer reading the original keys is unaffected.
+Every record also carries `held`, the rows a hold covers (each with its `hold`: `version`, `reason`, `clears_when`, `review_by`, `docs` and `source`, `registry` for a hold from `.github/config/dependency-holds.yaml`); they are not in `findings` and not in `count`.
+A finding that stays drift beside a hold carries that `hold` too.
 The scan emits facts only; which findings to act on is the consumer's policy.
 The workflow uploads the document as the `dependency-scan-findings` artifact (90 days) and the drift report embeds a copy in a collapsed **Machine-readable findings** block between `<!-- gco-deps-findings:begin -->` and `<!-- gco-deps-findings:end -->`, unless it exceeds 40 KB (an issue body is capped at 64 KB), in which case the report points at the artifact.
 `gco -o json deps scan` returns it under `findings`.
@@ -808,6 +812,8 @@ The console output shows each surface's drift inline. To trigger the exact workf
 
 - **New Docker image source** — add a `(label, directory)` pair to the manifest loop of `Scan._collect_images` alongside the existing ones. Anything with a semver tag is picked up automatically.
 - **New Helm chart** — nothing to change; the script walks every entry in `lambda/helm-installer/charts.yaml`.
+- **A row to leave on purpose** — record the reasoning under [Holding a dependency back](../docs/MAINTENANCE.md#holding-a-dependency-back) and add an entry to `.github/config/dependency-holds.yaml`; no scanner change is needed.
+  A new surface whose rows offer a version in a `latest`, `latest_in_line` or `upstream` column goes in `HOLDABLE_SURFACES` too.
 - **New EKS add-on** — add the constant in `gco/stacks/constants.py`, reference it in `gco/stacks/regional/eks_addons.py` (or `hyperpod_cluster.py` for the HyperPod-only mixed-compute add-ons), and list it in `extract_eks_addons` (`lib_dependency_scan.py`), which imports the constants module by name;
   kube-proxy is pinned per EKS minor (`EKS_ADDON_KUBE_PROXY_BY_MINOR`): the add-on section reports the cdk.json minor's build, the EKS Kubernetes version section every other entry (`extract_kube_proxy_pins`), so a new per-minor add-on would follow the same split.
 - **New Aurora engine version** — update the plain `AURORA_POSTGRES_VERSION` string in `gco/stacks/constants.py`; the stack applies it with `AuroraPostgresEngineVersion.of()`, so no aws-cdk-lib enum needs to exist.

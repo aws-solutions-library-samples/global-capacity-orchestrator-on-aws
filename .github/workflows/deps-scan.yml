@@ -65,11 +65,15 @@
 #     lockfile/Dependabot entry, and duplicated *_VERSION workflow env)
 #   - Base-image security epochs, suppression expiries, and lockfile freshness
 #     (all offline hygiene checks)
+#   - Deliberate holds from .github/config/dependency-holds.yaml: a row a hold
+#     covers is reported as held, not as drift; an expired, stale or malformed
+#     hold is a finding (offline)
 #
 # If any are outdated, opens (or refreshes) a single rolling GitHub issue with
 # the details and mirrors the report into the workflow run's job summary. Once
 # a complete scan is clean (no skipped checks), comments on and closes that
-# issue. Uses the built-in GITHUB_TOKEN throughout — as a bearer token on the
+# issue; held rows are not drift, so a scan that finds only held rows closes
+# it too (the steps below key on has_drift and scan_complete alone). Uses the built-in GITHUB_TOKEN throughout — as a bearer token on the
 # scan's own api.github.com release/tag lookups, to stay off the shared
 # anonymous rate-limit bucket, and for the issue writes. No long-lived PAT
 # needed.
@@ -381,7 +385,8 @@ jobs:
 
           if [ -n "$existing" ]; then
             message="Resolved by the scheduled deps-scan on ${today}: "
-            message+="no dependency drift was detected. Closing this rolling issue; "
+            message+="no dependency drift was detected (held updates do not count; "
+            message+="see the run's job summary). Closing this rolling issue; "
             message+="a future scan will open a new issue if drift returns."
             gh issue comment "$existing" --body "$message"
             gh issue close "$existing"

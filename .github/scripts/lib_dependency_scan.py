@@ -3449,6 +3449,164 @@ def row_text(value: str, limit: int = 160) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Deliberate holds
+#
+# A hold is a decision not to take a version the scan offers: Python 3.15
+# until a test dependency ships wheels for it, MariaDB 13 while the Slurm
+# accounting database stays on the long-term line. The reasoning and its
+# evidence stay in docs/MAINTENANCE.md; .github/config/dependency-holds.yaml
+# is the index the scan reads, so a held row stops counting as drift and
+# nobody re-derives the reason each month. Whether a hold is past its review
+# date is the scan's question, because only the scan knows today: parsing
+# here never reads the calendar, so the file's own validator cannot turn red
+# by itself.
+# ---------------------------------------------------------------------------
+
+#: The hold registry, relative to the root of the checkout under scan.
+DEPENDENCY_HOLDS = ".github/config/dependency-holds.yaml"
+
+#: The keys of one hold entry; every one is required but ``docs``.
+HOLD_KEYS = ("surface", "subject", "version", "reason", "clears_when", "docs", "review_by")
+
+_HOLD_DOCS = re.compile(r"[A-Za-z0-9_./-]+\.md#[a-z0-9_-]+")
+_ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+@dataclass(frozen=True)
+class Hold:
+    """A version of one report row's subject that the scan must not propose.
+
+    ``surface`` is the report surface's title and ``subject`` the row's first
+    field as the findings document has it. ``review_by`` is the ISO date a
+    registry hold expires on; a hold the scan derives itself (``source``
+    ``toolchain``: a version the pinned linters reject) has none, because the
+    scan re-checks it on every run.
+    """
+
+    surface: str
+    subject: str
+    version: str
+    reason: str
+    clears_when: str
+    docs: str = ""
+    review_by: str = ""
+    source: str = "registry"
+
+    def covers(self, offered: str) -> bool:
+        """Whether ``offered`` is the held version or a release of it.
+
+        The held version is a prefix that ends on a version-component
+        boundary: ``3.15`` covers ``3.15``, ``3.15.3-slim`` and ``3.15rc1``,
+        never ``3.150``.
+        """
+        if not offered.startswith(self.version):
+            return False
+        return not offered[len(self.version) : len(self.version) + 1].isdigit()
+
+    def record(self) -> dict[str, str | None]:
+        """The hold as the findings document carries it beside a row."""
+        return {
+            "version": self.version,
+            "reason": self.reason,
+            "clears_when": self.clears_when,
+            "review_by": self.review_by or None,
+            "docs": self.docs or None,
+            "source": self.source,
+        }
+
+
+def _iso_date(value: Any) -> str:
+    """``value`` as ``YYYY-MM-DD`` when it is a date (YAML's unquoted form) or such a string, else ""."""
+    if isinstance(value, datetime.datetime):
+        return ""
+    if isinstance(value, datetime.date):
+        return value.isoformat()
+    if isinstance(value, str) and _ISO_DATE.fullmatch(value.strip()):
+        try:
+            return datetime.date.fromisoformat(value.strip()).isoformat()
+        except ValueError:
+            return ""
+    return ""
+
+
+def _hold_problem(entry: Any) -> str:
+    """Why one entry of the registry is not a hold, or "" when it is one."""
+    if not isinstance(entry, dict):
+        return "is not a mapping"
+    unknown = sorted(str(key) for key in entry if key not in HOLD_KEYS)
+    if unknown:
+        return "has unknown keys: " + ", ".join(unknown)
+    for key in HOLD_KEYS:
+        value = entry.get(key)
+        if key == "docs" and value is None:
+            continue
+        if key == "review_by":
+            if not _iso_date(value):
+                return "review_by must be an ISO date (YYYY-MM-DD)"
+        elif not isinstance(value, str) or not value.strip() or "\n" in value.strip():
+            return f"{key} must be a non-empty, one-line string"
+    docs = entry.get("docs")
+    if docs is not None and not _HOLD_DOCS.fullmatch(docs.strip()):
+        return "docs must be a repository path with an anchor, such as docs/MAINTENANCE.md#section"
+    return ""
+
+
+def parse_dependency_holds(text: str) -> tuple[list[Hold], list[str]]:
+    """The holds of a ``dependency-holds.yaml`` document, and one problem line per entry that is not one.
+
+    The document is a mapping with the single key ``holds``, a list of
+    entries. Each entry carries every key of :data:`HOLD_KEYS` but the
+    optional ``docs``, as non-empty one-line strings, and no other key;
+    ``review_by`` is a date (an unquoted ``YYYY-MM-DD``), ``docs`` a
+    repository path with an anchor. An entry with a problem is left out, so
+    a mistake in the file can only make the scan report more, never less.
+    A second entry for one surface, subject and version is a problem too.
+    """
+    import yaml
+
+    try:
+        document = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return [], ["is not valid YAML"]
+    if (
+        not isinstance(document, dict)
+        or set(document) != {"holds"}
+        or not isinstance(document["holds"], list)
+    ):
+        return [], ["must be a mapping with one key, holds, whose value is a list of entries"]
+    holds: list[Hold] = []
+    problems: list[str] = []
+    seen: set[tuple[str, str, str]] = set()
+    for number, entry in enumerate(document["holds"], start=1):
+        problem = _hold_problem(entry)
+        if problem:
+            problems.append(f"entry {number} {problem}")
+            continue
+        values = {
+            key: _iso_date(entry[key]) if key == "review_by" else str(entry.get(key) or "").strip()
+            for key in HOLD_KEYS
+        }
+        hold = Hold(**values)
+        identity = (hold.surface, hold.subject, hold.version)
+        if identity in seen:
+            problems.append(f"entry {number} repeats the hold of {hold.subject} {hold.version}")
+            continue
+        seen.add(identity)
+        holds.append(hold)
+    return holds, problems
+
+
+def load_dependency_holds(path: str | Path = DEPENDENCY_HOLDS) -> tuple[list[Hold], list[str]]:
+    """:func:`parse_dependency_holds` of the file at ``path``; no holds and no problems when it is absent."""
+    if not Path(path).exists():
+        return [], []
+    text = read_text(path)
+    if text is None:
+        return [], ["cannot be read as UTF-8 text"]
+    return parse_dependency_holds(text)
+
+
+# ---------------------------------------------------------------------------
 # Machine-readable findings
 #
 # The Markdown report is for people. Anything that acts on the findings (a

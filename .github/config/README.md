@@ -18,6 +18,7 @@ every consumer now points at them explicitly — each section below says where.
 - [`.pip-audit-ignore`](#pip-audit-ignore)
 - [`.trivyignore`](#trivyignore)
 - [`.yamllint.yml`](#yamllintyml)
+- [`dependency-holds.yaml`](#dependency-holdsyaml)
 - [`semgrep-excluded-rules.txt`](#semgrep-excluded-rulestxt)
 - [Why `.semgrepignore` is not here](#why-semgrepignore-is-not-here)
 
@@ -102,6 +103,21 @@ yamllint rule overrides — line length, indentation, and ignored paths.
 
 - **Used by:** `lint:yamllint:yaml` in `.github/workflows/lint.yml` via
   `yamllint -c .github/config/.yamllint.yml`, and the `yamllint` pre-commit hook.
+
+## `dependency-holds.yaml`
+
+The deliberate holds of the monthly dependency scan: one entry per version the
+project has decided not to take yet (the report surface, the row's subject,
+the held version, a reason, a clearing condition, a link to the reasoning in
+`docs/MAINTENANCE.md`, and a `review_by` date). A row a hold covers is
+reported as held, not as drift, until the review date passes. The file's
+header comment documents every key.
+
+- **Used by:** `.github/scripts/dependency_scan.py` (the `deps-scan` workflow
+  and `gco deps scan`), through `load_dependency_holds` in
+  `.github/scripts/lib_dependency_scan.py`. `tests/test_dependency_holds.py`
+  validates its schema, dates, surfaces and links without comparing a date
+  with today.
 
 ## `semgrep-excluded-rules.txt`
 

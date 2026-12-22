@@ -1,0 +1,91 @@
+# =============================================================================
+# dependency-holds.yaml — Deliberate holds of the monthly dependency scan
+# =============================================================================
+#
+# Read by .github/scripts/dependency_scan.py (lib_dependency_scan.py,
+# load_dependency_holds). Each entry names a version the scan offers that the
+# project has decided not to take yet. A row the hold covers is reported in
+# the report's "Held Updates" table instead of as drift: it does not count
+# towards the surface's updates or `has_drift`, so the rolling dependency
+# issue can close while only held rows remain. The reasoning and its evidence
+# live in docs/MAINTENANCE.md ("Holding a dependency back"); this file is the
+# index the scan reads.
+#
+# Keys (all one-line strings, every one required but `docs`):
+#   surface      The report surface's title, exactly as the summary table
+#                names it ("Docker Images", "Python Release", ...).
+#   subject      The row's first field exactly as the findings JSON has it
+#                (`image` for Docker Images, `name` for Python Packages,
+#                `key` for Bedrock Default Model, ...).
+#   version      The held version: a prefix of the row's offered version that
+#                ends on a version boundary, so "3.15" holds 3.15, 3.15.3-slim
+#                and 3.15rc1 but not 3.150. A row that also offers something
+#                the hold does not cover (a Docker Images row's "Newest in its
+#                line" patch) stays drift, with the hold noted.
+#   reason       One sentence: why the version waits.
+#   clears_when  One sentence: what has to happen before it is taken.
+#   docs         Optional: the repository path and anchor of the rationale.
+#   review_by    An unquoted ISO date (YYYY-MM-DD). After it the hold stops
+#                applying: its rows count as drift again and the report's
+#                Dependency Holds section says the hold expired. Re-check the
+#                reason, then take the bump or extend the date with fresh
+#                evidence.
+#
+# Rules:
+#   1. Add a hold only with its rationale in docs/MAINTENANCE.md.
+#   2. Keep review_by about a month out: each monthly scan is a re-check.
+#   3. Remove a hold once the bump lands. The scan reports a hold that matches
+#      no row of a complete scan as stale, as a routine finding.
+#   4. tests/test_dependency_holds.py checks the schema, the dates' format,
+#      the surfaces and the docs anchors; it never compares a date with today.
+# =============================================================================
+holds:
+  - surface: Python Release
+    subject: python
+    version: "3.15"
+    reason: cel-expr-python, which the admission-policy tests use to run the shipped CEL, publishes no CPython 3.15 wheels.
+    clears_when: Take 3.15 once a cel-expr-python release ships CPython 3.15 wheels, moving .python-version and LAMBDA_PYTHON_RUNTIME together.
+    docs: docs/MAINTENANCE.md#python-315
+    review_by: 2027-01-31
+  - surface: CDK Enum Constants
+    subject: LAMBDA_PYTHON_RUNTIME
+    version: PYTHON_3_15
+    reason: The Lambda runtime follows the Python series, which is held on 3.14 until cel-expr-python publishes CPython 3.15 wheels.
+    clears_when: Move it with .python-version when the Python 3.15 hold clears.
+    docs: docs/MAINTENANCE.md#python-315
+    review_by: 2027-01-31
+  - surface: Docker Images
+    subject: python
+    version: "3.15"
+    reason: The python default image, the TLS sidecar and the Slurm smoke Job stay on the newest 3.14 patch while the Python series is held.
+    clears_when: Move them to 3.15 with .python-version and LAMBDA_PYTHON_RUNTIME; take a newer 3.14 patch meanwhile.
+    docs: docs/MAINTENANCE.md#python-315
+    review_by: 2027-01-31
+  - surface: Docker Images
+    subject: public.ecr.aws/docker/library/mariadb
+    version: "13"
+    reason: MariaDB 13 is a short-term line; the Slurm accounting database stays on the 11.8 long-term line.
+    clears_when: Move to the next long-term line, 12.3, once it has started on a data directory MariaDB 11.8 and slurmdbd 26.11 wrote.
+    docs: docs/MAINTENANCE.md#mariadb-13
+    review_by: 2027-01-31
+  - surface: Docker Images
+    subject: pytorch/pytorch
+    version: "2.16"
+    reason: The pin is the image of the torch-distributed runtime the pinned kubeflow-trainer chart ships, which is still 2.15.0.
+    clears_when: Take 2.16 with the first kubeflow-trainer chart whose torch-distributed runtime ships it.
+    docs: docs/MAINTENANCE.md#pytorch-216
+    review_by: 2027-01-31
+  - surface: Python Packages
+    subject: pyarrow
+    version: "27"
+    reason: streamlit 1.69.0, the pinned dashboard release, requires pyarrow below 27.
+    clears_when: Take pyarrow 27 with the first streamlit release that allows it.
+    docs: docs/MAINTENANCE.md#pyarrow-27
+    review_by: 2027-01-31
+  - surface: Bedrock Default Model
+    subject: context.bedrock.opencode_default_model_id
+    version: global.moonshotai.kimi-k3.1
+    reason: Kimi K3.1 throttles on its first call because the account the defaults are validated in has a tokens-per-minute quota of 0 for it.
+    clears_when: Move the OpenCode default once that quota is raised and a Converse call succeeds.
+    docs: docs/MAINTENANCE.md#refreshing-the-bedrock-default-model
+    review_by: 2027-01-31

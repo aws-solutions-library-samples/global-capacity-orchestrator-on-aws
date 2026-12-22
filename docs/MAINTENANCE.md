@@ -25,6 +25,7 @@ decisions.
 - [Renewing CVE suppressions](#renewing-cve-suppressions)
 - [Reviewing TLS security policies](#reviewing-tls-security-policies)
 - [Routine dependency bumps](#routine-dependency-bumps)
+  - [Holding a dependency back](#holding-a-dependency-back)
   - [Charts whose CRDs the installer owns](#charts-whose-crds-the-installer-owns)
 - [Refreshing the Bedrock default model](#refreshing-the-bedrock-default-model)
 - [Maintaining the MCP server](#maintaining-the-mcp-server)
@@ -52,6 +53,7 @@ decisions.
 | When the scan flags a PCS Slurm version nearing EOL, retired, or newly supported | Move the managed default / edit `PCS_SUPPORTED_SLURM_VERSIONS` in `gco/pcs_config.py`, then re-run the live release validation | `deps-scan` **PCS Slurm Versions** row |
 | When the scan flags a newer PCS lifecycle script or AMI family | Bump the pin in `gco/stacks/pcs_cluster.py` / `lambda/pcs-lookup/handler.py`, then re-run the live release validation | `deps-scan` **PCS Lifecycle Scripts and AMIs** row |
 | When the scan flags the HyperPod health-monitoring agent copy behind the upstream chart | For an `ml.*` type upstream's NVIDIA or Neuron agent selects whose family `gco/config/accelerator_catalog.json` lacks or gives the other accelerator, add or correct the family in the catalog ([Adding a new instance type or family](#adding-a-new-instance-type-or-family)): the `gco.aws/accelerator` label of HyperPod nodes, which the agent DaemonSets select on, comes from it. Otherwise add or remove the named DaemonSets in `lambda/kubectl-applier-simple/manifests/51-hyperpod-health-monitoring-agent.yaml`, bump `HEALTH_MONITORING_AGENT_TAG` (and port the template changes of that agent release, which can need more than the tag) or extend `HEALTH_MONITORING_AGENT_ACCOUNTS` in `gco/hyperpod_config.py`. Then re-run the live release validation | `deps-scan` **HyperPod Health Monitoring Agent** row |
+| When the scan reports a hold expired, stale or malformed | Re-check an expired hold, then take the bump or extend `review_by` with fresh evidence; remove a stale one; fix a malformed entry ([Holding a dependency back](#holding-a-dependency-back)) | `deps-scan` **Dependency Holds** row |
 | Weekly | Act on the `[Automated] Weekly CVE scan is failing` issue when one is open | Monday `cve-scan` run |
 | Every PR | Hold exact 100% Python line + branch coverage and label the PR so release notes categorize | Opening a pull request |
 | Every release | Bump the version and confirm the generated GitHub Release notes | Cutting a version |
@@ -498,7 +500,7 @@ Python 3.15 adds `ssl.SSLContext.set_groups()`, which names key exchange
 groups (post-quantum ones included) and the key shares a client sends,
 `ssl.SSLSocket.group()`, which returns the group a connection negotiated, and
 `ssl.SSLContext.set_ciphersuites()` for TLS 1.3 cipher suites. When GCO moves
-to 3.15 (held; see [Routine dependency bumps](#routine-dependency-bumps)),
+to 3.15 (held; see [Python 3.15](#python-315)),
 the request-path Lambdas can name their groups in code instead of shipping
 `openssl.cnf`, and the key exchange checks can read the negotiated group
 instead of inferring it.
@@ -555,17 +557,7 @@ To act on the report:
    database ([CONTRIBUTING.md](../CONTRIBUTING.md#bumping-a-default-container-image)).
    The DCGM exporter in `50-dcgm-exporter.yaml` is pinned by tag, and the GPU dashboard reads its metrics by DCGM field name.
    When a release renames fields, add them to `RENAMED_DCGM_FIELDS` in `tests/test_dcgm_exporter_metrics.py`, move the counter file and the dashboard, and check the manifest's `config.yaml` and counter file offline with the new image's `dcgm-exporter config validate`.
-   Held on 2026-11-30: the `python` default image, the TLS sidecar and the Slurm smoke Job stay on the newest 3.14 patch (`3.14.11-slim`), so the scan's `3.15.x-slim` rows for `python` and `public.ecr.aws/docker/library/python` recur.
-   They move to 3.15 with `.python-version` and `LAMBDA_PYTHON_RUNTIME`, once `cel-expr-python` (which the admission-policy tests need) publishes Python 3.15 wheels.
-   Held on 2026-11-30: MariaDB stays on the 11.8 long-term line (`11.8.10`, supported until 2028-06), so the scan's `13.x` row recurs.
-   13.x is a short-term line; the next long-term line, 12.3 (`12.3.4`, until 2029-06), is a major upgrade of the deployed accounting database on the same deploy that converts its schema for slurmdbd 26.11, and it has not been shown to work yet.
-   Take it once MariaDB 12.3 has started with `MARIADB_AUTO_UPGRADE` on a data directory that MariaDB 11.8.10 and slurmdbd 26.11 wrote, and slurmdbd 26.11 then serves `sacct` from it.
-   Held on 2026-12-22: the `pytorch` default image stays on `2.15.0-cuda13.4-cudnn9-runtime`, so the scan's `2.16.0-cuda13.4-cudnn9-runtime` row recurs.
-   It is the image of the `torch-distributed` runtime the pinned `kubeflow-trainer` chart ships, and Kubeflow Trainer v2.4.0 (the newest release) and its main branch still ship 2.15.0 there; `validate_helm_charts.py` fails while the pin and the runtime differ.
-   Take 2.16 with the first `kubeflow-trainer` chart whose `torch-distributed` runtime ships it.
-   Held on 2026-12-22: Aurora PostgreSQL stays on 17.11 (`AURORA_POSTGRES_VERSION`), so the scan's 17.12 row recurs.
-   RDS lists 17.12 in every Region, but cfn-lint 1.64.0, the newest release and the version `unit:cdk:partitions` pins, does not, so its E9006 check fails the nag and partition jobs on the cluster's `EngineVersion`.
-   Take it with the first cfn-lint release that lists 17.12, moving `CFN_LINT_VERSION` in `.github/workflows/unit-tests.yml` in the same change.
+   Some rows are held on purpose, each for a reason recorded in [Holding a dependency back](#holding-a-dependency-back): the report lists them under **Held Updates**, not as updates.
 3. Regenerate the lock that belongs to the changed graph:
    - Python: regenerate `requirements-lock.txt` with the supported container
      workflow documented below.
@@ -581,6 +573,57 @@ To act on the report:
 6. Tell operators what the bump does to a running deployment, under `### Unreleased` in `docs/UPGRADING.md`.
    A routine bump, one that needs nothing from them, is a row in that group's `#### Component updates` table: the component, the old and new versions, and what the next deploy does.
    A bump gets a note of its own when the operator must act, can lose data or cannot roll back, will see downtime, or when a behavior they rely on changes, such as the MLflow database migration, launch flags an image removes, or a changed IAM policy ([CONTRIBUTING.md → Release Notes for Running Deployments](../CONTRIBUTING.md#release-notes-for-running-deployments)).
+
+### Holding a dependency back
+
+A newer version the project has decided not to take yet is a hold.
+Its reasoning stays here, under one heading per hold below.
+[`.github/config/dependency-holds.yaml`](../.github/config/dependency-holds.yaml) is the index the scan reads: one entry per held row, naming the surface's title, the row's subject (its first field as the findings JSON has it), the held version, a one-sentence reason and clearing condition, a link to the heading here, and a `review_by` date.
+The held version is a prefix of the version the row offers that ends on a version boundary, so `3.15` holds 3.15, `3.15.3-slim` and `3.15rc1`, but not `3.150`.
+A row a hold covers moves to the report's **Held Updates** table: it no longer counts as an update of its surface or towards `has_drift`.
+The workflow opens, refreshes and closes the rolling issue on `has_drift` and `scan_complete` alone, so the issue closes once a complete scan finds only held rows.
+A row that also offers a version the hold does not cover, such as a Docker image whose **Newest in its line** is a patch to take, stays in its section, and the held table notes the hold.
+
+- To add a hold, write its reasoning under a heading here and add an entry that links to it, with `review_by` about a month out.
+- To extend a hold, re-check its reason when the scan reports it expired: after its `review_by` date a hold stops applying, its rows are drift again, and the report's **Dependency Holds** section says it expired.
+  Then take the bump, or move `review_by` and record the fresh evidence here.
+- To retire a hold, take the bump and delete the entry and its heading.
+  The **Dependency Holds** section reports a hold that matches no row of a complete scan as stale, and an entry the scan cannot read as a hold.
+
+`tests/test_dependency_holds.py` checks the file's schema, dates, surfaces and links on every pull request.
+It never compares a date with today, so an expired hold shows up in the monthly report, never as a failing `main`.
+
+#### Python 3.15
+
+The scan's **Python Release** and **CDK Enum Constants** rows offer Python 3.15 and `Runtime.PYTHON_3_15`, but `cel-expr-python` 0.1.4, which the admission-policy tests use to run the shipped CEL, publishes wheels only for CPython 3.10 to 3.14 and no source distribution; every other compiled package in the lock has 3.15 wheels at its latest release.
+The request for 3.15 wheels upstream ([cel-expr/cel-python#114](https://github.com/cel-expr/cel-python/issues/114)) was still open on 2026-12-14.
+Two other CEL packages were checked as replacements and rejected: `cel-python` 0.5.0 (pure Python) evaluates three expressions differently from what `tests/_cel.py` pins and has no type checker, and `common-expression-language` 0.10.0 publishes 3.15 wheels only for Linux x86.
+Either would weaken the tests that prove the admission policies.
+`.python-version`, `LAMBDA_PYTHON_RUNTIME` and the Python base images stay on the 3.14 series until a `cel-expr-python` release ships 3.15 wheels.
+Held since 2026-11-30 for the images: the `python` default image, the TLS sidecar and the Slurm smoke Job stay on the newest 3.14 patch (`3.14.11-slim`), and the **Docker Images** row for `python` still offers a newer 3.14 patch when one ships.
+
+#### MariaDB 13
+
+Held since 2026-11-30: MariaDB stays on the 11.8 long-term line (`11.8.10`, supported until 2028-06).
+13.x is a short-term line; the next long-term line, 12.3 (`12.3.4`, until 2029-06), is a major upgrade of the deployed accounting database on the same deploy that converts its schema for slurmdbd 26.11, and it has not been shown to work yet.
+Take it once MariaDB 12.3 has started with `MARIADB_AUTO_UPGRADE` on a data directory that MariaDB 11.8.10 and slurmdbd 26.11 wrote, and slurmdbd 26.11 then serves `sacct` from it.
+
+#### PyTorch 2.16
+
+Held since 2026-12-22: the `pytorch` default image stays on `2.15.0-cuda13.4-cudnn9-runtime`.
+It is the image of the `torch-distributed` runtime the pinned `kubeflow-trainer` chart ships, and Kubeflow Trainer v2.4.0 (the newest release) and its main branch still ship 2.15.0 there; `validate_helm_charts.py` fails while the pin and the runtime differ.
+Take 2.16 with the first `kubeflow-trainer` chart whose `torch-distributed` runtime ships it.
+
+#### pyarrow 27
+
+Held since 2026-12-22: `pyarrow` stays on 26.0.1, because `streamlit` 1.69.0, the dashboard's pinned release, requires `pyarrow` below 27, and `pip-compile` cannot resolve both.
+Take 27 with the first `streamlit` release whose requirements allow it.
+
+#### Aurora PostgreSQL 17.12
+
+Held since 2026-12-22: Aurora PostgreSQL stays on 17.11 (`AURORA_POSTGRES_VERSION`).
+RDS lists 17.12 in every Region, but neither cfn-lint 1.64.0, the newest release and the version `unit:cdk:partitions` pins, nor the template validation the locked aws-cdk-lib runs at synth lists it, so cfn-lint's E3690 and `CloudFormation-Validate::E9006` on the cluster's `EngineVersion` fail the nag and partition jobs.
+Take it with the first cfn-lint and aws-cdk-lib releases that list 17.12, moving `CFN_LINT_VERSION` in `.github/workflows/unit-tests.yml` in the same change.
 
 ### Charts whose CRDs the installer owns
 
@@ -604,13 +647,6 @@ The load balancer controller's, KubeRay's and JobSet's CRDs carry no release mar
 `tests/test_helm_installer_prometheus_crds.py`, `tests/test_helm_installer_jobset_crds.py` and `tests/test_helm_installer_lbc_kuberay_crds.py` fail while `charts.yaml` names another chart version than the pins.
 `validate_helm_charts.py --mode online` (`integration:helm:charts-valid`) pulls these charts and fails while a CRD file the chart bundles differs from its pin (kube-prometheus-stack's files may add only their one-line source comment), the sets of CRDs or files differ, the `appVersion` names another release, or a Kueue CRD serves other versions than `served_versions`.
 It also renders every chart in `charts.yaml` with its values, with and without `--include-crds`, and fails when a chart would install a CRD from a `crds/` directory (its own or an enabled subchart's) unless the chart sets `skip_crds: true` and its `CHART_CRDS_DIRECTORY_BUNDLES` hold exactly those CRDs, so a chart that starts shipping `crds/` fails CI before it reaches a cluster.
-
-**Python 3.15 is held (2026-12).**
-The scan's **Python Release** and **CDK Enum Constants** rows offer Python 3.15 and `Runtime.PYTHON_3_15`, but `cel-expr-python` 0.1.4, which the admission-policy tests use to run the shipped CEL, publishes wheels only for CPython 3.10 to 3.14 and no source distribution; every other compiled package in the lock has 3.15 wheels at its latest release.
-The request for 3.15 wheels upstream ([cel-expr/cel-python#114](https://github.com/cel-expr/cel-python/issues/114)) was still open on 2026-12-14.
-Two other CEL packages were checked as replacements and rejected: `cel-python` 0.5.0 (pure Python) evaluates three expressions differently from what `tests/_cel.py` pins and has no type checker, and `common-expression-language` 0.10.0 publishes 3.15 wheels only for Linux x86.
-Either would weaken the tests that prove the admission policies.
-`.python-version`, `LAMBDA_PYTHON_RUNTIME` and the Python base images stay on the 3.14 series until a `cel-expr-python` release ships 3.15 wheels.
 
 Python dependencies are intentionally not tracked by [Dependabot](https://docs.github.com/en/code-security/dependabot) — they are
 pinned through `requirements-lock.txt` with `pip-compile` and reviewed
@@ -742,7 +778,7 @@ Codex 0.171.0 and later list 6.2 Sol with `xhigh`, so the effort stays.
 
 The Mission, capacity-advisor and Claude Code defaults moved from `global.anthropic.claude-opus-5-5` to `global.anthropic.claude-opus-5-6` on 2026-12-22.
 Opus 5.6 took adaptive thinking with `output_config.effort` and refused `thinking.type = "disabled"`, `temperature` and `topP`, so it joined both Claude allowlists in `gco/bedrock.py`, and its Mission capture passed all three directives (`tests/fixtures/scaffold_responses/global_anthropic_claude_opus_5_6.json`).
-Held on 2026-11-30, and again on 2026-12-22 (the scan reports it again until it moves):
+Held on 2026-11-30, and again on 2026-12-22 (the scan lists it under **Held Updates** until it moves; see [Holding a dependency back](#holding-a-dependency-back)):
 `global.moonshotai.kimi-k3.1` (Kimi K3.1 Pro - Highspeed) was throttled on its first call because the validation account's tokens-per-minute quota for it is 0, so the OpenCode default stays on `global.moonshotai.kimi-k3` until the quota is raised.
 When it moves, add `moonshotai.kimi-k3.1` to the Moonshot `temperature` allowlist in `gco/bedrock.py` (models.dev marks it `temperature: false`).
 Its list price is a third higher than K3's, and AWS documents a Converse failure when earlier turns' reasoning is replayed.
