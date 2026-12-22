@@ -106,6 +106,17 @@ recreates every regional stack, and the data inside those stacks goes with them.
   - [`gco -o json upgrade` prints only its document on stdout](#gco--o-json-upgrade-prints-only-its-document-on-stdout)
   - [`gco dag run` and `gco templates run` take `--auto-region`](#gco-dag-run-and-gco-templates-run-take---auto-region)
   - [The MCP submission tools take a Region or `auto_region`, and `stay_or_move` is new](#the-mcp-submission-tools-take-a-region-or-auto_region-and-stay_or_move-is-new)
+  - [SageMaker HyperPod health-monitoring agent 1.0.3557.0](#sagemaker-hyperpod-health-monitoring-agent-1035570)
+  - [EKS add-ons: EFS CSI driver 4, FSx CSI driver 1.12, metrics-server 0.9.2](#eks-add-ons-efs-csi-driver-4-fsx-csi-driver-112-metrics-server-092)
+  - [Aurora PostgreSQL 17.12](#aurora-postgresql-1712)
+  - [The Bedrock defaults move to Claude Opus 5.6](#the-bedrock-defaults-move-to-claude-opus-56)
+  - [AWS Load Balancer Controller 3.8.0](#aws-load-balancer-controller-380)
+  - [cert-manager 1.22](#cert-manager-122)
+  - [kube-prometheus-stack 96 and the Prometheus Operator v0.96.0 CRDs](#kube-prometheus-stack-96-and-the-prometheus-operator-v0960-crds)
+  - [MLflow 3.19.0 and its database migration](#mlflow-3190-and-its-database-migration)
+  - [Slurm 26.11.1 on the Slinky cluster](#slurm-26111-on-the-slinky-cluster)
+  - [KEDA 2.21.2, Argo CD 3.6.7, OpenCost 1.122.0, Kueue 0.21.2 and the device plugins](#keda-2212-argo-cd-367-opencost-11220-kueue-0212-and-the-device-plugins)
+  - [Default inference images and the endpoint sidecars: vLLM v0.35.0 and SGLang 1.0](#default-inference-images-and-the-endpoint-sidecars-vllm-v0350-and-sglang-10)
   - [`gco stacks synth --no-quiet`](#gco-stacks-synth---no-quiet)
   - [`gco tasks`, `gco mission` and `gco swarm` error lines](#gco-tasks-gco-mission-and-gco-swarm-error-lines)
   - [AWS calls that give up sooner on an unreachable endpoint](#aws-calls-that-give-up-sooner-on-an-unreachable-endpoint)
@@ -660,7 +671,7 @@ An in-place `gco stacks deploy-all` changes running endpoints in these ways:
   `VLLM_USE_V2_MODEL_RUNNER=0` now fails at startup, because Model Runner V1 is gone.
 - **Endpoints roll once for the TLS sidecar.** The sidecar image moves to `python:3.14.10-slim` (by digest, from the ECR Public mirror), and the updated monitor patches it into every endpoint Deployment stamped with the old one.
   The old pod serves until its replacement is Ready, which needs a free GPU (or a new node) and a model load.
-  The replacement's `model-sync` init container runs AWS CLI 2.42.7 (was 2.39.3); `aws s3 sync` behaves as before, and the CLI's standard retry mode backs off sooner since 2.40.0.
+  The patch changes only the sidecar, so the replacement keeps the `model-sync` init container its Deployment was created with; endpoints created after the update run `model-sync` on AWS CLI 2.42.7 (was 2.39.3), where `aws s3 sync` behaves as before and the CLI's standard retry mode backs off sooner since 2.40.0.
 - **The Slurm accounting backup uploads with AWS CLI 2.42.7** from its next scheduled run.
 - **The inference API forwards `POST /v1/decisions`.**
   vLLM's implementation of OpenAI's Decisions API (since v0.33.0) now reaches a vLLM endpoint through `/inference/<name>/v1/decisions`, beside `/v1/systemone`; it answers only on an endpoint whose image is v0.33.0 or newer and whose model has a generating read strategy ([INFERENCE.md → The OpenAI Decisions API](INFERENCE.md#the-openai-decisions-api-v1decisions)).
@@ -2906,6 +2917,190 @@ Since v9.13.0.
   The MCP server role's permissions are unchanged.
   Under `GCO_MCP_ROLE_ARN`, give `stay_or_move` its `data` with `data_size_gb`: the role lists no data bucket and reads no dataset manifest, so a size or a dataset it would have to read is reported as unknown.
 
+### SageMaker HyperPod health-monitoring agent 1.0.3557.0
+
+Since the release after v9.13.0.
+With `hyperpod.enabled`, the health-monitoring agent moves from `1.0.2710.0_1.0.501.0` to `1.0.3557.0_1.0.529.0` (aws/sagemaker-hyperpod-cli [#490](https://github.com/aws/sagemaker-hyperpod-cli/pull/490)), and the next deploy rolls its DaemonSets in `aws-hyperpod` one node at a time.
+
+- **CPU-only HyperPod nodes are monitored too.**
+  A third DaemonSet, `health-monitoring-agent-non-accelerated`, runs the agent on HyperPod nodes whose instance type is neither an NVIDIA nor a Neuron type; until now those nodes ran no agent.
+  It excludes both other lists, so no node runs two agents.
+- **The agent shares each node's network and PID namespaces.**
+  Its new node checker reads the host's network interfaces and the VPC CNI's introspection endpoint and looks for the `aws-k8s-agent` process, so all three DaemonSets now set `hostNetwork` and `hostPID`, as HyperPod's own chart does.
+  The rest of GCO's hardening stays: non-root, no capabilities, no privilege escalation, `RuntimeDefault` seccomp and a read-only root filesystem.
+- **New checks run in shadow mode.**
+  The node checker (network, VPC CNI, kernel, storage, container runtime) and the continuous health checks (kernel health, NVMe I/O, NVLink trends, NCCL stalls) only log and emit metrics by default; they do not change a node.
+- **Some GPU faults lead to different actions.**
+  NVLink 5 Xids 144 to 150 follow NVIDIA's decode table instead of always rebooting the node, Xid 63 alone is a warning with no action, and Xid 172 replaces the node only when the GPU's SRAM error threshold is exceeded.
+  Trainium nodes on Neuron driver 2.31 or newer are no longer reported unhealthy by mistake.
+  The [release commit](https://github.com/aws/sagemaker-hyperpod-cli/commit/8ff696ccc1) lists the settings that bring back the old behavior.
+
+### EKS add-ons: EFS CSI driver 4, FSx CSI driver 1.12, metrics-server 0.9.2
+
+Since the release after v9.13.0.
+The next deploy moves these EKS add-ons, and EKS updates each in place:
+
+- **`aws-efs-csi-driver` v3.6.0-eksbuild.1 → v4.0.1-eksbuild.1.**
+  The 4.x line adds a node `updateStrategy` option, a liveness probe for the node-driver-registrar and mounts through an endpoint or a file system ARN, and removes nothing GCO configures; its configuration schema still takes the node tolerations GCO sets, and its role keeps the AWS managed `AmazonEFSCSIDriverPolicy`.
+  The `efs-csi-node` DaemonSet and the controller roll once; mounted volumes stay mounted.
+- **`aws-fsx-csi-driver` v1.11.0-eksbuild.1 → v1.12.0-eksbuild.2**, a dependency and sidecar update; its pods roll once.
+- **`metrics-server` v0.9.1-eksbuild.2 → v0.9.2-eksbuild.1.** It still serves only `metrics.k8s.io/v1beta1`.
+- **With `hyperpod.enabled`:** `vpc-cni` v1.23.3-eksbuild.2 → v1.23.4-eksbuild.3 and `coredns` v1.14.7-eksbuild.35 → v1.14.7-eksbuild.48, and `kube-proxy` moves to the newer build for the cluster's minor (v1.37.0-eksbuild.49, v1.36.0-eksbuild.75 or v1.35.3-eksbuild.79); the `aws-node` and `kube-proxy` DaemonSets on the HyperPod nodes roll once.
+
+### Aurora PostgreSQL 17.12
+
+Since the release after v9.13.0.
+With the pgvector database on, the regional stack's Aurora PostgreSQL cluster moves from 17.11 to 17.12, a minor release of the same major.
+CloudFormation applies it as an in-place minor engine upgrade on the next deploy: the cluster restarts and is unavailable for a few minutes, and its data is kept.
+Take a manual snapshot first if you want a restore point.
+
+### The Bedrock defaults move to Claude Opus 5.6
+
+Since the release after v9.13.0.
+`cdk.json` `context.bedrock.mission_default_model_id`, `capacity_advisor_default_model_id` and `claude_code_default_model_id` move from `global.anthropic.claude-opus-5-5` to `global.anthropic.claude-opus-5-6`.
+
+- **A deployment keeps the models its `cdk.json` names.**
+  `gco upgrade` keeps your `cdk.json` as it is, so Mission sampling, the capacity advisor and Claude Code sessions stay on Opus 5.5 until you set the new values, for example `gco stacks bedrock set-mission-model global.anthropic.claude-opus-5-6 -y`, and `set-capacity-advisor-model` and `set-claude-code-model` the same way.
+  A new checkout's `cdk.json` already names Opus 5.6.
+- **The account needs access to Opus 5.6:** the Anthropic first-time-use form, which an account submits once for every Claude model, and a tokens-per-minute quota above 0 for the model's global cross-Region inference profile ([CUSTOMIZATION.md → Bedrock Model Selection](CUSTOMIZATION.md#bedrock-model-selection)).
+- **The request shape does not change.** Opus 5.6 thinks adaptively at the configured effort and, like 5.5, rejects `temperature` and `topP`, which GCO drops for it.
+- **The OpenCode default stays on Kimi K3** (`global.moonshotai.kimi-k3`) for now ([MAINTENANCE.md → Refreshing the Bedrock default model](MAINTENANCE.md#refreshing-the-bedrock-default-model)).
+
+### AWS Load Balancer Controller 3.8.0
+
+Since the release after v9.13.0.
+The `aws-load-balancer-controller` chart moves from 3.7.0 to 3.8.0, and the next deploy rolls the controller once onto `public.ecr.aws/eks/aws-load-balancer-controller:v3.8.0`.
+
+- **The controller's IAM policy gains `secretsmanager:CreateSecret`.**
+  The new statement allows only `arn:<partition>:secretsmanager:*:*:secret:elasticloadbalancing-nlb*`, the secret a Network Load Balancer creates for QUIC connection ID encryption ([#5006](https://github.com/kubernetes-sigs/aws-load-balancer-controller/pull/5006)).
+  GCO's `AwsLoadBalancerControllerPolicy` is upstream's v3.8.0 `iam_policy.json`, which differs from v3.7.0's only by that statement, and the deploy updates the inline policy in place.
+  GCO creates no Network Load Balancers, so nothing in a GCO cluster uses it.
+- **The CRDs move to v3.8.0 before the controller.**
+  The helm installer applies the controller's `gateway-crds.yaml` and the chart's `crds.yaml` from the v3.8.0 tag before it upgrades the chart.
+  Both add only the QUIC connection ID encryption fields, and every CRD keeps its served and storage versions.
+  The Gateway API standard CRDs stay at v1.6.0, which v3.8.0 is still built against.
+  Release validation now fails while a live CRD's versions or schema differ from the 3.8.0 files.
+- **ALB listeners with mutual TLS reconcile again.**
+  v3.8.0 carries the [v3.7.1](https://github.com/kubernetes-sigs/aws-load-balancer-controller/releases/tag/v3.7.1) fix for mTLS listeners under enhanced default behavior ([#4981](https://github.com/kubernetes-sigs/aws-load-balancer-controller/pull/4981)), so the hold the 3.7.0 note asks for ends with this release.
+- **A `LoadBalancerConfiguration` of your own that sets only `securityGroupPrefixes` loses its open rules.**
+  From v3.8.0 the controller adds the `0.0.0.0/0` and `::/0` rules to a managed security group only when neither `sourceRanges` nor `securityGroupPrefixes` is set, and revokes them on the next reconcile otherwise ([#5003](https://github.com/kubernetes-sigs/aws-load-balancer-controller/pull/5003)).
+  GCO's sets neither, so the Gateway ALB's security group does not change.
+  To keep public access next to prefix lists, set `sourceRanges` to `[0.0.0.0/0, ::/0]` explicitly.
+
+### cert-manager 1.22
+
+Since the release after v9.13.0.
+The `cert-manager` chart moves from v1.21.3 to v1.22.0, and its controller, webhook and cainjector roll once.
+
+- **GCO's certificates are not re-issued.**
+  1.22 changes two defaults: an ECDSA key without `privateKey.size` is now P-384 instead of P-256, and an ECDSA or Ed25519 Certificate without `spec.usages` no longer requests key encipherment ([upgrading from v1.21 to v1.22](https://cert-manager.io/docs/releases/upgrading/upgrading-1.21-1.22/)).
+  Every Certificate GCO ships sets its algorithm, an explicit size and explicit usages, so neither default reaches them, and the internal CA keeps its key as before.
+  The webhook Certificates of the Slinky operator, trust-manager and JobSet charts set no algorithm and stay RSA.
+- **Certificates of your own can move to P-384 at their next issuance.**
+  One with `algorithm: ECDSA` and no `size` keeps its P-256 key until it is next issued; with `rotationPolicy: Always` (the default) it then gets a P-384 key, and with `rotationPolicy: Never` it keeps reusing the P-256 key and records a `ReusedLegacyKey` event.
+  Set `size: 256` to stay on P-256.
+- **The webhook validates more strictly.**
+  It rejects duplicate `dnsNames` or `ipAddresses`, an effective `renewBefore` shorter than 5 minutes, invalid CIDRs in `nameConstraints`, a renewal `windowDuration` that is not positive, and a `literalSubject` that is not RFC 4514.
+  GCO's Certificates pass; check manifests of your own, and the `literalSubject` of existing Certificates, which fail to renew once it no longer parses.
+- **Rolling back to v9.13.0 or earlier.**
+  Those releases pin cert-manager v1.21.3, older than v1.21.4, the first that accepts a P-384 key on a Certificate without `size`.
+  After such a rollback, a Certificate of your own that moved to P-384 under 1.22 is re-issued with a new P-256 key (`rotationPolicy: Always`) or stays not Ready with `CannotRegenerateKey` (`rotationPolicy: Never`).
+  Set `size: 384` on those Certificates before you roll back; GCO's own set their size and are unaffected.
+
+### kube-prometheus-stack 96 and the Prometheus Operator v0.96.0 CRDs
+
+Since the release after v9.13.0.
+With `cluster_observability.enabled` (the default), the `kube-prometheus-stack` chart moves from 94.3.0 to 96.9.3, and the next deploy upgrades the release in place in the `monitoring` namespace.
+
+- **The helm installer moves the Prometheus Operator CRDs to v0.96.0 first.**
+  It applies the ten CRD files of Operator v0.96.0, the chart's appVersion, from the Operator's `v0.96.0` tag before the chart's Helm step, and release validation now requires `operator.prometheus.io/version: 0.96.0` and `Established=True` on all ten.
+  Every CRD keeps its served and storage version, so stored objects are read as before.
+- **Component versions.**
+  Prometheus Operator and its config reloader v0.95.2 → v0.96.0, Prometheus v3.16.0 → v3.17.0, Grafana 13.3.2 → 13.4.0 (dashboard sidecar 2.14.3 → 2.18.0), kube-state-metrics v2.20.0 → v2.21.0 and kube-webhook-certgen 1.11.1 → 1.11.3.
+  Alertmanager stays on v0.35.1 but now runs its `-distroless` image (chart 96.0.0); node-exporter is unchanged.
+- **Pods that restart once.**
+  The operator and kube-state-metrics Deployments, and the Prometheus and Alertmanager StatefulSets (the operator rolls them and keeps their volumes).
+  Grafana restarts with the `Recreate` strategy GCO sets; its database and dashboards stay on its volume.
+- **The Grafana sidecars no longer receive the admin credentials.**
+  Grafana chart 15.0.0 ([GHSA-w924-56xw-8jfv](https://github.com/grafana-community/helm-charts/security/advisories/GHSA-w924-56xw-8jfv)) reloads Grafana through a script mounted from the new `kube-prometheus-stack-grafana-sidecar-reload` ConfigMap, which alone gets the credentials, as `GRAFANA_API_USERNAME` and `GRAFANA_API_PASSWORD`.
+  If you added `REQ_USERNAME`, `REQ_PASSWORD` or their `_FILE` variants to a sidecar's environment in `charts.yaml`, remove them: the chart now refuses to render with them.
+  GCO sets none, and its dashboard sidecar watches only the `monitoring` namespace.
+- **The operator writes status on your monitors.**
+  v0.96.0 turns `StatusForConfigurationResources` on: ServiceMonitors, PodMonitors, Probes, ScrapeConfigs and PrometheusRules now carry `status.bindings` with an `Accepted` condition per Prometheus, so a monitor the operator rejects shows `Accepted=False` there.
+  Its rule validation also moves to Prometheus v3.16's PromQL parser, which accepts duration expressions and smoothed and anchored range selectors.
+- **If another tool manages these CRDs,** keep it on v0.96.0 or leave the CRDs to GCO; the installer's forced apply takes their fields back to v0.96.0 on every deploy.
+
+### MLflow 3.19.0 and its database migration
+
+Since the release after v9.13.0.
+With `cluster_observability.mlflow` on (the default), the MLflow chart and server move from 3.18.0 to 3.19.0 (`ghcr.io/mlflow/mlflow:v3.19.0-full`).
+The tracking server restarts once, with the chart's `Recreate` strategy, so the UI and the API are unavailable until the new pod is ready.
+
+- **The database is migrated before the server starts, and 3.18.0 cannot open it afterwards.**
+  3.19.0 adds two schema revisions, and the `mlflow-db-upgrade` init container runs `mlflow db upgrade` with the 3.19.0 image before the server starts.
+  Experiments, runs and their S3 artifacts are kept.
+  A 3.18.0 server refuses the migrated database ("Detected out-of-date database schema"), so going back to v9.13.0 needs the database from before the migration: snapshot the `mlflow` volume in `monitoring` first if you might roll back.
+- **Client code of your own may need changes.**
+  The `mlflow`, `mlflow-skinny` and `mlflow-tracing` 3.19.0 packages need Python 3.11 or newer, and requests to protobuf-backed endpoints must be valid JSON ([release notes](https://github.com/mlflow/mlflow/releases/tag/v3.19.0)).
+
+### Slurm 26.11.1 on the Slinky cluster
+
+Since the release after v9.13.0.
+With `helm.slurm` on, the next deploy moves the Slinky operator and `slurm` charts from 1.3.0 to 1.3.1 and every Slurm image from `26.11.0-ubuntu26.04` to `26.11.1-ubuntu26.04`, a maintenance release of the same 26.11 line.
+
+- **Back up as for any Slurm upgrade.**
+  SchedMD recommends the same procedure for maintenance releases as for major ones, backups included ([upgrade guide](https://slurm.schedmd.com/upgrades.html)): run `kubectl create job --from=cronjob/slinky-slurm-accounting-backup slurm-acct-pre-26111 -n gco-jobs` and wait for it to finish.
+- **The components roll as in the 26.11 upgrade.**
+  The operator replaces slurmdbd, slurmctld, slurmrestd and the login pods, and rolls NodeSet workers 25% at a time, each after its running jobs finish.
+- **A terminating worker is marked DOWN, no longer DRAIN.**
+  The operator's default preStop now only marks the Slurm node down and keeps a reason that is already set; GCO renders no preStop of its own.
+- **The sidecars move to Alpine 3.25.1.**
+  The controller's and the workers' `logfile` sidecars and the login pod's `initconf` and `home-init` containers move from `alpine:3.24.4` to `3.25.1` (from the ECR Public mirror) in the same roll.
+- **slurmrestd is started with `[::]:6820`.**
+  Without `CommunicationParameters=EnableIPv6`, which GCO's `slurm.conf` does not set, it still listens on IPv4 only, and the operator's headless Services ask for `PreferDualStack`, which stays single-stack on an IPv4 cluster.
+
+### KEDA 2.21.2, Argo CD 3.6.7, OpenCost 1.122.0, Kueue 0.21.2 and the device plugins
+
+Since the release after v9.13.0.
+Patch releases; each component rolls once on the next deploy.
+
+- **KEDA 2.21.2** is a security release.
+  A MySQL trigger whose `connectionString` sets `allowAllFiles=true` is now rejected; with `KEDA_RESTRICT_SECRET_ACCESS` on, only `ClusterTriggerAuthentication` objects and TriggerAuthentications in the `keda` namespace can read Secrets; and custom KEDA certificates must carry their issuing CA in `ca.crt`.
+  GCO uses none of these; ScaledObjects or ScaledJobs of your own might ([release notes](https://github.com/kedacore/keda/releases/tag/v2.21.2)).
+- **Argo CD v3.6.7** (with `helm.argocd` on) carries the 2026-12-15 security fixes.
+  Its repo server now runs Helm 4.3.3, which refuses `http://`, `https://` and `file://` `$ref` entries in a chart's `values.schema.json`, so an Application that syncs such a chart fails to render.
+- **OpenCost 1.122.0** rejects allocation windows that are not valid RFC3339 timestamps; GCO's cost monitor sends valid ones, so this only matters for direct calls of your own to OpenCost's API.
+- **Kueue 0.21.2** serves the same `v1beta2` CRDs as 0.21.0, so no stored-version migration runs.
+- **The EFA device plugin** moves to `v0.5.23-eksbuild.4` and **the Neuron device plugin** to `2.34.0.0` (Neuron SDK 2.34).
+
+### Default inference images and the endpoint sidecars: vLLM v0.35.0 and SGLang 1.0
+
+Since the release after v9.13.0.
+
+The default vLLM image moves from `vllm/vllm-openai:v0.34.0` to `v0.35.0`, and the default SGLang image from `lmsysorg/sglang:v0.5.23` to `v1.0.1`.
+The vLLM image is the one GCO picks when you do not: the Mooncake modes of `gco inference deploy` without `-i`, the per-Region Mooncake master, the dashboard preset and the example; the SGLang image is the SGLang dashboard preset's and example's.
+An in-place `gco stacks deploy-all` changes running deployments in these ways:
+
+- **Running endpoints keep their model images.** The image is part of an endpoint's spec, so an in-place deploy does not change it.
+  Move an endpoint with `gco inference update-image <name> -i vllm/vllm-openai:v0.35.0` (or `lmsysorg/sglang:v1.0.1`), or try it first with `gco inference canary`.
+- **A running Mooncake master keeps its image.** The monitor creates the per-Region `mooncake-master` StatefulSet only when it is absent, so a master created before the update stays on v0.34.0 while new store endpoints default to v0.35.0.
+  Both bundle Mooncake 0.3.14.
+  Delete the StatefulSet once no store endpoint uses it, and the monitor recreates it on the new image for the next one.
+- **vLLM v0.35.0 drops flags and models.** An endpoint moved to v0.35.0 fails at startup if its `--extra-args` pass `--mamba-cache-mode`, `--log-config-file` or `--disable-cascade-attn`, and no longer serves Mamba1 models (`MambaForCausalLM`, `FalconMambaForCausalLM`, `JambaForCausalLM`), DBRX, TeleChat2 or TeleChat3.
+  The image runs Python 3.14 (was 3.12) and CUDA 13.2.1 (was 13.0.3).
+- **SGLang 1.0 stops at startup on removed options.** The flags, choice values and environment variables SGLang deprecated in 0.5 are gone, and a launch that still uses one fails with an error naming the replacement: for example `--disable-cuda-graph` is now `--disable-decode-cuda-graph --disable-prefill-cuda-graph`.
+  An invalid value in an SGLang environment variable also stops startup instead of falling back to the default.
+  Check an endpoint's `--extra-args` and environment before `update-image`; GCO's own rendering uses none of them.
+  Admin routes (weight updates, LoRA load and unload, profiling) now answer 403 without `--admin-api-key`; GCO's inference API forwards none of them.
+- **Endpoints roll once for the TLS sidecar.** The sidecar image moves to `python:3.14.11-slim` (by digest, from the ECR Public mirror), and the updated monitor patches it into every endpoint Deployment stamped with the old one.
+  The old pod serves until its replacement is Ready, which needs a free GPU (or a new node) and a model load.
+  The patch changes only the sidecar, so the replacement keeps the `model-sync` init container its Deployment was created with.
+  Endpoints and canaries created after the update run `model-sync` on AWS CLI 2.44.6 (was 2.42.7); `aws s3 sync` behaves as before.
+- **The Slurm accounting backup uploads with AWS CLI 2.44.6** from its next scheduled run.
+  An upload that fails now fails the Job: AWS CLI 2.44.5 fixed `aws s3 cp` exiting 0 after some failed uploads.
+- **A Ray 2.61 client needs `RAY_AUTH_MODE=disabled` for the example cluster.** The RayCluster example moves to `rayproject/ray:2.61.0`, and Ray 2.61 turns token authentication on by default; the KubeRay 1.8.0 operator turns it off on a RayCluster without `spec.authOptions`, such as the example, so run `ray job submit` against it with `RAY_AUTH_MODE=disabled` ([KUBERAY.md](KUBERAY.md)).
+  A RayCluster you already run keeps its image.
+
 ### `gco stacks synth --no-quiet`
 
 Since v9.5.0.
@@ -3359,7 +3554,7 @@ The `aws-load-balancer-controller` chart moves from 3.6.2 to 3.7.0, and the next
 - **ALB listeners with mutual TLS fail to reconcile on v3.7.0.**
   The controller fails to create or update an ALB mTLS listener when its enhanced default behavior is on, which it is by default for Gateway API load balancers; [v3.7.1](https://github.com/kubernetes-sigs/aws-load-balancer-controller/releases/tag/v3.7.1) fixes it ([#4981](https://github.com/kubernetes-sigs/aws-load-balancer-controller/pull/4981)).
   GCO's Gateway ALB uses no mutual TLS, so it is not affected.
-  If you added an ALB listener with mutual authentication of your own, through a Gateway or through an Ingress with `EnhancedDefaultBehavior` on, stay on the earlier release until GCO pins chart 3.7.1; on 2026-12-01 the newest chart in the repository is 3.7.0.
+  If you added an ALB listener with mutual authentication of your own, through a Gateway or through an Ingress with `EnhancedDefaultBehavior` on, stay on the earlier release until GCO pins chart 3.7.1; on 2026-12-01 the newest chart in the repository is 3.7.0. Chart 3.8.0 carries the fix ([AWS Load Balancer Controller 3.8.0](#aws-load-balancer-controller-380)).
 
 ### MLflow 3.18.0 and its database migration
 
