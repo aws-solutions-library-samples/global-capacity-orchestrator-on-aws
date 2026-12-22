@@ -586,7 +586,7 @@ charts:
             repository: public.ecr.aws/docker/library/alpine
             # SLURM_SIDECAR_IMAGE in gco/slurm_config.py; the other sidecars below
             # name it through the alias.
-            tag: &slurm_sidecar_tag "3.24.4"
+            tag: &slurm_sidecar_tag "3.25.1"
           resources:
             requests:
               cpu: 50m
