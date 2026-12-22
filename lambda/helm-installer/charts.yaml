@@ -1086,7 +1086,7 @@ charts:
     repo_name: mlflow-oci
     repo_url: oci://ghcr.io/mlflow/charts
     chart: mlflow
-    version: "3.18.0"
+    version: "3.19.0"
     namespace: monitoring
     create_namespace: false
     use_oci: true
@@ -1104,7 +1104,7 @@ charts:
         # to v<appVersion>-full) so the monthly deps-drift report covers
         # it. -full carries the server extras (SQLAlchemy backend, boto3
         # for the S3 artifact proxy) the tracking server needs.
-        tag: "v3.18.0-full"
+        tag: "v3.19.0-full"
       # SQLite run-metadata store on the chart's own gp3 PVC (first-class
       # storage support; mounted at /mlflow). The claim size is a
       # deployment token (cluster_observability.mlflow.persistence_size).
@@ -1232,8 +1232,8 @@ charts:
       serviceMonitor:
         enabled: true
       # Schema migration before the server starts: the `mlflow db upgrade`
-      # step MLflow's release notes ask for on every upgrade (3.18.0's
-      # adds three Alembic revisions). The chart migrates nothing, and
+      # step MLflow's release notes ask for on every upgrade (3.19.0's
+      # adds two Alembic revisions). The chart migrates nothing, and
       # `mlflow server` migrates by itself only when one of its tables is
       # missing; on a database with every table but an older revision it
       # refuses to start ("Detected out-of-date database schema"). The
@@ -1244,7 +1244,7 @@ charts:
       # server's (image.repository:image.tag above); tests pin the pair.
       extraInitContainers:
         - name: mlflow-db-upgrade
-          image: ghcr.io/mlflow/mlflow:v3.18.0-full
+          image: ghcr.io/mlflow/mlflow:v3.19.0-full
           command:
             - /bin/sh
             - -c
