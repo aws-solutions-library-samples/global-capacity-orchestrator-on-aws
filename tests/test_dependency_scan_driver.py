@@ -47,7 +47,7 @@ FAKE_SWITCHES = (
     "FAKE_PCS_DRIFT", "FAKE_REGION_LIST", "FAKE_REGION_DETAILS", "FAKE_HYPERPOD_AMI",
     "FAKE_AWS_PCS_AMI", "FAKE_SKOPEO", "FAKE_HELM", "FAKE_PIP", "FAKE_RUNAI_API", "FAKE_DEPRECATED",
     "FAKE_RUNNER_IMAGES", "FAKE_VERSION_PINS", "FAKE_ACCELERATOR", "FAKE_AWS_CDK", "FAKE_CFN_LINT",
-    "FAKE_CDK_LIB",
+    "FAKE_CDK_LIB", "FAKE_ADDON_LAG", "FAKE_ADDON_REGION",
     "GITHUB_TOKEN", "GH_TOKEN", "WORKFLOWS_DIR", "CDK_ENUM_PYTHON", "SUPPRESSION_EXPIRY_WARN_DAYS",
     "SECURITY_EPOCH_STALE_DAYS", "PCS_SLURM_EOL_WARN_DAYS", "FINDINGS_EMBED_MAX_BYTES",
     "HMA_UPSTREAM_RAW_BASE",
@@ -533,23 +533,7 @@ def aws():
             sys.exit(255)
         print('{"Account": "111122223333"}')
     elif command == "eks describe-addon-versions":
-        if env("FAKE_AWS_ADDON", "ok") == "invalid":
-            print("None")
-            sys.exit(0)
-        name, minor = option("--addon-name"), option("--kubernetes-version")
-        if "addonVersions[]" in option("--query"):
-            # The list form: every build EKS publishes for a minor, newest
-            # first, tab-separated as --output text prints a list.
-            mode = env("FAKE_ADDON_MINOR", "ok")
-            if mode == "fail":
-                denied("DescribeAddonVersions")
-            pin = catalog_get("eks-addon", name)
-            print(bump(pin) if mode == "unpublished" else f"{bump(pin)}\t{pin}")
-        elif name == "kube-proxy":
-            # Published per minor: the tree's pin for the minor asked about.
-            print(answer("kube-proxy", minor, f"v{minor}.0-eksbuild.1"))
-        else:
-            print(answer("eks-addon", name, "v1.0.0-eksbuild.1"))
+        addon_versions()
     elif command == "eks describe-cluster-versions":
         mode = env("FAKE_AWS_K8S", "ok")
         if mode == "fail":
@@ -631,6 +615,37 @@ def aws():
         if DRIFT:
             names.append(f"aws-pcs-sample_ami-{bump(family)}-x86_64-2026-06-01T00-00-00.000Z")
         print(json_list(names))
+
+
+def addon_versions():
+    """Every build EKS publishes of one add-on for one minor in one Region, newest first.
+
+    Tab-separated, as --output text prints a list: the pin (kube-proxy's is
+    the tree's pin for the minor asked about), and under drift one release
+    newer first. FAKE_AWS_ADDON=invalid answers None everywhere;
+    FAKE_ADDON_REGION=<region> refuses the read in that Region alone.
+    FAKE_ADDON_LAG=newer adds a newer patch build in us-east-1 alone; =pin
+    lists the pin in us-east-1 alone, the other Regions an older build. For
+    vpc-cni and coredns at another minor than cdk.json's (the one a HyperPod
+    Region runs), FAKE_ADDON_MINOR=unpublished lists one release newer
+    instead of the pin and =fail refuses the read.
+    """
+    name, minor, region = option("--addon-name"), option("--kubernetes-version"), option("--region")
+    if env("FAKE_AWS_ADDON", "ok") == "invalid":
+        print("None")
+        sys.exit(0)
+    mode = env("FAKE_ADDON_MINOR", "ok") if name in ("vpc-cni", "coredns") and minor != catalog_get("k8s", "current") else "ok"
+    if mode == "fail" or env("FAKE_ADDON_REGION") == region:
+        denied("DescribeAddonVersions")
+    pin = (catalog_get("kube-proxy", minor) or f"v{minor}.0-eksbuild.1") if name == "kube-proxy" else catalog_get("eks-addon", name) or "v1.0.0-eksbuild.1"
+    builds = [bump(pin)] if mode == "unpublished" else ([bump(pin)] if DRIFT else []) + [pin]
+    lag = env("FAKE_ADDON_LAG")
+    if lag == "newer" and region == "us-east-1":
+        builds.insert(0, bump_last(builds[0]))
+    if lag == "pin":
+        older = pin.rsplit(".", 1)[0] + ".0"
+        builds = [*builds, older] if region == "us-east-1" else [*(b for b in builds if b != pin), older]
+    print("\t".join(builds))
 
 
 def emr():
@@ -1804,7 +1819,14 @@ def test_a_checkout_whose_pins_are_all_current_and_consistent_scans_clean_and_co
         assert run.called(pattern), pattern
     assert run.called(r"skopeo list-tags .*function-go-templating") == 0
     assert run.called(r"skopeo list-tags --retry-times 3 docker://docker\.io/kindest/node") == 1
-    assert run.called(r"aws eks describe-addon-versions --addon-name kube-proxy") == 2
+    # kube-proxy for both pinned minors, in every checked Region.
+    assert run.called(r"aws eks describe-addon-versions --addon-name kube-proxy") == 2 * len(
+        driver.EKS_ADDON_REGIONS
+    )
+    for region in driver.EKS_ADDON_REGIONS:
+        assert run.called(
+            rf"aws eks describe-addon-versions --addon-name metrics-server .* --region {region}$"
+        )
 
 
 DRIFT_CONSOLE = (
@@ -2196,7 +2218,7 @@ def test_an_unreachable_network_marks_every_lookup_incomplete_instead_of_inventi
         "INCOMPLETE: Helm OCI lookup failed for oci://registry.k8s.io/kueue/charts/kueue.",
         "HyperPod chart lookup failed (aws/sagemaker-hyperpod-cli helm_chart on raw.githubusercontent.com).",
         "HyperPod health agent:    (skipped)",
-        "EKS add-on lookup failed or returned an invalid version for eks-pod-identity-agent.",
+        "EKS add-on lookup failed or returned an invalid version for eks-pod-identity-agent in us-east-1.",
         "EKS Kubernetes version lookup failed: An error occurred (AccessDeniedException)",
         "Aurora PostgreSQL engine lookup failed or returned an invalid version for major 17.",
         "ElastiCache Valkey engine lookup failed or returned no valid version.",
@@ -2655,10 +2677,10 @@ def test_a_chart_entry_the_parser_cannot_complete_and_an_addon_lookup_that_fails
     assert_lines(
         run.output,
         "INCOMPLETE: Helm chart parser emitted an incomplete record from lambda/helm-installer/charts.yaml.",
-        "EKS add-on lookup failed or returned an invalid version for eks-pod-identity-agent.",
+        "EKS add-on lookup failed or returned an invalid version for eks-pod-identity-agent in us-east-1.",
         # The EKS version section's per-minor kube-proxy lookup is its own
         # call and degrades as an incomplete lookup rather than a verdict.
-        "INCOMPLETE: kube-proxy add-on lookup for EKS 1.36 failed or returned an invalid version.",
+        "INCOMPLETE: kube-proxy add-on lookup for EKS 1.36 in us-east-1 failed or returned an invalid version.",
     )
     # The add-on section stops at its first bad answer.
     addon_calls = [call for call in run.calls if call.startswith("aws eks describe-addon-versions")]
@@ -3149,21 +3171,27 @@ def test_the_hyperpod_eks_minor_check_names_the_minor_a_hyperpod_region_runs_and
     assert run.called(MINOR_BUILDS.format(name="vpc-cni")) and run.called(
         MINOR_BUILDS.format(name="coredns")
     )
-    assert run.called(r".*addonVersions\[\]\.addonVersion") == 2
+    assert run.called(
+        r"aws eks describe-addon-versions --addon-name (vpc-cni|coredns) --kubernetes-version 1\.36"
+    ) == 2 * len(driver.EKS_ADDON_REGIONS)
     assert "is not published for EKS" not in run.output
     # A pin that minor does not publish would fail CreateAddon there.
     run = scan(checkout, FAKE_HYPERPOD_AMI="trailing", FAKE_ADDON_MINOR="unpublished")
     assert_lines(
         run.output,
-        "  - vpc-cni@1.36: v1.23.0-eksbuild.1 is not published for EKS 1.36, the newest minor HyperPod supports; that minor's newest is v2.23.0-eksbuild.1",
-        "  - coredns@1.36: v1.14.0-eksbuild.1 is not published for EKS 1.36, the newest minor HyperPod supports; that minor's newest is v2.14.0-eksbuild.1",
+        "  - vpc-cni@1.36: v1.23.0-eksbuild.1 is not published for EKS 1.36, the newest minor HyperPod supports, in any checked Region;"
+        " the newest build every checked Region publishes for that minor is v2.23.0-eksbuild.1",
+        "  - coredns@1.36: v1.14.0-eksbuild.1 is not published for EKS 1.36, the newest minor HyperPod supports, in any checked Region;"
+        " the newest build every checked Region publishes for that minor is v2.14.0-eksbuild.1",
         "EKS Kubernetes version:   2",
     )
     assert "kube-proxy@" not in run.output and "INCOMPLETE:" not in run.output
     assert_lines(
         run.report,
-        "| `vpc-cni@1.36` | v1.23.0-eksbuild.1 | not published for EKS 1.36 (the newest minor HyperPod supports); that minor's newest is v2.23.0-eksbuild.1 | 2026-09-15 |",
-        "| `coredns@1.36` | v1.14.0-eksbuild.1 | not published for EKS 1.36 (the newest minor HyperPod supports); that minor's newest is v2.14.0-eksbuild.1 | 2026-09-15 |",
+        "| `vpc-cni@1.36` | v1.23.0-eksbuild.1 | not published for EKS 1.36 (the newest minor HyperPod supports) in any checked Region;"
+        " the newest build every checked Region publishes for it is v2.23.0-eksbuild.1 | 2026-09-15 |",
+        "| `coredns@1.36` | v1.14.0-eksbuild.1 | not published for EKS 1.36 (the newest minor HyperPod supports) in any checked Region;"
+        " the newest build every checked Region publishes for it is v2.14.0-eksbuild.1 | 2026-09-15 |",
         "A `vpc-cni@<minor>` or `coredns@<minor>` row is a single pin",
     )
     eks = run.surface("EKS Kubernetes Version")["findings"]
@@ -3174,12 +3202,17 @@ def test_the_hyperpod_eks_minor_check_names_the_minor_a_hyperpod_region_runs_and
     run = scan(checkout, FAKE_HYPERPOD_AMI="trailing", FAKE_ADDON_MINOR="fail")
     for name in ("vpc-cni", "coredns"):
         assert (
-            f"INCOMPLETE: {name} add-on lookup for EKS 1.36 (the newest minor HyperPod supports) failed or returned no versions."
+            f"INCOMPLETE: {name} add-on lookup for EKS 1.36 (the newest minor HyperPod supports) in us-east-1 failed or returned no versions."
         ) in run.output
     assert "is not published for EKS" not in run.output
     assert run.outputs["scan_complete"] == "false"
     # HyperPod at cdk.json's minor: the add-on check covers its pins.
-    assert scan(checkout).called(r".*addonVersions\[\]\.addonVersion") == 0
+    assert (
+        scan(checkout).called(
+            r"aws eks describe-addon-versions --addon-name (vpc-cni|coredns) --kubernetes-version 1\.36"
+        )
+        == 0
+    )
     # Two minors short, where the tree pins no kube-proxy build.
     run = scan(checkout, FAKE_HYPERPOD_AMI="unpinned")
     assert_lines(
@@ -3640,7 +3673,8 @@ def test_an_eks_add_on_line_without_a_name_is_skipped(
         for call in world.calls.read_text(encoding="utf-8").splitlines()
         if "describe-addon-versions" in call
     ]
-    assert len(lookups) == 1 and "--addon-name metrics-server" in lookups[0]
+    assert len(lookups) == len(driver.EKS_ADDON_REGIONS)
+    assert all("--addon-name metrics-server" in call for call in lookups)
 
 
 def test_eks_kubernetes_degrades_on_a_blank_answer_and_an_unknown_kube_proxy_build(
@@ -4197,4 +4231,85 @@ def test_a_registry_hold_of_a_version_the_toolchain_holds_is_not_stale_and_a_mis
         run.output,
         "INCOMPLETE: Could not read the Aurora PostgreSQL engine versions cfn-lint (CFN_LINT_VERSION) accepts",
         "  - aurora-postgresql: 17.10 -> 18.10 (not checked against the toolchain)",
+    )
+
+
+# ── EKS add-on builds every checked Region publishes ────────────────────────
+
+
+def test_an_add_on_build_only_some_regions_publish_is_noted_and_never_proposed(
+    checkout: Path, scan: Callable[..., ScanRun]
+) -> None:
+    # us-east-1 has a newer patch of every pin: nothing to move to yet.
+    run = scan(checkout, FAKE_ADDON_LAG="newer")
+    assert_lines(
+        run.output,
+        "  metrics-server: v0.9.0-eksbuild.7 stays; v0.9.0-eksbuild.8 is published in us-east-1 only",
+        "EKS add-ons outdated:     0",
+        "EKS Kubernetes version:   0",
+    )
+    assert run.outputs["has_drift"] == "false"
+    # With a release every Region lists, that one is proposed and the newer
+    # us-east-1 build is the row's note.
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_ADDON_LAG="newer")
+    assert_lines(
+        run.output,
+        "  - metrics-server: v0.9.0-eksbuild.7 -> v1.9.0-eksbuild.7 (v1.9.0-eksbuild.8 is published in us-east-1 only)",
+        "  - kube-proxy@1.36: v1.36.0-eksbuild.1 -> v2.36.0-eksbuild.1 (v2.36.0-eksbuild.2 is published in us-east-1 only)",
+    )
+    assert_lines(
+        run.report,
+        "| metrics-server | v0.9.0-eksbuild.7 | v1.9.0-eksbuild.7 | v1.9.0-eksbuild.8 is published in us-east-1 only |",
+        "checked Region (us-east-1, us-east-2, us-west-2, eu-west-1, ap-northeast-1)",
+    )
+    (metrics,) = [
+        row for row in run.surface("EKS Add-ons")["findings"] if row["addon"] == "metrics-server"
+    ]
+    assert metrics["note"] == "v1.9.0-eksbuild.8 is published in us-east-1 only"
+    (kube_proxy,) = run.surface("EKS Kubernetes Version")["findings"][1:2]
+    assert kube_proxy["note"] == "v2.36.0-eksbuild.2 is published in us-east-1 only"
+
+
+def test_a_pin_some_regions_do_not_publish_moves_to_a_build_they_all_do(
+    checkout: Path, scan: Callable[..., ScanRun]
+) -> None:
+    # The pins were taken from us-east-1, which alone lists them: CreateAddon
+    # would fail in the other Regions.
+    run = scan(checkout, FAKE_ADDON_LAG="pin")
+    lacking = "us-east-2, us-west-2, eu-west-1, ap-northeast-1"
+    assert_lines(
+        run.output,
+        f"  - metrics-server: v0.9.0-eksbuild.7 -> v0.9.0-eksbuild.0 (the pin is not published in {lacking})",
+        f"  - kube-proxy@1.36: v1.36.0-eksbuild.1 -> v1.36.0-eksbuild.0 (the pin is not published in {lacking})",
+    )
+    assert run.outputs["has_drift"] == "true"
+    # The HyperPod minor's single pins: published in us-east-1 alone.
+    run = scan(checkout, FAKE_HYPERPOD_AMI="trailing", FAKE_ADDON_LAG="pin")
+    assert (
+        f"  - vpc-cni@1.36: v1.23.0-eksbuild.1 is not published for EKS 1.36, the newest minor HyperPod supports, in {lacking};"
+        " the newest build every checked Region publishes for that minor is v1.23.0-eksbuild.0"
+    ) in run.output
+    # The minor HyperPod runs has no kube-proxy pin: the build to add is one
+    # every Region lists, with a newer one only us-east-1 has noted.
+    run = scan(checkout, FAKE_HYPERPOD_AMI="unpinned", FAKE_ADDON_LAG="newer")
+    assert (
+        "| `kube-proxy@1.35` | missing (the newest minor HyperPod supports) | v1.35.0-eksbuild.1 | 2026-05-15 |"
+        " v1.35.0-eksbuild.2 is published in us-east-1 only |"
+    ) in run.report
+
+
+def test_a_region_that_cannot_be_read_stops_the_add_on_check_and_names_the_region(
+    checkout: Path, scan: Callable[..., ScanRun]
+) -> None:
+    run = scan(checkout, FAKE_ADDON_REGION="eu-west-1")
+    assert_lines(
+        run.output,
+        "EKS add-on lookup failed or returned an invalid version for eks-pod-identity-agent in eu-west-1.",
+        "EKS add-ons outdated:     (skipped)",
+        "INCOMPLETE: kube-proxy add-on lookup for EKS 1.36 in eu-west-1 failed or returned an invalid version.",
+    )
+    assert run.outputs["scan_complete"] == "false"
+    # The Regions after the failing one are not asked.
+    assert not run.called(
+        r"aws eks describe-addon-versions --addon-name eks-pod-identity-agent .* --region ap-northeast-1$"
     )

@@ -17,8 +17,9 @@
 #     release, every package each owned package-lock.json installs against
 #     npm's deprecation messages, and every charts.yaml chart against the
 #     deprecated flag of its newest version (public endpoints, no AWS creds)
-#   - EKS add-on versions from gco/stacks/regional_stack.py (requires AWS creds
-#     via OIDC; falls back gracefully when no creds are configured)
+#   - EKS add-on versions from gco/stacks/regional_stack.py, each against the
+#     newest build every checked Region publishes (requires AWS creds via OIDC;
+#     falls back gracefully when no creds are configured)
 #   - Aurora PostgreSQL engine versions (AWS creds via OIDC), proposing only a
 #     minor that cfn-lint at CFN_LINT_VERSION and the locked aws-cdk-lib's
 #     template validation accept; a newer one RDS alone lists is held

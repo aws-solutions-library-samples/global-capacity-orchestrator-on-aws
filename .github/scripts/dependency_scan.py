@@ -240,18 +240,95 @@ def _helm_search_version(reference: str) -> str:
     return lib.captured("\n".join(versions))
 
 
-def _newest_addon_build(name: str, minor: str) -> str:
-    """The newest build EKS publishes of one add-on for one minor (``--output text``)."""
+#: The Regions every EKS add-on build the scan proposes must be published in.
+#: EKS rolls a new build out Region by Region over days, us-east-1 first, and
+#: CreateAddon fails mid-deploy in a Region that does not publish the pinned
+#: build (kube-proxy's December builds were in us-east-1 alone for days). No
+#: API names the Regions a deployment will use, so the scan checks a fixed
+#: set: us-east-1 (first to get builds, and the default workload Region),
+#: us-east-2 (the default control-plane Region, and the Region the scan's
+#: credentials name) and one Region in each further geography, us-west-2,
+#: eu-west-1 and ap-northeast-1. A build all five list has reached every
+#: geography's rollout. The OIDC role's eks:DescribeAddonVersions is granted
+#: on "*" with no Region condition.
+EKS_ADDON_REGIONS = ("us-east-1", "us-east-2", "us-west-2", "eu-west-1", "ap-northeast-1")
+
+
+def _addon_builds_in(name: str, minor: str, region: str) -> list[str]:
+    """The builds EKS publishes of one add-on for one minor in one Region, newest first; [] when unread."""
     result = lib.run_tool(
         [
             "aws", "eks", "describe-addon-versions",
             "--addon-name", name,
             "--kubernetes-version", minor,
-            "--query", "addons[0].addonVersions[0].addonVersion",
+            "--query", "addons[0].addonVersions[].addonVersion",
             "--output", "text",
+            "--region", region,
         ]
     )  # fmt: skip
-    return lib.captured(result.stdout) if result.ok else ""
+    listed = lib.text_lines(result.stdout.replace("\t", "\n")) if result.ok else []
+    return [build for build in listed if _EKS_BUILD.fullmatch(build)]
+
+
+@dataclass
+class AddonBuilds:
+    """The builds EKS publishes of one add-on for one minor, Region by Region."""
+
+    by_region: dict[str, list[str]]
+
+    @property
+    def common(self) -> str:
+        """The newest build every Region lists, "" when they share none."""
+        shared = set.intersection(*(set(builds) for builds in self.by_region.values()))
+        return lib.newest_by_version(shared)
+
+    def lacking(self, build: str) -> list[str]:
+        """The Regions that do not list ``build``."""
+        return [region for region, builds in self.by_region.items() if build not in builds]
+
+    def note(self) -> str:
+        """A newer build than :attr:`common` that only some Regions list, or ""."""
+        newest = lib.newest_by_version(
+            build for builds in self.by_region.values() for build in builds
+        )
+        if newest == self.common:
+            return ""
+        having = [region for region, builds in self.by_region.items() if newest in builds]
+        return f"{newest} is published in {', '.join(having)} only"
+
+    def drift(self, pin: str) -> tuple[str, str] | None:
+        """``(build to pin, note)`` when the pin should move, None when it is the newest build every Region lists.
+
+        A pin some Region does not publish moves to the newest build every
+        Region lists, even an older one, because CreateAddon fails in that
+        Region otherwise.
+        """
+        lacking = self.lacking(pin)
+        if lacking:
+            return self.common or "none", f"the pin is not published in {regions_text(lacking)}"
+        if lib.compare_semver(pin, self.common) == "newer":
+            return self.common, self.note()
+        return None
+
+
+def regions_text(regions: Sequence[str]) -> str:
+    """``us-east-2, eu-west-1``, or "any checked Region" when it is every Region of the set."""
+    return "any checked Region" if len(regions) == len(EKS_ADDON_REGIONS) else ", ".join(regions)
+
+
+def addon_builds(name: str, minor: str) -> tuple[AddonBuilds | None, str]:
+    """The builds of one add-on and minor in every Region of :data:`EKS_ADDON_REGIONS`.
+
+    ``(None, region)`` names the first Region whose read failed or listed no
+    build; the Regions after it are not asked.
+    """
+    by_region: dict[str, list[str]] = {}
+    for region in EKS_ADDON_REGIONS:
+        builds = _addon_builds_in(name, minor, region)
+        if not builds:
+            return None, region
+        by_region[region] = builds
+    return AddonBuilds(by_region), ""
 
 
 def _newest_cluster_version(versions_json: str) -> str:
@@ -1298,8 +1375,14 @@ class Scan:
     # -- EKS add-ons -----------------------------------------------------------
 
     def eks_addons(self) -> None:
-        """Each pinned EKS add-on build against the newest for cdk.json's minor (AWS credentials)."""
-        surface = self.surface("EKS Add-ons", ROUTINE, "addon|current|latest")
+        """Each pinned EKS add-on build against the newest for cdk.json's minor that every checked Region publishes (AWS credentials).
+
+        The Regions are :data:`EKS_ADDON_REGIONS`. A newer build only some of
+        them list is noted on the row (or, with no row, in the log), and a pin
+        some Region does not publish is drift towards the newest build they
+        all list, because CreateAddon fails in that Region.
+        """
+        surface = self.surface("EKS Add-ons", ROUTINE, "addon|current|latest|note")
         say("", "=== Checking EKS add-on versions ===")
         k8s_version = lib.extract_k8s_version("")
         if not self.aws_credentials():
@@ -1315,15 +1398,21 @@ class Scan:
         for name, current in (lib.read_fields(line, 2) for line in lib.herestring_lines(addons)):
             if not name:
                 continue
-            latest = _newest_addon_build(name, k8s_version)
-            if not _EKS_BUILD.fullmatch(latest):
+            builds, failed = addon_builds(name, k8s_version)
+            if builds is None:
                 self.skip(
-                    surface, f"EKS add-on lookup failed or returned an invalid version for {name}."
+                    surface,
+                    f"EKS add-on lookup failed or returned an invalid version for {name} in {failed}.",
                 )
                 break
-            if current != latest:
-                say(f"  - {name}: {current} -> {latest}")
-                surface.results.add(f"{name}|{current}|{latest}")
+            drift = builds.drift(current)
+            if drift is None:
+                if builds.note():
+                    say(f"  {name}: {current} stays; {builds.note()}")
+                continue
+            latest, note = drift
+            say(f"  - {name}: {current} -> {latest}" + (f" ({note})" if note else ""))
+            surface.results.add(f"{name}|{current}|{latest}|{note}")
 
     # -- EKS Kubernetes version ----------------------------------------------
 
@@ -1342,7 +1431,7 @@ class Scan:
         ``ssm:GetParametersByPath``.
         """
         surface = self.surface(
-            "EKS Kubernetes Version", ACT_SOON, "pin|current|latest|standard_support_ends"
+            "EKS Kubernetes Version", ACT_SOON, "pin|current|latest|standard_support_ends|note"
         )
         say("", "=== Checking EKS Kubernetes version ===")
         if not self.aws_credentials():
@@ -1409,17 +1498,20 @@ class Scan:
                     f"kube-proxy@{minor}|{build}|retire (EKS {minor} is out of standard support)|ended"
                 )
                 continue
-            latest = _newest_addon_build("kube-proxy", minor)
-            if not _EKS_BUILD.fullmatch(latest):
+            builds, failed = addon_builds("kube-proxy", minor)
+            if builds is None:
                 self.incomplete(
-                    f"kube-proxy add-on lookup for EKS {minor} failed or returned an invalid version."
+                    f"kube-proxy add-on lookup for EKS {minor} in {failed} failed or returned an invalid version."
                 )
                 continue
-            if build != latest:
-                say(f"  - kube-proxy@{minor}: {build} -> {latest}")
-                surface.results.add(
-                    f"kube-proxy@{minor}|{build}|{latest}|{lib.eks_minor_support_end(versions_json, minor)}"
-                )
+            drift = builds.drift(build)
+            if drift is None:
+                continue
+            latest, note = drift
+            say(f"  - kube-proxy@{minor}: {build} -> {latest}" + (f" ({note})" if note else ""))
+            surface.results.add(
+                f"kube-proxy@{minor}|{build}|{latest}|{lib.eks_minor_support_end(versions_json, minor)}|{note}"
+            )
 
     def _hyperpod_minor(
         self, surface: Surface, versions_json: str, current: str, kube_proxy_pins: str
@@ -1453,15 +1545,15 @@ class Scan:
             return
         pinned = re.compile("^" + newest + r"\|")
         if not any(pinned.search(line) for line in lib.herestring_lines(kube_proxy_pins)):
-            build = _newest_addon_build("kube-proxy", newest)
-            if not _EKS_BUILD.fullmatch(build):
-                build = "unknown"
+            builds, _ = addon_builds("kube-proxy", newest)
+            build = (builds.common if builds else "") or "unknown"
+            note = builds.note() if builds else ""
             say(
                 f"  - kube-proxy@{newest}: no pin for the newest minor HyperPod supports; add {build} to EKS_ADDON_KUBE_PROXY_BY_MINOR"
             )
             surface.results.add(
                 f"kube-proxy@{newest}|missing (the newest minor HyperPod supports)|{build}|"
-                f"{lib.eks_minor_support_end(versions_json, newest)}"
+                f"{lib.eks_minor_support_end(versions_json, newest)}|{note}"
             )
         self._mixed_compute_rows(surface, versions_json, newest)
 
@@ -1477,32 +1569,26 @@ class Scan:
         for addon, pin in (lib.read_fields(line, 2) for line in lib.herestring_lines(addons)):
             if addon not in ("vpc-cni", "coredns"):
                 continue
-            listed = lib.run_tool(
-                [
-                    "aws", "eks", "describe-addon-versions",
-                    "--addon-name", addon,
-                    "--kubernetes-version", minor,
-                    "--query", "addons[0].addonVersions[].addonVersion",
-                    "--output", "text",
-                ]
-            )  # fmt: skip
-            published = lib.herestring_lines(
-                lib.captured(listed.stdout.replace("\t", "\n")) if listed.ok else ""
-            )
-            builds = [line for line in published if _EKS_BUILD.fullmatch(line)]
-            if not builds:
+            builds, failed = addon_builds(addon, minor)
+            if builds is None:
                 self.incomplete(
-                    f"{addon} add-on lookup for EKS {minor} (the newest minor HyperPod supports) failed or returned no versions."
+                    f"{addon} add-on lookup for EKS {minor} (the newest minor HyperPod supports) in {failed} failed or returned no versions."
                 )
                 continue
-            if pin not in published:
-                say(
-                    f"  - {addon}@{minor}: {pin} is not published for EKS {minor}, the newest minor HyperPod supports; that minor's newest is {builds[0]}"
-                )
-                surface.results.add(
-                    f"{addon}@{minor}|{pin}|not published for EKS {minor} (the newest minor HyperPod supports); "
-                    f"that minor's newest is {builds[0]}|{lib.eks_minor_support_end(versions_json, minor)}"
-                )
+            lacking = builds.lacking(pin)
+            if not lacking:
+                continue
+            where = regions_text(lacking)
+            newest = builds.common or "none"
+            say(
+                f"  - {addon}@{minor}: {pin} is not published for EKS {minor}, the newest minor HyperPod supports, in {where};"
+                f" the newest build every checked Region publishes for that minor is {newest}"
+            )
+            surface.results.add(
+                f"{addon}@{minor}|{pin}|not published for EKS {minor} (the newest minor HyperPod supports) in {where}; "
+                f"the newest build every checked Region publishes for it is {newest}|"
+                f"{lib.eks_minor_support_end(versions_json, minor)}|{builds.note()}"
+            )
 
     # -- Aurora, Valkey, Region coordinates, EMR -----------------------------
 
@@ -3459,12 +3545,7 @@ class Scan:
             ("Docker Images", self.md_docker),
             ("Helm Charts", self.md_helm),
             ("Deprecated Packages", self.md_deprecated),
-            (
-                "EKS Add-ons",
-                lambda: _table_section(
-                    "EKS Add-ons", [], "Add-on|Current|Latest", self.rows("EKS Add-ons")
-                ),
-            ),
+            ("EKS Add-ons", self.md_eks_addons),
             ("EKS Kubernetes Version", self.md_eks_kubernetes),
             ("Aurora PostgreSQL Engine", self.md_aurora),
             ("ElastiCache Valkey Engine", self.md_valkey),
@@ -3603,9 +3684,23 @@ class Scan:
         )
         return _table_section("Helm Charts", [], "Chart|Name|Current|Latest|Ref", rows)
 
+    def md_eks_addons(self) -> str:
+        return _table_section(
+            "EKS Add-ons",
+            [
+                "**Latest** is the newest build EKS publishes for the `cdk.json` minor in every",
+                f"checked Region ({', '.join(EKS_ADDON_REGIONS)}): EKS rolls a build out Region",
+                "by Region, and `CreateAddon` fails in a Region that does not publish the pin.",
+                "**Note** names a newer build only some Regions publish so far, or the Regions",
+                "that do not publish the pin.",
+            ],
+            "Add-on|Current|Latest|Note",
+            self.rows("EKS Add-ons"),
+        )
+
     def md_eks_kubernetes(self) -> str:
         rows = self.displayed(
-            "EKS Kubernetes Version", 4, lambda f: f"`{f[0]}`|{f[1]}|{f[2]}|{f[3]}"
+            "EKS Kubernetes Version", 5, lambda f: f"`{f[0]}`|{f[1]}|{f[2]}|{f[3]}|{f[4]}"
         )
         return _table_section(
             "EKS Kubernetes Version",
@@ -3620,9 +3715,12 @@ class Scan:
                 "(add it). A `vpc-cni@<minor>` or `coredns@<minor>` row is a single pin",
                 "(`EKS_ADDON_VPC_CNI`, `EKS_ADDON_COREDNS`) that EKS does not publish for",
                 "the minor a Region with HyperPod on runs; pick a build both minors",
-                "publish. See `docs/MAINTENANCE.md`.",
+                "publish. Every build is looked up in each checked Region",
+                f"({', '.join(EKS_ADDON_REGIONS)}), and a build proposed is one all of them",
+                "publish; **Note** names a newer build only some publish so far. See",
+                "`docs/MAINTENANCE.md`.",
             ],
-            "Pin|Current|Latest (standard support)|Std support ends",
+            "Pin|Current|Latest (standard support)|Std support ends|Note",
             rows,
         )
 

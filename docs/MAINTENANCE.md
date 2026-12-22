@@ -355,6 +355,14 @@ for addon in eks-pod-identity-agent metrics-server aws-efs-csi-driver \
 done
 ```
 
+EKS publishes a new build Region by Region over days, us-east-1 first, and
+`CreateAddon` fails mid-deploy in a Region that does not publish the pinned
+build, so take a build every Region you deploy to lists: add `--region <r>` and
+query `addons[0].addonVersions[].addonVersion` for the full list. The monthly
+scan proposes only builds that all of `EKS_ADDON_REGIONS` in
+`.github/scripts/dependency_scan.py` (us-east-1, us-east-2, us-west-2, eu-west-1
+and ap-northeast-1) publish, and notes a newer build only some of them list.
+
 The last three are the mixed-compute add-ons the regional stack creates only
 with SageMaker HyperPod on (`docs/HYPERPOD.md`, "What gets deployed"). Their
 `computeTypes` in the same `describe-addon-versions` output are the contract:
