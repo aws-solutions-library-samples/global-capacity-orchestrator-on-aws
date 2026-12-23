@@ -14,9 +14,10 @@ than discovered in production:
    test runs the router exactly as the pod does — ``python3
    /etc/pd-proxy/mooncake_pd_proxy.py`` against a read-only mount of the
    shipped script — and asserts it serves ``/healthz``. It also implicitly
-   verifies the image still bundles ``fastapi``/``uvicorn``/``httpx`` (the
-   image has no ``httpx2``, so this is the program's ``httpx`` fallback path)
-   and that the script still parses and runs on the image's Python.
+   verifies the image still bundles ``fastapi``/``uvicorn``/``httpx2`` and
+   that the script still parses and runs on the image's Python; a separate
+   check imports ``httpx2``, the proxy's only HTTP client, so an image without
+   it fails naming the package.
 
 2. **The rendered store config is accepted by the image's loader.** The
    shared KV-cache store runs embedded in each vLLM pod, and embedded mode
@@ -194,12 +195,20 @@ def _python_in_image(
 # --------------------------------------------------------------------------
 
 
+def test_image_ships_httpx2_for_the_proxy(image: str) -> None:
+    """The proxy's only HTTP client is ``httpx2``; vLLM requires it through the MCP SDK 2."""
+    result = _python_in_image(image, "import httpx2")
+    assert result.returncode == 0, (
+        f"{image} does not ship httpx2, so the PD proxy stops at start:\n{result.stderr}"
+    )
+
+
 def test_proxy_starts_and_serves_health(image: str) -> None:
     """The bundled PD router runs under the image's python3 and serves health.
 
     Reproduces the production launch (``python3 /etc/pd-proxy/<script>`` over a
     read-only mount of the shipped script) so a missing ``python3``, a dropped
-    ``fastapi``/``uvicorn``/``httpx`` dependency, syntax the image's Python
+    ``fastapi``/``uvicorn``/``httpx2`` dependency, syntax the image's Python
     cannot parse, or a script/app-construction break fails here instead of
     crash-looping the proxy pod.
     """

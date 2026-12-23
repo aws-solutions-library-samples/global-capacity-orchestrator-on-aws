@@ -5,10 +5,11 @@ ConfigMap (the monitor reads this file's own source and mounts it at
 ``/etc/pd-proxy/mooncake_pd_proxy.py``), and the proxy container runs it with
 ``python3 /etc/pd-proxy/mooncake_pd_proxy.py``. It therefore must depend only on
 what the upstream ``vllm/vllm-openai`` image already ships — ``fastapi``,
-``uvicorn`` and ``httpx`` — must run on that image's Python 3.12, and must not
-import anything from the ``gco`` package. It uses ``httpx2`` when the image
-provides it (as GCO's own environment does) and otherwise the image's
-``httpx``; the two share the API used here.
+``uvicorn`` and ``httpx2``, which vLLM's images include from v0.30.0 on (vLLM
+requires the MCP SDK 2, which requires ``httpx2``) — must parse as Python
+3.12, the Python of vLLM's images before v0.35.0, and must not import anything
+from the ``gco`` package. On an image without ``httpx2`` it stops at start with
+a message that names the package.
 
 The proxy binds ``PD_PROXY_HOST`` (loopback in the pod, behind the pod's TLS
 sidecar) and reaches prefill and decode over verified HTTPS: with
@@ -74,9 +75,14 @@ from starlette.types import Receive, Scope, Send
 
 
 try:
-    import httpx2 as httpx  # type: ignore[import-not-found,unused-ignore]
-except ImportError:
-    import httpx  # type: ignore[no-redef,unused-ignore]
+    import httpx2
+except ImportError as error:
+    # The pod runs this file on the endpoint's image, not on a GCO image.
+    raise SystemExit(
+        "mooncake-pd-proxy needs the httpx2 package, which this image does not "
+        "include. vllm/vllm-openai images include it from v0.30.0 on: deploy the "
+        "endpoint with --mooncake-proxy-image set to one of them."
+    ) from error
 
 
 logging.basicConfig(
@@ -99,7 +105,7 @@ ADMIN_PATH = "/instances/add"
 # Per-request upstream timeout. Connect is kept short so an endpoint with no
 # Ready decode pods (empty Service endpoints) surfaces quickly as a 503 rather
 # than hanging the client; reads are unbounded for long generations.
-_TIMEOUT = httpx.Timeout(None, connect=5.0)
+_TIMEOUT = httpx2.Timeout(None, connect=5.0)
 
 # Keep this allowlist aligned with the authenticated inference proxy's public
 # boundary. ``content-encoding`` is intentionally excluded here: this proxy
@@ -171,7 +177,7 @@ def _upstream_verify() -> ssl.SSLContext | bool:
     return context
 
 
-def _new_client() -> httpx.AsyncClient:
+def _new_client() -> httpx2.AsyncClient:
     """Build the client for one upstream call; the caller closes it.
 
     A client per call takes its trust from :func:`_upstream_verify` when the
@@ -184,10 +190,10 @@ def _new_client() -> httpx.AsyncClient:
     caller asked for (forwarded by :func:`_request_headers`) may shape the
     body the client receives.
     """
-    client = httpx.AsyncClient(
+    client = httpx2.AsyncClient(
         timeout=_TIMEOUT,
         verify=_upstream_verify(),
-        limits=httpx.Limits(max_keepalive_connections=0),
+        limits=httpx2.Limits(max_keepalive_connections=0),
     )
     del client.headers["accept-encoding"]
     return client
@@ -204,7 +210,7 @@ app = FastAPI()
 _closing: set[asyncio.Task[None]] = set()
 
 
-async def _close_upstream(response: httpx.Response | None, client: httpx.AsyncClient) -> None:
+async def _close_upstream(response: httpx2.Response | None, client: httpx2.AsyncClient) -> None:
     """Close one call's upstream response, if it got one, then its client."""
     try:
         if response is not None:
@@ -213,7 +219,7 @@ async def _close_upstream(response: httpx.Response | None, client: httpx.AsyncCl
         await client.aclose()
 
 
-async def _release_upstream(response: httpx.Response | None, client: httpx.AsyncClient) -> None:
+async def _release_upstream(response: httpx2.Response | None, client: httpx2.AsyncClient) -> None:
     """Close one call's upstream in its own task, shielded from cancellation.
 
     Cancelling the request (the caller went away) interrupts only this wait,
@@ -296,7 +302,7 @@ def _request_target(request: Request) -> str:
 def _request_headers(request: Request) -> list[tuple[bytes, bytes]]:
     """Forward only explicitly supported end-to-end model headers, as sent.
 
-    Raw ASGI bytes, not Starlette's latin-1 decoded strings: httpx encodes a
+    Raw ASGI bytes, not Starlette's latin-1 decoded strings: httpx2 encodes a
     ``str`` header value as ASCII, so one non-ASCII byte would fail the
     request instead of reaching decode unchanged.
     """
@@ -307,7 +313,7 @@ def _request_headers(request: Request) -> list[tuple[bytes, bytes]]:
     ]
 
 
-def _response_headers(response: httpx.Response) -> list[tuple[bytes, bytes]]:
+def _response_headers(response: httpx2.Response) -> list[tuple[bytes, bytes]]:
     """Relay end-to-end metadata byte for byte while dropping hop-by-hop framing.
 
     Starlette would re-encode ``str`` values as latin-1, failing a UTF-8 value
@@ -337,7 +343,7 @@ def _no_decode_backend() -> JSONResponse:
 
 
 async def _relay_decode(
-    response: httpx.Response, client: httpx.AsyncClient
+    response: httpx2.Response, client: httpx2.AsyncClient
 ) -> AsyncIterator[bytes]:
     """Yield decode's body unchanged, then release the call's upstream."""
     try:
@@ -359,7 +365,7 @@ class _DecodeStreamingResponse(StreamingResponse):
     """
 
     def __init__(
-        self, response: httpx.Response, client: httpx.AsyncClient, *, want_stream: bool
+        self, response: httpx2.Response, client: httpx2.AsyncClient, *, want_stream: bool
     ) -> None:
         relayed = _response_headers(response)
         upstream_type = next(
@@ -405,12 +411,12 @@ async def _stream_decode(
         return _no_decode_backend()
 
     # Until the streaming response owns the upstream, every exit releases it.
-    resp: httpx.Response | None = None
+    resp: httpx2.Response | None = None
     try:
         upstream_request = client.build_request(method, url, **request_kwargs)
         resp = await client.send(upstream_request, stream=True)
         return _DecodeStreamingResponse(resp, client, want_stream=want_stream)
-    except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+    except (httpx2.ConnectError, httpx2.ConnectTimeout) as exc:
         # No Ready decode endpoint behind the Service (the connection is
         # refused, or dropped until the connect timeout) or a TLS handshake the
         # decode sidecar failed: reject with a stable status instead of
@@ -418,11 +424,11 @@ async def _stream_decode(
         await _release_upstream(resp, client)
         logger.warning("decode backend unreachable: %s [%s]", exc, type(exc).__name__)
         return _no_decode_backend()
-    except httpx.TimeoutException as exc:
+    except httpx2.TimeoutException as exc:
         await _release_upstream(resp, client)
         logger.warning("decode backend timed out: %s [%s]", exc, type(exc).__name__)
         return _decode_failure(504, "decode backend timed out", "decode_timeout")
-    except httpx.TransportError as exc:
+    except httpx2.TransportError as exc:
         await _release_upstream(resp, client)
         logger.warning("decode backend failed: %s [%s]", exc, type(exc).__name__)
         return _decode_failure(502, "decode backend failed", "decode_unavailable")

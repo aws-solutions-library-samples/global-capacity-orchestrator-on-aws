@@ -144,7 +144,7 @@ It also owns two isolated npm graphs, each with exact direct pins, a committed `
 | Image: cost monitor | Docker reads `[image-cost-monitor]` | Direct runtime roots for the cost API, report pipeline, and TLS sidecar, including uvloop + httptools for uvicorn, httpx2, and the OpenTelemetry tracing roots |
 
 HTTP clients use [`httpx2`](https://pypi.org/project/httpx2/), the maintained successor fork of `httpx` with the same API (Starlette 1.6's `TestClient` prefers it).
-The Mooncake PD proxy, which runs on the upstream vLLM image, falls back to that image's `httpx`.
+GCO does not depend on `httpx`: the Mooncake PD proxy, which runs on the endpoint's vLLM image, uses the `httpx2` that vLLM's images include from v0.30.0 on, and stops at start on an image without it.
 The four traced images carry the OpenTelemetry API and SDK, the OTLP protobuf encoder, the FastAPI and httpx instrumentations, and `protobuf`; the inference-monitor and queue-processor images do not trace and ship none of it.
 No Brotli package is installed, because no GCO client has to decode Brotli: the services GCO calls do not compress their responses with it, and the two relaying proxies (inference proxy, PD proxy) pass bytes through untouched and forward only the caller's `Accept-Encoding`.
 Every other client keeps httpx2's default `Accept-Encoding` (`gzip, deflate, zstd`); zstd decoding needs no extra package on Python 3.14, whose standard library ships `compression.zstd`.

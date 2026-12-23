@@ -334,11 +334,6 @@ test = [
     # the same version the metrics-parquet extra already locks), so its unit
     # tests can execute the real writer instead of mocking serialization.
     "pyarrow==26.0.1",
-    # Test-only since the move to httpx2: the Mooncake PD proxy runs on the
-    # upstream vLLM image, which ships httpx rather than httpx2, and
-    # gco/services/mooncake_pd_proxy.py falls back to it. The transport tests
-    # run that fallback against the real library. Nothing GCO ships imports it.
-    "httpx==0.29.0",
     # Structural diagram tests verify every committed PNG can be parsed in a
     # targeted ``.[test]`` environment; keep this aligned with ``security``.
     "pillow==13.0.0",
@@ -411,9 +406,10 @@ exclude = [
     "lambda/helm-installer-build",
 ]
 
-# The Mooncake PD proxy runs on the upstream vLLM image's Python 3.12, so it is
-# formatted and linted for that interpreter: py314 formatting would, for one,
-# unparenthesize a multi-exception ``except`` into 3.14-only syntax.
+# The Mooncake PD proxy runs on the endpoint's vLLM image, whose Python is 3.12
+# before v0.35.0, so it is formatted and linted for 3.12: py314 formatting
+# would, for one, unparenthesize a multi-exception ``except`` into 3.14-only
+# syntax.
 # tests/test_mooncake_pd_proxy_transport.py parses it with the 3.12 grammar.
 [tool.ruff.per-file-target-version]
 "gco/services/mooncake_pd_proxy.py" = "py312"

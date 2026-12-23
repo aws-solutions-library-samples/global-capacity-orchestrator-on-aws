@@ -32,7 +32,6 @@ annotated-types==0.7.0
 anyio==4.16.0
     # via
     #   fastapi
-    #   httpx
     #   httpx2
     #   mcp
     #   py-key-value-aio
@@ -102,8 +101,6 @@ cel-expr-python==0.1.4
 certifi==2026.10.19
     # via
     #   fastmcp-slim
-    #   httpcore
-    #   httpx
     #   kubernetes
     #   requests
 cffi==2.0.0
@@ -189,19 +186,12 @@ grpcio==1.82.1
     # via tensorboard
 h11==0.16.0
     # via
-    #   httpcore
     #   httpcore2
     #   uvicorn
-httpcore==1.0.9
-    # via httpx
 httpcore2==2.18.1
     # via httpx2
 httptools==0.9.0
     # via gco-cli (pyproject.toml)
-httpx==0.29.0
-    # via
-    #   gco-cli
-    #   gco-cli (pyproject.toml)
 httpx2==2.18.1
     # via
     #   fastmcp-slim
@@ -218,7 +208,6 @@ idna==3.19
     # via
     #   anyio
     #   email-validator
-    #   httpx
     #   httpx2
     #   requests
     #   yarl

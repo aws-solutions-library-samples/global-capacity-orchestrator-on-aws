@@ -734,7 +734,8 @@ When `--mooncake-mode disaggregated` is set:
   The default `rdma` intent is rendered to vLLM's EFA-specific point-to-point connector protocol and schedules the role pods on [EFA](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/efa.html); `--mooncake-protocol tcp` selects the non-EFA fallback
 - `--mooncake-device-name` optionally binds Mooncake to a specific provider-visible interface; omission leaves device selection to Mooncake/libfabric auto-detection
 - The `--image` flag is optional; when omitted, the upstream `vllm/vllm-openai` image (which bundles the Mooncake transfer engine) is used by default.
-  The PD proxy defaults to that same image — override it with `--mooncake-proxy-image`
+  The PD proxy defaults to that same image — override it with `--mooncake-proxy-image`.
+  The proxy needs `httpx2` in its image, which `vllm/vllm-openai` images include from v0.30.0 on; on an image without it the proxy stops at start with a message naming the package
 - `--prefill-replicas` and `--decode-replicas` set the initial replica count for each role (both default to 1)
 - The shared authenticated `/inference/{name}/...` route forwards allowlisted
   serving requests to the proxy's ClusterIP Service. No endpoint-specific

@@ -600,6 +600,19 @@ An in-place `gco stacks deploy-all` changes running deployments in these ways:
 - **A Ray 2.61 client needs `RAY_AUTH_MODE=disabled` for the example cluster.** The RayCluster example moves to `rayproject/ray:2.61.0`, and Ray 2.61 turns token authentication on by default; the KubeRay 1.8.0 operator turns it off on a RayCluster without `spec.authOptions`, such as the example, so run `ray job submit` against it with `RAY_AUTH_MODE=disabled` ([KUBERAY.md](KUBERAY.md)).
   A RayCluster you already run keeps its image.
 
+#### The Mooncake prefill-decode proxy needs httpx2 in its image
+
+Since the release after v9.13.0.
+
+- **What changed.** The prefill-decode proxy of a `disaggregated` or `both` endpoint no longer falls back to `httpx` when its image has no `httpx2`, and GCO no longer depends on `httpx` at all.
+  The proxy runs on the endpoint's image unless the endpoint was deployed with `--mooncake-proxy-image`.
+- **Who it affects.** `vllm/vllm-openai` images include `httpx2` from v0.30.0 on, because vLLM requires the MCP SDK 2, which requires `httpx2`; GCO's default image has been v0.31.0 or later since v8.11.0.
+  A proxy image without it, such as an older or custom one, can no longer start a proxy pod: the pod exits with `mooncake-pd-proxy needs the httpx2 package`.
+  The updated monitor rolls each proxy once for the TLS sidecar (see the vLLM v0.35.0 note above).
+  With the default single proxy replica, the rolling update keeps the old pod serving while its replacement fails, until the old pod goes away, for example when its node is replaced.
+- **What to do.** Check the proxy image of each `disaggregated` and `both` endpoint: `gco -o json inference status <name>` shows it as `spec.mooncake.proxy.image`.
+  For an image before vLLM v0.30.0, or one without `httpx2`, delete the endpoint and deploy it again with an image that includes `httpx2`, for example with `--mooncake-proxy-image vllm/vllm-openai:v0.35.0`.
+
 #### `gco autopilot --engine opencode` starts again with Kimi K3
 
 Since the release after v9.13.0.
