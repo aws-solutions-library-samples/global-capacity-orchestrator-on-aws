@@ -134,8 +134,8 @@ _HYPERPOD_AMI_MINOR = re.compile(r"/eks-(\d+\.\d+)-amazon-linux-(?:2|2023)/lates
 #: minor above this one. Raise it once a release run (``gco release validate
 #: --kubernetes-version <minor>``) has created a HyperPod cluster at the next
 #: minor; the monthly dependency scan reports when the AMI tree reaches past it.
-#: Raised to 1.37 on 2026-12-22, for the release run that creates a HyperPod
-#: cluster at 1.37.
+#: 1.37 since 2026-12-23, when a release run created a HyperPod cluster at EKS
+#: 1.37 in us-east-1.
 HYPERPOD_CREATE_CLUSTER_NEWEST_K8S = "1.37"
 
 

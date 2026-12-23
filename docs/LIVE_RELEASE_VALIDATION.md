@@ -281,6 +281,7 @@ Because `cdk.json` ships the newest EKS minor and HyperPod publishes its node AM
 the tree listed `eks-1.37` while HyperPod's `CreateCluster` still refused 1.37, and the `preflight` action fails a minor above the pin.
 A run that raises the pin on a branch is how a newer minor gets confirmed.
 The HyperPod docs are not that test either: on 2026-12-01 the [EKS prerequisites](https://docs.aws.amazon.com/sagemaker/latest/dg/sagemaker-hyperpod-eks-prerequisites.html) page listed 1.31 through 1.37, and a run with the pin raised to 1.37 failed at `CreateCluster` ("Supported versions are 1.29, ..., 1.36"), so the pin stayed at 1.36.
+On 2026-12-23 a run at `--kubernetes-version 1.37` created the HyperPod cluster, so the pin is 1.37, the minor `cdk.json` ships, and a run needs the flag again only once `cdk.json` moves past what HyperPod accepts.
 The runner threads it to every CDK invocation as the `kubernetes_version` context — the same key a deployment sets in `cdk.json`, never an edit to it — so the regional clusters deploy at that minor; the `preflight` action checks HyperPod's AMI for it, the `topology` action verifies each cluster runs it, and it is part of the checkpoint identity, so a `--resume` must repeat it exactly.
 Without the flag the run deploys `cdk.json`'s minor, and the preflight fails in seconds when HyperPod has no AMI for it.
 The pinned kubectl and the `kubernetes` Python client must stay within their skew rules for the minor chosen (`docs/MAINTENANCE.md`, "Version-skew rules").

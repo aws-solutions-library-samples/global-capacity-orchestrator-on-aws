@@ -199,8 +199,9 @@ versions are 1.29, ..., 1.36"). The docs can too: on 2026-12-01 the
 page listed 1.31 through 1.37, and `CreateCluster` in us-east-1 refused 1.37
 the same way. No API lists the minors `CreateCluster`
 accepts and it has no dry run, so the check also fails a minor above
-`HYPERPOD_CREATE_CLUSTER_NEWEST_K8S` in `cli/hyperpod_preflight.py` (1.36),
-the newest minor a release run has created a HyperPod cluster at. The monthly
+`HYPERPOD_CREATE_CLUSTER_NEWEST_K8S` in `cli/hyperpod_preflight.py` (1.37),
+the newest minor a release run has created a HyperPod cluster at: on
+2026-12-23 one created a cluster at EKS 1.37 in us-east-1. The monthly
 dependency scan reports when the tree reaches past it; the pin moves after a
 release run at the newer minor succeeds. A deploy that fails this way anyway
 prints the fix under `Likely cause:`.

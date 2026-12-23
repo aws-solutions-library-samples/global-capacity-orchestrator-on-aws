@@ -275,7 +275,8 @@ shipping a skew.
    The HyperPod docs do not settle it: on 2026-12-01 the
    [EKS prerequisites](https://docs.aws.amazon.com/sagemaker/latest/dg/sagemaker-hyperpod-eks-prerequisites.html)
    page listed 1.31 through 1.37, and a release run with the pin raised to
-   1.37 failed at `CreateCluster`, so the pin stayed at 1.36.
+   1.37 failed at `CreateCluster`, so the pin stayed at 1.36 until a release
+   run created a HyperPod cluster at 1.37 on 2026-12-23.
 4. Check whether the pinned `aws-cdk-lib` exposes
    `eks.KubernetesVersion.V1_<minor>`. The enum usually trails a new EKS minor
    by a release or two, and that is expected and harmless: `GCORegionalStack`

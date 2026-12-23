@@ -751,7 +751,7 @@ def test_kubernetes_version_one_minor_above_without_an_ami_says_keep_cdk_json(
 
 
 def test_create_cluster_ceiling_is_the_newest_minor_a_release_run_created_hyperpod_at() -> None:
-    """1.37: raised for the release run that creates a HyperPod cluster at it.
+    """1.37: a release run created a HyperPod cluster at EKS 1.37 on 2026-12-23.
 
     CreateCluster refused 1.37 on 2026-11-23 and 2026-12-01 while the AMI tree
     already carried it, so the pin moves only with a release run at the minor.
