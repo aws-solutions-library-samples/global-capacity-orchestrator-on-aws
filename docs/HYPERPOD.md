@@ -37,15 +37,29 @@ When `hyperpod.enabled` is true for a Region, the regional stack
 | Security group `<project>-hyperpod-sg-<region>` | All traffic within the group (training traffic, EFA) and all traffic to and from the EKS cluster security group (kubelet and control plane, both ways). |
 | Lifecycle script | `on_create.sh` (a logging no-op; EKS orchestration bootstraps the kubelet itself) placed under `hyperpod/lifecycle/` in the regional shared bucket by a custom resource, because `SourceS3Uri` is a prefix HyperPod copies whole onto every node. |
 | `vpc-cni`, `kube-proxy` and `coredns` EKS add-ons | What makes self-managed nodes work on an EKS Auto Mode cluster. Auto Mode provides pod networking, kube-proxy and cluster DNS only for the nodes it manages, and AWS documents that a cluster mixing Auto Mode with other compute still needs these add-ons ([EKS add-ons, Considerations for Amazon EKS Auto Mode](https://docs.aws.amazon.com/eks/latest/userguide/eks-add-ons.html)). The two DaemonSets are anti-affine to Auto Mode nodes and land only on the HyperPod nodes; CoreDNS runs on the Auto Mode nodes and publishes the `kube-dns` Service that kube-proxy on the HyperPod nodes routes to (Auto Mode's own DNS has no Service for them to reach). The CNI's network policy agent follows `eks_cluster.network_policy_enforcement`, so the HyperPod nodes enforce the shipped NetworkPolicies like the Auto Mode nodes do. Builds are pinned in `gco/stacks/constants.py` (`EKS_ADDON_VPC_CNI`, `EKS_ADDON_COREDNS`, `EKS_ADDON_KUBE_PROXY_BY_MINOR` keyed by EKS minor); a Region without HyperPod gets none of them. |
-| Kubernetes objects (via the kubectl-applier) | The fixed-name `aws-hyperpod` namespace, the health-monitoring agent `DaemonSet`s and the `deep-health-check` and `job-auto-restart` RBAC the service expects (`10-hyperpod-rbac.yaml`, `51-hyperpod-health-monitoring-agent.yaml`), and a Kueue `ResourceFlavor` / `ClusterQueue` / `LocalQueue` for the nodes (`post-helm-kueue-hyperpod-queue.yaml`). |
+| Kubernetes objects (via the kubectl-applier) | The fixed-name `aws-hyperpod` namespace, the three health-monitoring agent `DaemonSet`s (selected by each node's `gco.aws/accelerator` label, below) and the `deep-health-check` and `job-auto-restart` RBAC the service expects (`10-hyperpod-rbac.yaml`, `51-hyperpod-health-monitoring-agent.yaml`), and a Kueue `ResourceFlavor` / `ClusterQueue` / `LocalQueue` for the nodes (`post-helm-kueue-hyperpod-queue.yaml`). |
 | `nvidia-device-plugin` Helm chart | Advertises the GPUs on HyperPod nodes; EKS Auto Mode's built-in plugin covers only Auto Mode nodes. Pinned to the HyperPod nodes by label. |
 
 Every instance group's nodes carry the labels
-`gco.aws/capacity-provider=hyperpod` and
-`gco.aws/hyperpod-instance-group=<name>` and the taint
-`gco.aws/hyperpod=true:NoSchedule`. The taint is what keeps platform pods and
-ordinary jobs on the Karpenter node pools: only work that asks for HyperPod
-lands on HyperPod.
+`gco.aws/capacity-provider=hyperpod`,
+`gco.aws/hyperpod-instance-group=<name>` and `gco.aws/accelerator`, and the
+taint `gco.aws/hyperpod=true:NoSchedule`. The taint is what keeps platform
+pods and ordinary jobs on the Karpenter node pools: only work that asks for
+HyperPod lands on HyperPod.
+
+`gco.aws/accelerator` is `nvidia`, `neuron` or `none`, by the family of the
+group's instance type in
+[`gco/config/accelerator_catalog.json`](../gco/config/accelerator_catalog.json)
+(`ml.g5.8xlarge` is `nvidia`, `ml.trn1.32xlarge` is `neuron`, and a family the
+catalog does not name, such as `m5`, is `none`). It decides which
+health-monitoring agent `DaemonSet` runs on the node:
+`health-monitoring-agent` on `nvidia`, `health-monitoring-agent-non-nvidia`
+(NVIDIA hooks disabled) on `neuron`, and `health-monitoring-agent-non-accelerated`
+on every other HyperPod node, including one that does not carry the label
+yet. HyperPod's own chart tells the nodes apart by instance-type lists; GCO's
+copy selects on the label, so there is no list to keep in step, and a new GPU
+or Neuron family needs only its catalog entry, which the monthly dependency
+scan asks for when HyperPod's chart lists a type of it.
 
 The cluster is created after the regional add-on convergence starts, so the
 namespace, agent and RBAC are applying before the first node boots, and it is
@@ -77,7 +91,7 @@ spec:
       restartPolicy: Never
       containers:
         - name: train
-          image: public.ecr.aws/docker/library/python:3.14.10-slim
+          image: public.ecr.aws/docker/library/python:3.14.11-slim
           command: ["python", "-c", "print('hello from hyperpod')"]
           resources:
             limits:
@@ -185,8 +199,9 @@ versions are 1.29, ..., 1.36"). The docs can too: on 2026-12-01 the
 page listed 1.31 through 1.37, and `CreateCluster` in us-east-1 refused 1.37
 the same way. No API lists the minors `CreateCluster`
 accepts and it has no dry run, so the check also fails a minor above
-`HYPERPOD_CREATE_CLUSTER_NEWEST_K8S` in `cli/hyperpod_preflight.py` (1.36),
-the newest minor a release run has created a HyperPod cluster at. The monthly
+`HYPERPOD_CREATE_CLUSTER_NEWEST_K8S` in `cli/hyperpod_preflight.py` (1.37),
+the newest minor a release run has created a HyperPod cluster at: on
+2026-12-23 one created a cluster at EKS 1.37 in us-east-1. The monthly
 dependency scan reports when the tree reaches past it; the pin moves after a
 release run at the newer minor succeeds. A deploy that fails this way anyway
 prints the fix under `Likely cause:`.
@@ -288,7 +303,12 @@ HyperPod publishes a node AMI for the EKS minor the cluster runs (cdk.json
 account's `<instance type> for cluster usage` Service Quotas cover every
 instance group's count (the applied value, or AWS's default for a quota the
 account never had changed; a type with neither is not a HyperPod type in the
-Region), each `training_plan_arn` exists, is `Active` or `Scheduled`,
+Region), each instance group's type is one the installed botocore's SageMaker
+model offers HyperPod (`ClusterInstanceType`; a typo, or a type HyperPod does
+not offer such as `ml.inf2.*`, is a warning, because a botocore older than the
+service can lag a new type; the check also names the `gco.aws/accelerator`
+value and agent the group's nodes get), each `training_plan_arn` exists, is
+`Active` or `Scheduled`,
 targets HyperPod clusters, reserves the group's instance type and sits in the
 configured zone, the configured Availability Zone exists, the EKS cluster
 (once deployed) is `ACTIVE` and authenticates with access entries, and no
@@ -321,7 +341,15 @@ nodes that ran a job (see [How work reaches HyperPod nodes](#how-work-reaches-hy
   cluster group), never a CIDR.
 - The health-monitoring agent runs non-root with every capability dropped,
   a read-only root filesystem and `RuntimeDefault` seccomp; its host `/var/log`,
-  `/dev/kmsg` and `/etc/localtime` mounts are the agent's contract.
+  `/dev/kmsg` and `/etc/localtime` mounts are the agent's contract, and so are
+  the node's network and PID namespaces, which its node checker uses (since
+  agent 1.0.3557.0) to read the host's network interfaces and the VPC CNI's
+  introspection endpoint and to find the `aws-k8s-agent` process.
+- Three agent DaemonSets cover every HyperPod node once, selected by its
+  `gco.aws/accelerator` label: one for `nvidia`, one for `neuron`, and one for
+  every other node (CPU-only instance groups, and a node that does not carry
+  the label yet). All three select only nodes labelled
+  `gco.aws/capacity-provider=hyperpod`, so none runs on the Auto Mode nodes.
 - The `aws-hyperpod` namespace is labelled for the `privileged` Pod Security
   level because of those mounts; nothing else runs there.
 - The agent manifest is a copy of the HyperPod team's chart
@@ -329,16 +357,22 @@ nodes that ran a job (see [How work reaches HyperPod nodes](#how-work-reaches-hy
   `helm_chart/HyperPodHelmChart/charts/health-monitoring-agent`), which the
   helm-installer cannot consume because no chart index is published. The
   monthly `deps-scan` workflow's **HyperPod Health Monitoring Agent** surface
-  compares the DaemonSets, their instance-type lists, the pinned image tag and
-  the Region map against the chart and names what to add, remove or bump (see
-  `docs/MAINTENANCE.md`).
+  compares the DaemonSets, the pinned image tag and the Region map against the
+  chart, checks that every instance type the chart's NVIDIA and Neuron agents
+  select has its family in the accelerator catalog with the same accelerator,
+  and names what to add, remove or bump (see `docs/MAINTENANCE.md`).
 
 ## Live release validation
 
 Every release run deploys HyperPod through the run-scoped `hyperpod_overrides`
-context (one `ml.g4dn.xlarge` instance group, deep health checks off) and the `hyperpod` action proves
-it end to end: SageMaker describes the cluster `InService` with the instance
-group at its target count and its instance `Running`, a Job submitted through
+context (an `ml.g4dn.xlarge` and an `ml.m5.xlarge` instance group of one instance each, deep health checks off) and the `hyperpod` action proves
+it end to end: SageMaker describes the cluster `InService` with every instance
+group at its target count and every instance `Running`, each node carries the
+`gco.aws/accelerator` value of its instance type and runs the one
+health-monitoring agent DaemonSet whose node affinity selects its labels (the
+NVIDIA DaemonSet on the GPU node, the non-accelerated one on the CPU node),
+`Ready` with no restarts,
+a Job submitted through
 the GCO API to the `gco-hyperpod` queue and requesting one GPU completes, and
 the jobs API's placement report puts its pod on a `hyperpod` node. The account
 preflight runs first, and the final inventory counts HyperPod clusters as a

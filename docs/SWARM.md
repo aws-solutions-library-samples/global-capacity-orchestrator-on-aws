@@ -390,7 +390,7 @@ npm first on PATH (Node 26 ships an older npm, so install the pinned one into it
 focused loop:
 
 ```bash
-export PATH="$HOME/.nvm/versions/node/v26.14.0/bin:$PATH"  # Node 26 with the pinned npm
+export PATH="$HOME/.nvm/versions/node/v26.15.1/bin:$PATH"  # Node 26 with the pinned npm
 
 # Focused swarm loop (--no-cov skips the coverage floor on partial runs):
 pytest tests/test_swarm_*.py --no-cov

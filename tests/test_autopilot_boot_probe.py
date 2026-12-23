@@ -14,6 +14,7 @@ CI contract, a scripted stand-in, steered through environment variables:
 * `FAKE_SESSION`: complete, delayed, partial, silent, hang, exit-zero,
   drops-server (codex), credential-chain-bypass (opencode)
 * `FAKE_MCP_LIST` (opencode): complete, missing, unhealthy, exit-nonzero, hang
+* `FAKE_RMCP_WORDING` (codex): started (rmcp 3.14), initialized (rmcp 3.6)
 * `FAKE_PREWARM`: `;`-separated `<recipe substring>=<exit status|hang|stubborn>`
 * `FAKE_CONTRACT`: ok, verify-fail, pin-fail, one-server
 * `FAKE_PRINT_CONFIG`: ok, exit-nonzero
@@ -207,7 +208,10 @@ elif " -- exec " in line:
     planned = servers[1:] if session == "drops-server" else servers
     sys.stderr.write(f'INFO codex_core: session configured mcp_servers="{", ".join(planned)}"\n')
     if session != "partial":
-        sys.stderr.write('INFO rmcp: Service initialized as client peer_info=Implementation { name: "gco", version: "1" }\n')
+        # The wording of the rmcp release the pinned codex bundles (3.14);
+        # FAKE_RMCP_WORDING=initialized gives the 3.6 wording older pins logged.
+        wording = os.environ.get("FAKE_RMCP_WORDING", "started")
+        sys.stderr.write(f'INFO rmcp: Service {wording} as client peer_info=Implementation {{ name: "gco", version: "1" }}\n')
         sys.stderr.write(f"INFO codex_core: turn model={facts['model']} provider=bedrock\n")
         sys.stderr.write("INFO reqwest: POST https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/responses\n")
         sys.stderr.write("ERROR codex_core: Turn error: unexpected status 401 Unauthorized: The security token included in the request is invalid\n")
@@ -670,6 +674,19 @@ class TestCodexSession:
         assert status == 0, output
         assert "✓ session ran to codex's own exit after the refusal (rc 1)" in output
         assert 'MCP initialize report (servers\' self-reported names):\n  "gco"' in output
+
+    @pytest.mark.parametrize("wording", ["started", "initialized"])
+    def test_either_rmcp_handshake_wording_counts(
+        self,
+        wording: str,
+        world: World,
+        monkeypatch: pytest.MonkeyPatch,
+        capfd: pytest.CaptureFixture[str],
+    ) -> None:
+        """rmcp 3.14 (codex 0.179.0) logs "started as client" where 3.6 logged "initialized"."""
+        status, output = boot(monkeypatch, capfd, "codex", FAKE_RMCP_WORDING=wording)
+        assert status == 0, output
+        assert "✓ MCP subsystem live under codex (initialize handshake observed)" in output
 
 
 class TestOpenCodeSession:

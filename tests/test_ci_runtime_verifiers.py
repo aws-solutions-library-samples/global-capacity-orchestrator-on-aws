@@ -1320,15 +1320,15 @@ def test_lambda_verifier_main_reports_what_stops_it_before_any_import(
 
 def _dev_outputs() -> dict[tuple[str, ...], str]:
     return {
-        ("node", "--version"): "v26.14.0",
+        ("node", "--version"): "v26.15.1",
         ("npm", "--version"): "12.2.3",
-        ("cdk", "--version"): "2.1149.0 (build abc123)",
-        ("aws", "--version"): "aws-cli/2.42.7 Python/3.13.11 Linux/6.11",
+        ("cdk", "--version"): "2.1151.0 (build abc123)",
+        ("aws", "--version"): "aws-cli/2.44.6 Python/3.13.11 Linux/6.11",
         ("docker", "--version"): "Docker version 29.10.2, build deadbeef",
         ("docker", "buildx", "version"): "github.com/docker/buildx v0.39.1 abc123",
-        ("uv", "--version"): "uv 0.13.10 (abc123 2026-10-27)",
-        ("uvx", "--version"): "uvx 0.13.10 (abc123 2026-10-27)",
-        ("session-manager-plugin", "--version"): "1.2.896.0",
+        ("uv", "--version"): "uv 0.14.0 (abc123 2026-12-17)",
+        ("uvx", "--version"): "uvx 0.14.0 (abc123 2026-12-17)",
+        ("session-manager-plugin", "--version"): "1.2.936.0",
         (
             "kubectl",
             "version",
@@ -1354,15 +1354,15 @@ def test_dev_verifier_accepts_only_matching_runtime_versions(container_verifier:
     )
 
     assert actual == {
-        "Node.js": "v26.14.0",
+        "Node.js": "v26.15.1",
         "npm": "12.2.3",
-        "CDK": "2.1149.0",
-        "AWS CLI": "2.42.7",
+        "CDK": "2.1151.0",
+        "AWS CLI": "2.44.6",
         "Docker CLI": "29.10.2",
         "Buildx": "v0.39.1",
-        "uv": "0.13.10",
-        "uvx": "0.13.10",
-        "Session Manager plugin": "1.2.896.0",
+        "uv": "0.14.0",
+        "uvx": "0.14.0",
+        "Session Manager plugin": "1.2.936.0",
         "kubectl": "v1.37.4",
     }
 
@@ -1392,7 +1392,7 @@ def _helm_runner(*, kubectl_version: str = "v1.37.4"):
             "helm-installer:ci",
             "version",
             "--short",
-        ): "v4.3.2+gabcdef",
+        ): "v4.3.3+gabcdef",
         (
             "docker",
             "run",
@@ -1421,7 +1421,7 @@ def test_helm_installer_verifier_accepts_matching_runtime_versions(
         runner=_helm_runner(),
     )
 
-    assert actual == {"Helm": "v4.3.2", "kubectl": "v1.37.4"}
+    assert actual == {"Helm": "v4.3.3", "kubectl": "v1.37.4"}
 
 
 def test_helm_installer_verifier_rejects_a_mismatched_runtime_version(

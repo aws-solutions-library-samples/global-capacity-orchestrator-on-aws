@@ -1469,7 +1469,7 @@ def list_reservations(config: Any, instance_type: Any, region: Any) -> None:
     try:
         if region:
             reservations = checker.list_capacity_reservations(region, instance_type=instance_type)
-            result = {
+            result: dict[str, Any] = {
                 "regions_checked": [region],
                 "total_reservations": len(reservations),
                 "total_reserved_instances": sum(r["total_instances"] for r in reservations),

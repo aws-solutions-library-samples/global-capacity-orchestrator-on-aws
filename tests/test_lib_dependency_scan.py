@@ -18,6 +18,7 @@ command line.
 from __future__ import annotations
 
 import ast
+import datetime
 import hashlib
 import json
 import os
@@ -2512,6 +2513,104 @@ def test_get_latest_bedrock_embedding_model(bin_dir: Path, monkeypatch: pytest.M
     assert lib.get_latest_bedrock_embedding_model("") == ""
 
 
+def test_the_bedrock_profile_scopes_are_the_geographies_gco_bedrock_lists() -> None:
+    from gco.bedrock import INFERENCE_PROFILE_GEOGRAPHIES
+
+    assert lib.BEDROCK_PROFILE_SCOPES == INFERENCE_PROFILE_GEOGRAPHIES
+
+
+@pytest.mark.parametrize(
+    ("model_id", "base"),
+    [
+        ("global.anthropic.claude-opus-5-6", "anthropic.claude-opus-5-6"),
+        (
+            "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+            "anthropic.claude-sonnet-4-5-20250929-v1:0",
+        ),
+        (
+            "us-gov.anthropic.claude-sonnet-4-5-20250929-v1:0",
+            "anthropic.claude-sonnet-4-5-20250929-v1:0",
+        ),
+        ("global.openai.gpt-6.2-sol", "openai.gpt-6.2-sol"),
+        ("amazon.titan-embed-text-v2:0", "amazon.titan-embed-text-v2:0"),
+        # A foundation model id with a dotted version has no scope to drop.
+        ("openai.gpt-6.2-sol", "openai.gpt-6.2-sol"),
+        ("no-dots", "no-dots"),
+    ],
+)
+def test_bedrock_base_model_id(model_id: str, base: str) -> None:
+    assert lib.bedrock_base_model_id(model_id) == base
+
+
+def lifecycle_answer(**lifecycle: object) -> str:
+    """A GetFoundationModel answer, as the AWS CLI prints it, with ``lifecycle`` as its modelLifecycle."""
+    return json.dumps({"modelDetails": {"modelId": "m", "modelLifecycle": lifecycle}})
+
+
+def test_get_bedrock_model_lifecycle_reads_the_status_and_the_dates_bedrock_gives(
+    bin_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    legacy = lifecycle_answer(
+        status="LEGACY",
+        startOfLifeTime="2025-08-05T00:00:00Z",
+        legacyTime="2026-07-08T08:00:00Z",
+        publicExtendedAccessTime=None,
+        endOfLifeTime="2027-01-08T08:00:00+00:00",
+    )
+    calls = scripted(bin_dir, monkeypatch, "aws", stdout=legacy)
+    assert lib.get_bedrock_model_lifecycle(
+        "global.anthropic.claude-opus-4-1-20250805-v1:0", "us-east-1"
+    ) == lib.ModelLifecycle("LEGACY", "2026-07-08", "", "2027-01-08")
+    # The inference profile is read as the foundation model it routes to.
+    assert logged(calls) == [
+        [
+            "bedrock",
+            "get-foundation-model",
+            "--model-identifier",
+            "anthropic.claude-opus-4-1-20250805-v1:0",
+            "--region",
+            "us-east-1",
+            "--output",
+            "json",
+        ]
+    ]
+    for stdout, expected in [
+        # An AWS CLI older than the time fields prints the status alone.
+        (lifecycle_answer(status="ACTIVE"), lib.ModelLifecycle("ACTIVE")),
+        (lifecycle_answer(status="LEGACY", legacyTime=1783497600), lib.ModelLifecycle("LEGACY")),
+        (lifecycle_answer(state="ACTIVE"), None),
+        (lifecycle_answer(status=None), None),
+        (lifecycle_answer(status=""), None),
+        (json.dumps({"modelDetails": {"modelLifecycle": "ACTIVE"}}), None),
+        (json.dumps({"modelDetails": {}}), None),
+        ("[]", None),
+        ("not json", None),
+    ]:
+        monkeypatch.setenv("TOOL_STDOUT", stdout)
+        assert lib.get_bedrock_model_lifecycle("amazon.titan-embed-text-v2:0") == expected, stdout
+
+
+def test_a_model_bedrock_retired_reads_as_end_of_life_and_any_other_refusal_as_no_answer(
+    bin_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    refusal = "An error occurred ({}) when calling the GetFoundationModel operation: {}\n"
+    retired = refusal.format(
+        "ResourceNotFoundException",
+        "This model version has reached the end of its life. Use an active model version instead.",
+    )
+    scripted(bin_dir, monkeypatch, "aws", status=254, stderr=retired)
+    assert lib.get_bedrock_model_lifecycle(
+        "anthropic.claude-3-haiku-20240307-v1:0"
+    ) == lib.ModelLifecycle("END_OF_LIFE")
+    for stderr in (
+        refusal.format("ResourceNotFoundException", "Model not found."),
+        refusal.format("ValidationException", "The provided model identifier is invalid."),
+        refusal.format("AccessDeniedException", "not authorized"),
+    ):
+        monkeypatch.setenv("TOOL_STDERR", stderr)
+        assert lib.get_bedrock_model_lifecycle("anthropic.claude-opus-5-6") is None, stderr
+
+
 # ── workflow, composite action, Crossplane and kind pins ────────────────────
 
 
@@ -3892,29 +3991,25 @@ spec:
 """
 
 
-def test_extract_hma_instance_types_reads_each_daemonsets_list(tmp_path: Path) -> None:
-    template = write(tmp_path / "template.yaml", HMA_TEMPLATE)
-    assert lib.extract_hma_instance_types(template, "health-monitoring-agent") == [
+def test_hma_instance_types_reads_each_daemonsets_list() -> None:
+    assert lib.hma_instance_types(HMA_TEMPLATE, "health-monitoring-agent") == [
         "ml.p5.48xlarge",
         "ml.g5.xlarge",
         "ml.g6e.48xlarge",
     ]
-    assert lib.extract_hma_instance_types(template, "health-monitoring-agent-non-nvidia") == [
+    assert lib.hma_instance_types(HMA_TEMPLATE, "health-monitoring-agent-non-nvidia") == [
         "ml.trn1.32xlarge",
         "ml.trn2.48xlarge",
     ]
     # An expression without values, no expression at all, a list the file
-    # ends before, a DaemonSet that does not exist, a missing file: nothing.
+    # ends before, a DaemonSet that does not exist: nothing.
     for daemonset in (
         "health-monitoring-agent-listless",
         "health-monitoring-agent-keyless",
         "health-monitoring-agent-last",
         "health-monitoring-agent-ghost",
     ):
-        assert lib.extract_hma_instance_types(template, daemonset) == [], daemonset
-    assert (
-        lib.extract_hma_instance_types(tmp_path / "missing.yaml", "health-monitoring-agent") == []
-    )
+        assert lib.hma_instance_types(HMA_TEMPLATE, daemonset) == [], daemonset
     # A block list ends at the first line that is not an item.
     assert lib.hma_instance_types(
         "kind: DaemonSet\n  name: a\n  - key: node.kubernetes.io/instance-type\n  values:\n  - ml.a\n  x: y\n  - ml.b\n",
@@ -3922,20 +4017,69 @@ def test_extract_hma_instance_types_reads_each_daemonsets_list(tmp_path: Path) -
     ) == ["ml.a"]
 
 
-def test_the_committed_agent_manifest_splits_gpu_and_neuron_types(in_repo: Path) -> None:
-    nvidia = lib.extract_hma_instance_types(HMA_MANIFEST, "health-monitoring-agent")
-    neuron = lib.extract_hma_instance_types(HMA_MANIFEST, "health-monitoring-agent-non-nvidia")
-    assert nvidia and neuron
-    for itype in nvidia + neuron:
-        assert re.fullmatch(r"ml\.[a-z0-9]+(-[a-z0-9]+)?\.[a-z0-9]+", itype), itype
-    assert len(set(nvidia)) == len(nvidia) and len(set(neuron)) == len(neuron)
-    assert not set(nvidia) & set(neuron)
-    assert all(re.search(r"^ml\.(p|g|gr)\d", itype) for itype in nvidia)
-    assert all(re.search(r"^ml\.(trn|inf)\d", itype) for itype in neuron)
-    assert lib.extract_hma_daemonsets(HMA_MANIFEST) == [
+def test_the_committed_agent_manifest_runs_upstreams_daemonsets(in_repo: Path) -> None:
+    daemonsets = lib.extract_hma_daemonsets(HMA_MANIFEST)
+    assert daemonsets == [
         "health-monitoring-agent",
         "health-monitoring-agent-non-nvidia",
+        "health-monitoring-agent-non-accelerated",
     ]
+    # The DaemonSets whose upstream lists the scan checks are GCO's NVIDIA
+    # and Neuron agents, under the label values GCO gives those nodes.
+    from gco.hyperpod_accelerators import AGENT_DAEMONSETS
+
+    assert {
+        AGENT_DAEMONSETS[accelerator]: accelerator
+        for accelerator in lib.HMA_ACCELERATED_DAEMONSETS.values()
+    } == lib.HMA_ACCELERATED_DAEMONSETS
+    assert set(lib.HMA_ACCELERATED_DAEMONSETS) < set(daemonsets)
+    # They select on the label, so the copy keeps no instance-type list.
+    manifest = (in_repo / HMA_MANIFEST).read_text(encoding="utf-8")
+    assert all(lib.hma_instance_types(manifest, daemonset) == [] for daemonset in daemonsets)
+
+
+def test_extract_hma_catalog_families_reads_the_families_by_path(
+    in_repo: Path, tmp_path: Path
+) -> None:
+    catalog = write(
+        tmp_path / "accelerator_catalog.json",
+        json.dumps(
+            {
+                "families": {
+                    "g5": {"accelerator": "nvidia", "lifecycle": "active"},
+                    "trn1": {"accelerator": "neuron"},
+                    "odd": {"accelerator": 3},
+                    "bare": "nvidia",
+                }
+            }
+        ),
+    )
+    # A family without a string accelerator is left out.
+    assert lib.extract_hma_catalog_families(catalog) == {"g5": "nvidia", "trn1": "neuron"}
+    for text in ("{not json", "[]", '{"families": ["g5"]}', '{"other": {}}'):
+        catalog.write_text(text, encoding="utf-8")
+        assert lib.extract_hma_catalog_families(catalog) == {}, text
+    assert lib.extract_hma_catalog_families(tmp_path / "missing.json") == {}
+    committed = lib.extract_hma_catalog_families()
+    assert committed and set(committed.values()) == {"nvidia", "neuron"}
+    assert committed["p6-b200"] == "nvidia" and committed["trn2"] == "neuron"
+
+
+def test_hma_instance_family_parses_as_the_hyperpod_label_does(in_repo: Path) -> None:
+    from gco.hyperpod_accelerators import instance_family
+
+    types = [
+        "ml.g5.8xlarge",
+        "ml.p6-b200.48xlarge",
+        "ml.p6e-gb200.36xlarge",
+        "g6e.xlarge",
+        "ml.inf2",
+        "",
+        *(f"ml.{family}.48xlarge" for family in lib.extract_hma_catalog_families()),
+    ]
+    for instance_type in types:
+        assert lib.hma_instance_family(instance_type) == instance_family(instance_type)
+    assert lib.hma_instance_family("ml.p6-b200.48xlarge") == "p6-b200"
 
 
 #: Shaped like the upstream template since the 1.0.3557.0 agent release: the
@@ -4603,3 +4747,439 @@ def test_a_dependabot_npm_entry_without_a_directory_counts_for_nothing(tmp_path:
     assert lib.check_npm_package_management(tmp_path) == [
         "package.json|missing Dependabot npm entry for /"
     ]
+
+
+# ── deliberate holds ────────────────────────────────────────────────────────
+
+
+def _hold(**overrides: str) -> Any:
+    values = {
+        "surface": "Docker Images",
+        "subject": "python",
+        "version": "3.15",
+        "reason": "Held on purpose.",
+        "clears_when": "Take it later.",
+    }
+    return lib.Hold(**{**values, **overrides})
+
+
+def test_a_hold_covers_its_version_and_every_release_of_it_on_a_version_boundary() -> None:
+    hold = _hold()
+    for offered in ("3.15", "3.15.3-slim", "3.15rc1", "3.15-slim"):
+        assert hold.covers(offered), offered
+    for offered in ("3.150", "3.14.11-slim", "3.1", "", "v3.15"):
+        assert not hold.covers(offered), offered
+    assert _hold(version="PYTHON_3_15").covers("PYTHON_3_15")
+    assert not _hold(version="global.moonshotai.kimi-k3.1").covers("global.moonshotai.kimi-k3.10")
+
+
+def test_a_hold_records_its_fields_with_absent_ones_as_null() -> None:
+    assert _hold(review_by="2027-01-31", docs="docs/MAINTENANCE.md#python-315").record() == {
+        "version": "3.15",
+        "reason": "Held on purpose.",
+        "clears_when": "Take it later.",
+        "review_by": "2027-01-31",
+        "docs": "docs/MAINTENANCE.md#python-315",
+        "source": "registry",
+    }
+    assert _hold(source="toolchain").record()["review_by"] is None
+    assert _hold().record()["docs"] is None
+
+
+HOLD_ENTRY = """  - surface: Docker Images
+    subject: python
+    version: "3.15"
+    reason: Held on purpose.
+    clears_when: Take it later.
+    docs: docs/MAINTENANCE.md#python-315
+    review_by: 2027-01-31
+"""
+
+
+def test_parse_dependency_holds_reads_each_entry_and_normalises_the_date() -> None:
+    text = (
+        "holds:\n"
+        + HOLD_ENTRY
+        + HOLD_ENTRY.replace('"3.15"', '"3.16"')
+        .replace("review_by: 2027-01-31", 'review_by: "2027-02-28"')
+        .replace("    docs: docs/MAINTENANCE.md#python-315\n", "")
+    )
+    holds, problems = lib.parse_dependency_holds(text)
+    assert problems == []
+    assert [(hold.version, hold.review_by, hold.docs) for hold in holds] == [
+        ("3.15", "2027-01-31", "docs/MAINTENANCE.md#python-315"),
+        ("3.16", "2027-02-28", ""),
+    ]
+    assert holds[0].source == "registry"
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        ("holds: [\n", "is not valid YAML"),
+        ("- 1\n", "must be a mapping with one key, holds, whose value is a list of entries"),
+        ("holds: {}\n", "must be a mapping with one key, holds, whose value is a list of entries"),
+        (
+            "holds: []\nextra: 1\n",
+            "must be a mapping with one key, holds, whose value is a list of entries",
+        ),
+    ],
+)
+def test_parse_dependency_holds_refuses_a_document_of_another_shape(
+    text: str, problem: str
+) -> None:
+    assert lib.parse_dependency_holds(text) == ([], [problem])
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "problem"),
+    [
+        ("  - surface: Docker Images\n", "  - surface: Docker Images\n    owner: me\n", "has unknown keys: owner"),
+        ("    subject: python\n", "", "subject must be a non-empty, one-line string"),
+        ("    subject: python\n", '    subject: ""\n', "subject must be a non-empty, one-line string"),
+        ('    version: "3.15"\n', "    version: 3.15\n", "version must be a non-empty, one-line string"),
+        ("    reason: Held on purpose.\n", '    reason: "one\\ntwo"\n', "reason must be a non-empty, one-line string"),
+        ("    review_by: 2027-01-31\n", "", "review_by must be an ISO date (YYYY-MM-DD)"),
+        ("    review_by: 2027-01-31\n", "    review_by: soon\n", "review_by must be an ISO date (YYYY-MM-DD)"),
+        ("    review_by: 2027-01-31\n", '    review_by: "2027-02-30"\n', "review_by must be an ISO date (YYYY-MM-DD)"),
+        ("    review_by: 2027-01-31\n", "    review_by: 2027-01-31 10:00:00\n", "review_by must be an ISO date (YYYY-MM-DD)"),
+        ("    docs: docs/MAINTENANCE.md#python-315\n", "    docs: docs/MAINTENANCE.md\n", "docs must be a repository path with an anchor"),
+        ("    docs: docs/MAINTENANCE.md#python-315\n", "    docs: 7\n", "docs must be a non-empty, one-line string"),
+    ],
+)  # fmt: skip
+def test_parse_dependency_holds_names_the_entry_that_is_not_a_hold_and_keeps_the_rest(
+    old: str, new: str, problem: str
+) -> None:
+    assert old in HOLD_ENTRY
+    broken = HOLD_ENTRY.replace(old, new)
+    holds, problems = lib.parse_dependency_holds("holds:\n" + broken + HOLD_ENTRY)
+    assert [hold.version for hold in holds] == ["3.15"]
+    assert len(problems) == 1 and problems[0].startswith(f"entry 1 {problem}"), problems
+
+
+def test_parse_dependency_holds_refuses_an_entry_that_is_not_a_mapping_or_repeats_a_hold() -> None:
+    holds, problems = lib.parse_dependency_holds(
+        "holds:\n  - just text\n" + HOLD_ENTRY + HOLD_ENTRY
+    )
+    assert len(holds) == 1
+    assert problems == ["entry 1 is not a mapping", "entry 3 repeats the hold of python 3.15"]
+
+
+def test_load_dependency_holds_reads_the_registry_or_nothing(tmp_path: Path) -> None:
+    assert lib.load_dependency_holds(tmp_path / "absent.yaml") == ([], [])
+    registry = write(tmp_path / "holds.yaml", "holds:\n" + HOLD_ENTRY)
+    holds, problems = lib.load_dependency_holds(registry)
+    assert (len(holds), problems) == (1, [])
+    registry.write_bytes(b"\xff\xfe")
+    assert lib.load_dependency_holds(registry) == ([], ["cannot be read as UTF-8 text"])
+
+
+def test_the_committed_hold_registry_parses_without_a_problem(in_repo: Path) -> None:
+    holds, problems = lib.load_dependency_holds()
+    assert problems == []
+    assert holds and lib.DEPENDENCY_HOLDS == ".github/config/dependency-holds.yaml"
+
+
+# ── engine versions the toolchain accepts ───────────────────────────────────
+
+
+def _cfn_lint_rule(engine: str, versions: list[str]) -> dict[str, Any]:
+    return {
+        "if": {"properties": {"Engine": {"const": engine}}},
+        "then": {"properties": {"EngineVersion": {"enum": versions}}},
+    }
+
+
+def test_engine_versions_of_reads_cfn_lint_and_the_compiled_validator_form() -> None:
+    retired = {
+        "if": {"properties": {"Engine": {"const": "aurora-postgresql"}, "EngineVersion": {"enum": ["9.6"]}}},
+        "then": False,
+    }  # fmt: skip
+    cfn_lint = {
+        "allOf": [_cfn_lint_rule("aurora-mysql", ["8.0"]), retired, _cfn_lint_rule("aurora-postgresql", ["17.11", 17])]
+    }  # fmt: skip
+    assert lib.engine_versions_of(cfn_lint, "aurora-postgresql") == ["17.11", "17"]
+    compiled = {
+        "type_name": "AWS::RDS::DBCluster",
+        "all_of": [
+            "a string beside the rules",
+            {"if_then_else": [{"condition": {"properties": {"Engine": {"const": "aurora-postgresql"}}},
+                               "then_schema": {"properties": {"EngineVersion": {"enum": ["17.11"]}}}}]},
+        ],
+    }  # fmt: skip
+    assert lib.engine_versions_of(compiled, "aurora-postgresql") == ["17.11"]
+    assert lib.engine_versions_of({"allOf": [retired]}, "aurora-postgresql") is None
+    assert lib.engine_versions_of([cfn_lint], "neptune") is None
+
+
+def test_cfn_lint_engine_versions_reads_the_file_at_the_release_tag(
+    url_curl: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    suffix = "aws_rds_dbcluster/engine_version.json"
+    answer(monkeypatch, **{suffix: {"allOf": [_cfn_lint_rule("aurora-postgresql", ["17.11"])]}})
+    assert lib.cfn_lint_engine_versions("1.64.0") == ["17.11"]
+    assert lib.cfn_lint_engine_versions("v1.65.0", "aurora-mysql") is None
+    urls = [call[-1] for call in logged(url_curl)]
+    assert urls == [
+        "https://raw.githubusercontent.com/aws-cloudformation/cfn-lint/v1.64.0/"
+        + lib.CFN_LINT_ENGINE_VERSIONS,
+        "https://raw.githubusercontent.com/aws-cloudformation/cfn-lint/v1.65.0/"
+        + lib.CFN_LINT_ENGINE_VERSIONS,
+    ]
+    assert logged(url_curl)[0][:3] == ["-fsSL", "--max-time", "15"]
+    answer(monkeypatch, **{suffix: "<html>moved</html>"})
+    assert lib.cfn_lint_engine_versions("1.64.0") is None
+    answer(monkeypatch)
+    assert lib.cfn_lint_engine_versions("1.64.0") is None
+
+
+def test_cfn_lint_release_tags_lists_published_releases_newest_first(
+    github: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    github_mode(monkeypatch, "ok")
+    releases = [
+        {"tag_name": "v1.66.0rc1", "prerelease": True},
+        {"tag_name": "v1.65.1", "draft": True},
+        {"tag_name": "v1.65.0"},
+        {"tag_name": 7},
+        "not a release",
+        {"tag_name": "v1.64.0", "draft": False, "prerelease": False},
+    ]
+    monkeypatch.setenv("FAKE_GITHUB_BODY", json.dumps(releases))
+    assert lib.cfn_lint_release_tags(3) == ["v1.65.0", "v1.64.0"]
+    assert github.read_text(encoding="utf-8").split()[-1] == (
+        "https://api.github.com/repos/aws-cloudformation/cfn-lint/releases?per_page=3"
+    )
+    for body in ('{"tag_name": "v1.64.0"}', "not json"):
+        monkeypatch.setenv("FAKE_GITHUB_BODY", body)
+        assert lib.cfn_lint_release_tags() is None
+    github_mode(monkeypatch, "notfound")
+    assert lib.cfn_lint_release_tags() is None
+
+
+@pytest.mark.parametrize(
+    ("stdout", "status", "expected"),
+    [
+        ('{"version": "2.279.0", "tarball": "/x/aws-cdk-lib@2.279.0.jsii.tgz"}', 0, ("2.279.0", "/x/aws-cdk-lib@2.279.0.jsii.tgz")),
+        ('{"version": "2.279.0"}', 0, None),
+        ("[1]", 0, None),
+        ("not json", 0, None),
+        ("", 1, None),
+    ],
+)  # fmt: skip
+def test_installed_aws_cdk_lib_reads_the_interpreters_answer(
+    bin_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stdout: str,
+    status: int,
+    expected: tuple[str, str] | None,
+) -> None:
+    calls = scripted(bin_dir, monkeypatch, "py", stdout=stdout, status=status)
+    assert lib.installed_aws_cdk_lib(str(bin_dir / "py")) == expected
+    assert logged(calls) == [["-c", lib.AWS_CDK_LIB_TARBALL_PY]]
+
+
+def test_the_installed_aws_cdk_lib_is_found_without_importing_it_and_its_validator_read() -> None:
+    import importlib.metadata
+
+    found = lib.installed_aws_cdk_lib(sys.executable)
+    assert found is not None
+    version, tarball = found
+    assert version == importlib.metadata.version("aws-cdk-lib")
+    assert Path(tarball).is_file()
+    # The scan's read of the real validator: a release that moves the data
+    # fails here first, not as an incomplete monthly scan.
+    versions = lib.cdk_validator_engine_versions(tarball)
+    assert versions and "17.11" in versions
+
+
+def _validator_tarball(path: Path, module: bytes, name: str = lib.CDK_VALIDATOR_MODULE) -> Path:
+    import io
+    import tarfile
+
+    with tarfile.open(path, "w:gz") as archive:
+        member = tarfile.TarInfo(name)
+        member.size = len(module)
+        archive.addfile(member, io.BytesIO(module))
+    return path
+
+
+def test_cdk_validator_engine_versions_finds_the_schema_frame_among_the_modules_data(
+    tmp_path: Path,
+) -> None:
+    from compression import zstd
+
+    def frame(document: Any) -> bytes:
+        return zstd.compress(json.dumps(document).encode())
+
+    rule = {
+        "condition": {"properties": {"Engine": {"const": "aurora-postgresql"}}},
+        "then_schema": {"properties": {"EngineVersion": {"enum": ["17.10", "17.11"]}}},
+    }
+    schemas = {
+        "AWS::RDS::DBCluster": {
+            "type_name": "AWS::RDS::DBCluster",
+            "all_of": [{"if_then_else": [rule]}],
+        }
+    }
+    module = b"".join(
+        [
+            b"\0asm\x28\xb5\x2f\xfd not a frame",
+            zstd.compress(b'text naming "AWS::RDS::DBCluster" that is not JSON'),
+            frame(["AWS::RDS::DBCluster"]),
+            frame({"AWS::RDS::DBCluster": ["Arn"]}),
+            frame({"AWS::RDS::DBCluster": {"type_name": "AWS::RDS::DBCluster"}}),
+            frame(schemas),
+        ]
+    )
+    tarball = _validator_tarball(tmp_path / "ok.tgz", module)
+    assert lib.cdk_validator_engine_versions(tarball) == ["17.10", "17.11"]
+    assert lib.cdk_validator_engine_versions(tarball, "neptune") is None
+    # A frame cut short is passed over.
+    truncated = frame(schemas)
+    tarball = _validator_tarball(tmp_path / "cut.tgz", truncated[: len(truncated) // 2])
+    assert lib.cdk_validator_engine_versions(tarball) is None
+
+
+def test_cdk_validator_engine_versions_is_none_for_anything_it_cannot_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import tarfile
+
+    assert lib.cdk_validator_engine_versions(tmp_path / "absent.tgz") is None
+    assert lib.cdk_validator_engine_versions(write(tmp_path / "text.tgz", "not a tarball")) is None
+    elsewhere = _validator_tarball(tmp_path / "other.tgz", b"\0asm", "package/README.md")
+    assert lib.cdk_validator_engine_versions(elsewhere) is None
+    directory = tmp_path / "dir.tgz"
+    with tarfile.open(directory, "w:gz") as archive:
+        member = tarfile.TarInfo(lib.CDK_VALIDATOR_MODULE)
+        member.type = tarfile.DIRTYPE
+        archive.addfile(member)
+    assert lib.cdk_validator_engine_versions(directory) is None
+    # An interpreter built without zstd cannot read the frames.
+    good = _validator_tarball(tmp_path / "good.tgz", b"\0asm")
+    import compression
+
+    monkeypatch.delattr(compression, "zstd", raising=False)
+    monkeypatch.setitem(sys.modules, "compression.zstd", None)
+    assert lib.cdk_validator_engine_versions(good) is None
+
+
+# ── release ages: the cooldown ──────────────────────────────────────────────
+
+
+def test_release_time_reads_iso_times_as_aware_datetimes() -> None:
+    utc = datetime.UTC
+    assert lib.release_time("2026-12-21T09:57:24.377179Z") == datetime.datetime(
+        2026, 12, 21, 9, 57, 24, 377179, tzinfo=utc
+    )
+    assert lib.release_time("2026-12-21T10:00:00+01:00") == datetime.datetime(
+        2026, 12, 21, 9, 0, tzinfo=utc
+    )
+    assert lib.release_time("2026-12-21T09:00:00") == datetime.datetime(
+        2026, 12, 21, 9, 0, tzinfo=utc
+    )
+    assert lib.release_time("yesterday") is None
+    assert lib.release_time(1766311044) is None
+
+
+def test_pypi_release_times_dates_each_final_unyanked_release_by_its_first_upload() -> None:
+    files = [
+        {"filename": "pyarrow-27.0.0-cp314-cp314-manylinux_2_28_x86_64.whl", "upload-time": "2026-12-21T10:00:00Z"},
+        {"filename": "pyarrow-27.0.0.tar.gz", "upload-time": "2026-12-21T09:00:00Z"},
+        {"filename": "pyarrow-27.0.0-cp315-cp315-win_amd64.whl"},
+        {"filename": "pyarrow-26.0.2.tar.gz"},
+        {"filename": "pyarrow-26.0.3.tar.gz", "yanked": "broken", "upload-time": "2026-12-01T00:00:00Z"},
+        {"filename": "pyarrow-28.0.0rc1.tar.gz", "upload-time": "2026-12-22T00:00:00Z"},
+        {"filename": "pyarrow-26.0.1.post1.tar.gz", "upload-time": "2026-11-01T00:00:00Z", "yanked": False},
+        {"filename": "notes.txt"},
+        "not a file",
+    ]  # fmt: skip
+    times = lib.pypi_release_times(json.dumps({"files": files}))
+    assert times == {
+        "27.0.0": datetime.datetime(2026, 12, 21, 9, 0, tzinfo=datetime.UTC),
+        "26.0.2": None,
+        "26.0.1.post1": datetime.datetime(2026, 11, 1, tzinfo=datetime.UTC),
+    }
+    assert lib.pypi_release_times("<html>") is None
+    assert lib.pypi_release_times('{"files": {}}') is None
+    assert lib.pypi_release_times("[]") is None
+
+
+def test_npm_packument_asks_for_the_full_document_compressed(
+    url_curl: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answer(monkeypatch, **{"client-ssm": '{"name": "x"}'})
+    assert lib.npm_packument("@aws-sdk/client-ssm").stdout == '{"name": "x"}'
+    assert logged(url_curl) == [
+        [
+            "-fsSL", "--compressed", "--max-time", "30", *lib.SCAN_CURL_RETRY,
+            "https://registry.npmjs.org/@aws-sdk%2Fclient-ssm",
+        ]
+    ]  # fmt: skip
+
+
+def test_npm_release_times_dates_each_final_undeprecated_version() -> None:
+    document = {
+        "versions": {
+            "2.1151.0": {"version": "2.1151.0"},
+            "2.1150.0": {"version": "2.1150.0", "deprecated": "use 2.1151.0"},
+            "2.1152.0-rc.1": {"version": "2.1152.0-rc.1"},
+            "2.1149.0": "not a manifest",
+            "2.1148.0": {},
+        },
+        "time": {"created": "2020-01-01T00:00:00Z", "2.1151.0": "2026-12-20T00:00:00.000Z", "2.1149.0": "x"},
+    }  # fmt: skip
+    assert lib.npm_release_times(json.dumps(document)) == {
+        "2.1151.0": datetime.datetime(2026, 12, 20, tzinfo=datetime.UTC),
+        "2.1149.0": None,
+        "2.1148.0": None,
+    }
+    for body in ("nope", "[]", '{"versions": {}}', '{"versions": [], "time": {}}'):
+        assert lib.npm_release_times(body) is None
+
+
+def _at(days_ago: float) -> datetime.datetime:
+    return NOW - datetime.timedelta(days=days_ago)
+
+
+NOW = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.UTC)
+
+
+def test_choose_release_proposes_the_newest_release_old_enough_and_names_a_younger_one() -> None:
+    releases = {
+        "1.0.0": _at(90),
+        "1.1.0": _at(30),
+        "1.2.0": _at(8),
+        "1.3.0": _at(2),
+        "2.0.0": _at(1),
+    }
+
+    def choose(latest: str = "1.3.0", days: int = 7, held: str = "") -> Any:
+        return lib.choose_release(
+            "1.0.0",
+            latest,
+            releases,
+            now=NOW,
+            cooldown_days=days,
+            covered=lambda version: bool(held) and version.startswith(held),
+        )
+
+    # 2.0.0 is newer than the registry's latest, so it is never considered.
+    assert choose() == lib.ReleaseChoice("1.2.0", "1.3.0", 2)
+    assert choose(days=1) == lib.ReleaseChoice("1.3.0")
+    assert choose(days=0, latest="1.2.0") == lib.ReleaseChoice("1.2.0")
+    assert choose(days=60) == lib.ReleaseChoice("", "1.3.0", 2)
+    # A held release is passed over: the next one is proposed, the hold noted.
+    assert choose(held="1.2") == lib.ReleaseChoice("1.1.0", "1.3.0", 2, ("1.2.0",))
+    assert choose(held="1.") == lib.ReleaseChoice(held=("1.3.0", "1.2.0", "1.1.0"))
+    # A release without a time leaves the choice unmade.
+    releases["1.2.0"] = None
+    assert choose() == lib.ReleaseChoice(undated=("1.2.0",))
+    assert choose(held="1.2") == lib.ReleaseChoice("1.1.0", "1.3.0", 2, ("1.2.0",))
+    assert (
+        lib.choose_release(
+            "9.0.0", "9.1.0", releases, now=NOW, cooldown_days=7, covered=lambda _version: False
+        )
+        == lib.ReleaseChoice()
+    )

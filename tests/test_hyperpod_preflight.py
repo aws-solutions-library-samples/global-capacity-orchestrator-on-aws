@@ -8,14 +8,17 @@ as `HyperpodPreflightError`; the checks (a Region without a health-monitoring
 agent image, the `<type> for cluster usage` quotas summed across instance
 groups and paginated with a missing quota, an exceeded one and a denied
 listing, and the AWS default for a quota with no applied value (a zero default,
-a denied default listing); a training plan that matches, one without capacity
-summaries, every mismatch named (status, target, instance type, zone), the zone
-not compared without a configured one, a missing plan after a denied one; the
-zone available / impaired / absent / of another Region / denied / unreachable;
-the EKS cluster not deployed yet, not ACTIVE, without access entries, denied;
-the cluster name free, owned by this project, taken by another, a prefix match
-ignored, denied listing and denied tags); the lazily created clients; and the
-terminal and JSON renderings.
+a denied default listing); each instance group's accelerator label and agent,
+a type botocore's SageMaker model does not offer HyperPod and an unreadable
+model warned about, an unreadable accelerator catalog failed; a training plan
+that matches, one without capacity summaries, every mismatch named (status,
+target, instance type, zone), the zone not compared without a configured one,
+a missing plan after a denied one; the zone available / impaired / absent /
+of another Region / denied / unreachable; the EKS cluster not deployed yet,
+not ACTIVE, without access entries, denied; the cluster name free, owned by
+this project, taken by another, a prefix match ignored, denied listing and
+denied tags); the lazily created clients; and the terminal and JSON
+renderings.
 
 Real botocore clients (Service Quotas, SageMaker, EC2, EKS) run behind
 ``Stubber`` so every call and its parameters are asserted without a network.
@@ -32,12 +35,14 @@ from pathlib import Path
 from typing import Any
 
 import boto3
+import botocore
 import pytest
 from botocore.exceptions import EndpointConnectionError
 from botocore.stub import Stubber
 
 from cli import hyperpod_preflight as pf
 from cli.pcs_preflight import _Checker
+from gco.hyperpod_accelerators import AcceleratorCatalogError
 from gco.hyperpod_config import HEALTH_MONITORING_AGENT_ACCOUNTS, validate_hyperpod_config
 
 _REGION = "us-east-1"
@@ -412,6 +417,7 @@ def test_happy_path_passes_every_check(clients: _Clients) -> None:
         ("agent-image", pf.PASS),
         ("kubernetes-version", pf.PASS),
         ("instance-types", pf.PASS),
+        ("health-agent", pf.PASS),
         ("training-plans", pf.SKIP),
         ("availability-zone", pf.SKIP),
         ("eks-cluster", pf.PASS),
@@ -424,6 +430,10 @@ def test_happy_path_passes_every_check(clients: _Clients) -> None:
     assert (
         _by_name(report, "instance-types")[0].detail
         == "ml.g5.8xlarge: 2 of 4 quota for cluster usage"
+    )
+    assert _by_name(report, "health-agent")[0].detail == (
+        "accelerated: ml.g5.8xlarge is gco.aws/accelerator=nvidia, so its nodes run "
+        "health-monitoring-agent"
     )
     assert _by_name(report, "cluster-name")[0].detail == f"{_CLUSTER_NAME} is free"
     # Clients are created lazily: the cluster is described first, because its
@@ -472,6 +482,115 @@ def test_configured_cluster_name_is_used(clients: _Clients) -> None:
     report = _run(clients, _config(cluster_name="custom-name"))
     assert report.cluster == "custom-name"
     assert _by_name(report, "cluster-name")[0].detail == "custom-name is free"
+
+
+# ---------------------------------------------------------------------------
+# health-agent
+# ---------------------------------------------------------------------------
+
+
+def _offline_checker() -> _Checker:
+    return _Checker(_REGION, lambda *a, **k: pytest.fail("no client expected"))
+
+
+def test_each_group_names_its_accelerator_label_and_the_agent_its_nodes_run() -> None:
+    checker = _offline_checker()
+    groups = [
+        _group(name="gpu", instance_type="ml.p5.48xlarge"),
+        _group(name="trainium", instance_type="ml.trn1.32xlarge"),
+        _group(name="cpu", instance_type="ml.m5.xlarge"),
+    ]
+    pf._check_health_agents(checker, _config(instance_groups=groups))
+    assert checker.checks == [
+        pf.Check(
+            "health-agent",
+            pf.PASS,
+            "gpu: ml.p5.48xlarge is gco.aws/accelerator=nvidia, so its nodes run "
+            "health-monitoring-agent",
+        ),
+        pf.Check(
+            "health-agent",
+            pf.PASS,
+            "trainium: ml.trn1.32xlarge is gco.aws/accelerator=neuron, so its nodes run "
+            "health-monitoring-agent-non-nvidia",
+        ),
+        pf.Check(
+            "health-agent",
+            pf.PASS,
+            "cpu: ml.m5.xlarge is gco.aws/accelerator=none, so its nodes run "
+            "health-monitoring-agent-non-accelerated",
+        ),
+    ]
+
+
+def test_a_type_botocore_does_not_offer_hyperpod_warns(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A warning, not a failure: CreateCluster would refuse the type an hour
+    # into the deploy, but botocore can lag a type the service added.
+    monkeypatch.setattr(pf, "hyperpod_instance_types", lambda: frozenset({"ml.g5.8xlarge"}))
+    checker = _offline_checker()
+    groups = [
+        _group(name="inferentia", instance_type="ml.inf2.xlarge"),
+        _group(name="typo", instance_type="ml.g5.8xlarg"),
+        _group(),
+    ]
+    pf._check_health_agents(checker, _config(instance_groups=groups))
+    suffix = (
+        f" is not in botocore {botocore.__version__}'s SageMaker ClusterInstanceType list: a "
+        "typo, or a type HyperPod does not offer, which CreateCluster would refuse (or a type "
+        "newer than this botocore)"
+    )
+    assert [(check.status, check.detail) for check in checker.checks] == [
+        (pf.WARN, "inferentia: ml.inf2.xlarge" + suffix),
+        (pf.WARN, "typo: ml.g5.8xlarg" + suffix),
+        (
+            pf.PASS,
+            "accelerated: ml.g5.8xlarge is gco.aws/accelerator=nvidia, so its nodes run "
+            "health-monitoring-agent",
+        ),
+    ]
+
+
+def test_a_botocore_without_the_model_warns_with_each_groups_class(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unreadable() -> frozenset[str]:
+        raise ValueError("botocore's SageMaker model lists no ClusterInstanceType values")
+
+    monkeypatch.setattr(pf, "hyperpod_instance_types", unreadable)
+    checker = _offline_checker()
+    pf._check_health_agents(checker, _config())
+    assert checker.checks == [
+        pf.Check(
+            "health-agent",
+            pf.WARN,
+            "accelerated: ml.g5.8xlarge is gco.aws/accelerator=nvidia, so its nodes run "
+            "health-monitoring-agent; could not read the HyperPod instance types from "
+            "botocore: ValueError: botocore's SageMaker model lists no ClusterInstanceType values",
+        )
+    ]
+
+
+def test_an_unreadable_accelerator_catalog_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unreadable(instance_type: str) -> str:
+        raise AcceleratorCatalogError("cannot read accelerator_catalog.json: gone")
+
+    monkeypatch.setattr(pf, "accelerator_class", unreadable)
+    checker = _offline_checker()
+    pf._check_health_agents(checker, _config())
+    assert checker.checks == [
+        pf.Check(
+            "health-agent",
+            pf.FAIL,
+            "cannot read accelerator_catalog.json: gone; the regional stack labels HyperPod "
+            "nodes from it, so synthesis would fail",
+        )
+    ]
+
+
+def test_no_instance_groups_have_no_agent_to_name() -> None:
+    checker = _offline_checker()
+    pf._check_health_agents(checker, {"instance_groups": []})
+    assert checker.checks == [pf.Check("health-agent", pf.SKIP, "no instance groups")]
 
 
 # ---------------------------------------------------------------------------
@@ -632,11 +751,15 @@ def test_kubernetes_version_one_minor_above_without_an_ami_says_keep_cdk_json(
 
 
 def test_create_cluster_ceiling_is_the_newest_minor_a_release_run_created_hyperpod_at() -> None:
-    """1.36: CreateCluster refused 1.37 on 2026-11-23 while the AMI tree already carried it."""
-    assert pf.HYPERPOD_CREATE_CLUSTER_NEWEST_K8S == "1.36"
-    assert pf._above_create_cluster_ceiling("1.37")
+    """1.37: a release run created a HyperPod cluster at EKS 1.37 on 2026-12-23.
+
+    CreateCluster refused 1.37 on 2026-11-23 and 2026-12-01 while the AMI tree
+    already carried it, so the pin moves only with a release run at the minor.
+    """
+    assert pf.HYPERPOD_CREATE_CLUSTER_NEWEST_K8S == "1.37"
+    assert pf._above_create_cluster_ceiling("1.38")
     assert pf._above_create_cluster_ceiling("2.0")
-    assert not pf._above_create_cluster_ceiling("1.36")
+    assert not pf._above_create_cluster_ceiling("1.37")
     assert not pf._above_create_cluster_ceiling("1.9")  # numeric, not lexical
     # A minor that does not parse is the AMI-tree check's to report.
     assert not pf._above_create_cluster_ceiling("latest")
@@ -650,9 +773,14 @@ def test_create_cluster_ceiling_is_the_newest_minor_a_release_run_created_hyperp
     ],
 )
 def test_kubernetes_version_above_the_create_cluster_ceiling_fails_without_the_ami_tree(
-    clients: _Clients, eks_status: str | None, eks_version: str | None, source: str
+    clients: _Clients,
+    eks_status: str | None,
+    eks_version: str | None,
+    source: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The AMI tree listed 1.37 before CreateCluster accepted it: the ceiling decides first."""
+    monkeypatch.setattr(pf, "HYPERPOD_CREATE_CLUSTER_NEWEST_K8S", "1.36")
     _expect_happy_path(clients, eks_status=eks_status, eks_version=eks_version)
     report = _run(clients, _config(), kubernetes_version="1.37", ami_tree=False)
     assert _by_name(report, "kubernetes-version") == [
@@ -671,8 +799,9 @@ def test_kubernetes_version_above_the_create_cluster_ceiling_fails_without_the_a
 
 
 def test_kubernetes_version_above_the_ceiling_on_a_running_cluster_waits_for_hyperpod(
-    clients: _Clients,
+    clients: _Clients, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(pf, "HYPERPOD_CREATE_CLUSTER_NEWEST_K8S", "1.36")
     _expect_happy_path(clients, eks_version="1.37")
     report = _run(clients, _config(), kubernetes_version="1.37", ami_tree=False)
     [check] = _by_name(report, "kubernetes-version")

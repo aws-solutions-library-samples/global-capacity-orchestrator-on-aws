@@ -420,6 +420,8 @@ DOCUMENTATION_READERS = {
     "validate_helm_charts.py --mode": r"validate_helm_charts\.py\s+--mode",
     "markdownlint": r"markdownlint",
     "the wiki build": r"build_wiki\.py",
+    # docs/UPGRADING.md's release notes, held to the deployed pins.
+    "check_release_note_pins.py": r"check_release_note_pins\.py",
 }
 
 

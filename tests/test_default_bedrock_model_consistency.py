@@ -64,14 +64,14 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 # Pin the intended defaults independently from the loader so accidental model
 # or reasoning changes are visible in review and CI. Every consumer moves its
 # own key; equality between today's three Anthropic defaults is incidental.
-_EXPECTED_MISSION_MODEL_ID = "global.anthropic.claude-opus-5-5"
-_EXPECTED_CAPACITY_ADVISOR_MODEL_ID = "global.anthropic.claude-opus-5-5"
-_EXPECTED_CLAUDE_CODE_MODEL_ID = "global.anthropic.claude-opus-5-5"
+_EXPECTED_MISSION_MODEL_ID = "global.anthropic.claude-opus-5-6"
+_EXPECTED_CAPACITY_ADVISOR_MODEL_ID = "global.anthropic.claude-opus-5-6"
+_EXPECTED_CLAUDE_CODE_MODEL_ID = "global.anthropic.claude-opus-5-6"
 _EXPECTED_CODEX_MODEL_ID = "global.openai.gpt-6.2-sol"
 _EXPECTED_CODEX = {"reasoning_effort": "xhigh"}
 _EXPECTED_OPENCODE_MODEL_ID = "global.moonshotai.kimi-k3"
 _EXPECTED_EMBEDDING_MODEL_ID = "amazon.titan-embed-text-v2:0"
-_EXPECTED_FIXTURE_NAME = "global_anthropic_claude_opus_5_5.json"
+_EXPECTED_FIXTURE_NAME = "global_anthropic_claude_opus_5_6.json"
 _EXPECTED_CODEX_FIXTURE_NAME = "global_openai_gpt_6_2_sol.json"
 _EXPECTED_OPENCODE_FIXTURE_NAME = "global_moonshotai_kimi_k3.json"
 _EXPECTED_GENERATION_REASONING = {"effort": "high"}
@@ -395,7 +395,7 @@ def test_default_model_is_a_system_defined_inference_profile_id(model_id: str) -
 
     A profile id is ``<geography>.<provider>.<model>``. The trailing
     ``-vMAJOR:MINOR`` revision is optional — Anthropic ships newer profiles
-    without one (``global.anthropic.claude-opus-5-5``) — but when it is present it
+    without one (``global.anthropic.claude-opus-5-6``) — but when it is present it
     must carry the ``:MINOR`` half, because the scanner strips exactly that
     form when deriving a model family. The scanner reads every generation
     default, so all must satisfy the comparator's contract (the embedding

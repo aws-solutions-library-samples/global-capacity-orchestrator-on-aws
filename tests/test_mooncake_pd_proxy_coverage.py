@@ -30,7 +30,7 @@ import gco.services.mooncake_pd_proxy as proxy
 
 
 class _FakeStreamResponse:
-    """Stand-in for the streamed httpx response a request's client sends back.
+    """Stand-in for the streamed httpx2 response a request's client sends back.
 
     Exposes what _stream_decode consumes: an async aiter_raw chunk source, an
     async aclose that records that it ran, plus the library's own headers type
@@ -50,7 +50,7 @@ class _FakeStreamResponse:
         raw = list(headers.items()) if isinstance(headers, dict) else list(headers or [])
         if content_type is not None:
             raw.insert(0, ("content-type", content_type))
-        self.headers = proxy.httpx.Headers(raw)
+        self.headers = proxy.httpx2.Headers(raw)
         self.status_code = status_code
         self.iterated = False
         self.closed = False
@@ -161,9 +161,9 @@ def test_stream_decode_rejects_when_no_decode_backend(monkeypatch, caplog) -> No
     """A connect failure (no Ready decode endpoint) becomes a stable, logged 503."""
     client = MagicMock()
     client.build_request = MagicMock(return_value="REQ")
-    # Raised from the HTTP library the program actually loaded (httpx2 here,
-    # the image's httpx in the pod), which is the class it catches.
-    client.send = AsyncMock(side_effect=proxy.httpx.ConnectError("no route to decode"))
+    # Raised from httpx2, the library the program uses, which is the class it
+    # catches.
+    client.send = AsyncMock(side_effect=proxy.httpx2.ConnectError("no route to decode"))
     monkeypatch.setattr(proxy, "DECODE_URL", "http://ep-decode:8000")
     monkeypatch.setattr(proxy, "NO_DECODE_STATUS", 503)
     monkeypatch.setattr(proxy, "NO_DECODE_MESSAGE", "no available decode backend")
@@ -187,11 +187,11 @@ def test_stream_decode_rejects_when_no_decode_backend(monkeypatch, caplog) -> No
     [
         # An empty Service can drop the SYN instead of refusing it, so no
         # Ready decode pod also shows up as a connect timeout.
-        (proxy.httpx.ConnectTimeout("timed out"), 503, "no_decode_backend", "unreachable"),
-        (proxy.httpx.ReadTimeout("slow"), 504, "decode_timeout", "timed out"),
-        (proxy.httpx.PoolTimeout("busy"), 504, "decode_timeout", "timed out"),
-        (proxy.httpx.RemoteProtocolError("closed"), 502, "decode_unavailable", "failed"),
-        (proxy.httpx.ReadError("reset"), 502, "decode_unavailable", "failed"),
+        (proxy.httpx2.ConnectTimeout("timed out"), 503, "no_decode_backend", "unreachable"),
+        (proxy.httpx2.ReadTimeout("slow"), 504, "decode_timeout", "timed out"),
+        (proxy.httpx2.PoolTimeout("busy"), 504, "decode_timeout", "timed out"),
+        (proxy.httpx2.RemoteProtocolError("closed"), 502, "decode_unavailable", "failed"),
+        (proxy.httpx2.ReadError("reset"), 502, "decode_unavailable", "failed"),
     ],
     ids=["connect-timeout", "read-timeout", "pool-timeout", "protocol-error", "read-error"],
 )
@@ -224,7 +224,7 @@ def test_a_connect_timeout_reaches_the_client_as_503_not_500(monkeypatch) -> Non
             return object()
 
         async def send(self, *_args: object, **_kwargs: object) -> None:
-            raise proxy.httpx.ConnectTimeout("timed out")
+            raise proxy.httpx2.ConnectTimeout("timed out")
 
         async def aclose(self) -> None:
             return None
@@ -718,7 +718,7 @@ _LATIN1_BYTE = b"caf\xe9"
 
 
 def test_request_headers_forward_non_ascii_values_byte_for_byte() -> None:
-    """httpx encodes str values as ASCII; the raw bytes reach decode as sent."""
+    """httpx2 encodes str values as ASCII; the raw bytes reach decode as sent."""
     request = SimpleNamespace(
         headers=Headers(
             raw=[

@@ -84,7 +84,7 @@ The `api_routes/` package splits the manifest and inference applications into fo
 ## HTTP Clients, TLS, and Tracing
 
 - Outbound HTTP uses [`httpx2`](https://pypi.org/project/httpx2/), the maintained successor fork of `httpx` with the same API (Starlette's `TestClient` prefers it).
-  The PD proxy is the one exception: it runs on the upstream vLLM image and falls back to that image's `httpx`.
+  So does the PD proxy, which runs on the endpoint's vLLM image: vLLM's images include `httpx2` from v0.30.0 on, and the proxy stops at start on an image without it.
 - In-cluster HTTPS clients take `verify=` from `internal_tls` and set it on the transport (`httpx2.AsyncHTTPTransport` / `HTTPTransport`), because a client given `transport=` ignores its own TLS settings.
   Only `https` URLs need the CA bundle; an `http://` override for kind or local runs does not.
 - The two relaying proxies (inference proxy, PD proxy) remove the client's default `Accept-Encoding`, so only an encoding the caller asked for reaches the model and the bytes they relay are exactly what the caller negotiated.

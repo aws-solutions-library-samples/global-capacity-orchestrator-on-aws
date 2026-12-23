@@ -137,6 +137,17 @@ CROSSPLANE_API_GROUPS = (
 #: release; the operator chart itself (slinky-slurm-operator) installs later
 #: in teardown order and needs nothing.
 SLINKY_API_GROUPS = ("slinky.slurm.net",)
+#: Prometheus Operator: from v0.96.0 its StatusForConfigurationResources gate
+#: is on by default, and the operator then holds a
+#: ``monitoring.coreos.com/status-cleanup`` finalizer on every Prometheus,
+#: PrometheusAgent, Alertmanager and ThanosRuler it reconciles, removing it
+#: only once it has cleared that workload from the status of the configuration
+#: resources (ServiceMonitors and the like) it selected. ``helm uninstall``
+#: deletes the operator's Deployment before the release's custom resources
+#: (Helm deletes custom kinds last), so the operator was gone half a second
+#: before its Prometheus and Alertmanager were deleted, both stayed
+#: Terminating, and the uninstall's wait timed out (PR #637 release run).
+PROMETHEUS_OPERATOR_API_GROUPS = ("monitoring.coreos.com",)
 #: The cleanup runs only while GCO's own release of the chart exists (see
 #: ``uninstall_chart``): when it does, GCO's controller is the one reconciling
 #: these groups. KEDA's and Kueue's uninstall, and that of the Slinky operator
@@ -149,6 +160,7 @@ CHART_CUSTOM_RESOURCE_API_GROUPS: dict[str, tuple[str, ...]] = {
     "argocd": ARGOCD_API_GROUPS,
     "crossplane": CROSSPLANE_API_GROUPS,
     "slinky-slurm": SLINKY_API_GROUPS,
+    "kube-prometheus-stack": PROMETHEUS_OPERATOR_API_GROUPS,
 }
 #: Charts whose cleanup stays inside the release namespace and leaves every
 #: cluster-scoped type alone. GCO runs Argo CD in namespaced mode
@@ -156,7 +168,27 @@ CHART_CUSTOM_RESOURCE_API_GROUPS: dict[str, tuple[str, ...]] = {
 #: Applications and AppProjects in its own namespace, its CRDs stay on
 #: uninstall, and ``argoproj.io`` is also the group of Argo Workflows,
 #: Rollouts and Events, whose objects elsewhere are not GCO's.
-CHART_CUSTOM_RESOURCES_IN_RELEASE_NAMESPACE: frozenset[str] = frozenset({"argocd"})
+#: kube-prometheus-stack's Prometheus and Alertmanager live in its release
+#: namespace, the Prometheus Operator's CRDs stay on uninstall (GCO applies
+#: them itself), and a workload in another namespace is not GCO's.
+CHART_CUSTOM_RESOURCES_IN_RELEASE_NAMESPACE: frozenset[str] = frozenset(
+    {"argocd", "kube-prometheus-stack"}
+)
+#: Charts whose cleanup deletes only these types (``plural.group``) of their
+#: API groups: the ones the controller holds a finalizer on. The Prometheus
+#: Operator's configuration resources (ServiceMonitors, PodMonitors,
+#: PrometheusRules, ScrapeConfigs) carry none, and GCO's own and an
+#: operator's share the release namespace with the chart's.
+CHART_CUSTOM_RESOURCE_TYPES: dict[str, frozenset[str]] = {
+    "kube-prometheus-stack": frozenset(
+        {
+            "prometheuses.monitoring.coreos.com",
+            "prometheusagents.monitoring.coreos.com",
+            "alertmanagers.monitoring.coreos.com",
+            "thanosrulers.monitoring.coreos.com",
+        }
+    ),
+}
 #: Resource types (``plural.group``) or whole API groups that a chart's
 #: cleanup deletes in a pass of their own, once every other type of the same
 #: scope is gone: one ``kubectl delete`` issues its deletes in order but
@@ -260,7 +292,7 @@ def _load_manifest_documents(text: str) -> list[Any]:
 
 
 PINNED_GATEWAY_CRD_BUNDLES = (
-    # Controller v3.7.0 is built against Gateway API v1.6.0 and requires the
+    # Controller v3.8.0 is built against Gateway API v1.6.0 and requires the
     # CRDs to be updated BEFORE the controller (release notes: upgrading the
     # controller first silently disables gateway reconciliation until the
     # CRDs catch up — exactly the stale-Accepted failure the 2026-08 live
@@ -279,13 +311,13 @@ PINNED_GATEWAY_CRD_BUNDLES = (
         crd_count=10,
     ),
     _PinnedManifestBundle(
-        name="aws-lbc-gateway-v3.7.0",
+        name="aws-lbc-gateway-v3.8.0",
         url=(
             "https://raw.githubusercontent.com/kubernetes-sigs/"
-            "aws-load-balancer-controller/v3.7.0/config/crd/gateway/gateway-crds.yaml"
+            "aws-load-balancer-controller/v3.8.0/config/crd/gateway/gateway-crds.yaml"
         ),
-        size=131_769,
-        sha256="e94736cb073d04622d91882626babc4c14acec4f114ec3ea22218c92a4b1515b",
+        size=138_999,
+        sha256="ed9c88bb46ff45cf593253848160447264c6b9e2f4ffcd0e241c89a92ddb5fdd",
         object_count=3,
         crd_count=3,
     ),
@@ -296,14 +328,14 @@ PINNED_GATEWAY_CRD_BUNDLES = (
 # the installer applies them itself before the chart's ``helm upgrade
 # --install`` and Helm runs with ``--skip-crds`` (``skip_crds: true`` in
 # charts.yaml). The chart's own ``crds.upgradeJob`` would pull an unpinned
-# BusyBox and kubectl. Chart 94.3.0 ships Operator v0.95.2 (its appVersion),
-# and its charts/crds/crds/ files are the Operator's v0.95.2
+# BusyBox and kubectl. Chart 96.9.3 ships Operator v0.96.0 (its appVersion),
+# and its charts/crds/crds/ files are the Operator's v0.96.0
 # example/prometheus-operator-crd/ files below plus a one-line source comment,
 # the files the chart's upgrade notes apply. Bump the chart and these bundles
 # together: a test fails when charts.yaml names another chart version.
 KUBE_PROMETHEUS_STACK_CHART_NAME = "kube-prometheus-stack"
-PROMETHEUS_OPERATOR_CRDS_CHART_VERSION = "94.3.0"
-PROMETHEUS_OPERATOR_VERSION = "0.95.2"
+PROMETHEUS_OPERATOR_CRDS_CHART_VERSION = "96.9.3"
+PROMETHEUS_OPERATOR_VERSION = "0.96.0"
 
 
 def _prometheus_operator_crd(plural: str, size: int, sha256: str) -> _PinnedManifestBundle:
@@ -326,53 +358,53 @@ def _prometheus_operator_crd(plural: str, size: int, sha256: str) -> _PinnedMani
 PINNED_PROMETHEUS_OPERATOR_CRD_BUNDLES = (
     _prometheus_operator_crd(
         "alertmanagerconfigs",
-        815_788,
-        "3f6b3c73566a685a1e120a28bb9b43063dc5c4e266793975eea514c1d47343b2",
+        817_785,
+        "81503f56139c49e16749d7c4be3133f0148f352defd09d168314c5400d764c24",
     ),
     _prometheus_operator_crd(
         "alertmanagers",
-        648_040,
-        "d2ab3812890bac38c96604e965defb49ea2c553cf2d57aa705864f3bd4e9d5e6",
+        650_929,
+        "b92033572885a807a6618d157788231d30624c129239899e4288e4ccb2e50565",
     ),
     _prometheus_operator_crd(
         "podmonitors",
         75_185,
-        "29d555a01b8559d560376ecefc1bf84a15eca3066bf97020f81d87c552709cf6",
+        "c5c36f8972d1a4e61a1c24394c401fbb2b872698e7630268aff3dae9a303a86c",
     ),
     _prometheus_operator_crd(
         "probes",
         72_575,
-        "574521ccf082d0f2860e025b26a6e363bc404303831ddb7f023fd74ed5de2ebf",
+        "466895f5165ec1c4d85f23188c4fe6d81bbcd9ac344f16cb50ff0a3ce325f8c6",
     ),
     _prometheus_operator_crd(
         "prometheusagents",
-        726_986,
-        "e8d2376d2cada640a0ee233a98cb44d1d485eec9383fc1bfdbe19690ad815c13",
+        734_480,
+        "3f1afc2a9f20f1082c4075eb0c16c7eff9efc7a197f1bf57727fa273b95acb39",
     ),
     _prometheus_operator_crd(
         "prometheuses",
-        858_649,
-        "7d136444c639237f1f626ff9353ad97edda8e4413b954f8a1591048faff6d4b8",
+        867_690,
+        "0424ba0bb7e0e3c1a7063de66c9d1e1a14cefa631dc54c8f920c4d9e11d8baaa",
     ),
     _prometheus_operator_crd(
         "prometheusrules",
         13_110,
-        "76c6ed5e3e4fb1fd500506e21d33c6753e912e4380aef8f29960702d59ec81eb",
+        "775f47be1659f21f355b356c118a077ea10802eecb766991d02affdf6d5cc8ef",
     ),
     _prometheus_operator_crd(
         "scrapeconfigs",
         733_372,
-        "402569d5d6c94f06caff7b9d3f1f0d8034eec5d0feb3432f1f18a14c4d7ad02e",
+        "42e47b0e66c526b3a8e22c6934d01dd708fe858b2d900ca2989e7979273d1c5e",
     ),
     _prometheus_operator_crd(
         "servicemonitors",
         76_790,
-        "373fabaf6f5b68c5a155fa94486d4e8a2863c4aa6478b066a62d0767cd86ab1f",
+        "df0799848d7fcb2beb7c58fbb9443f532a472f55ea12935344c5af8737a3ca75",
     ),
     _prometheus_operator_crd(
         "thanosrulers",
-        621_306,
-        "8ca5b632b73ab9aa848f95875d56502a469d83446f8d1c525c7ea0c2eb934a68",
+        627_954,
+        "77fc2f79f448058bae2ba42c2fd913cf39ef1c69d61fd0c7e78e5be2e24fe5ab",
     ),
 )
 
@@ -420,13 +452,15 @@ PINNED_JOBSET_CRD_BUNDLES = (
 # GlobalAccelerator CRDs. Helm installed crds.yaml once, so a cluster kept the
 # copy of the chart it was first deployed with: every chart GCO pinned since
 # 3.4.2 ships all four CRDs at the same versions, but 3.6.0 added the
-# TargetGroupBinding field registerTargetsWithPodAvailabilityZone and 3.7.0 the
-# GENEVE target group protocol. The installer applies chart 3.7.0's file (the
-# upstream file at the v3.7.0 tag, byte-identical) with the gateway bundles,
-# and Helm runs with ``--skip-crds``. Its CRDs keep controller-gen v0.19.0 in
-# every one of those charts, so release validation compares the live schemas
+# TargetGroupBinding field registerTargetsWithPodAvailabilityZone, 3.7.0 the
+# GENEVE target group protocol and 3.8.0 the QUIC connection ID encryption
+# fields (spec.quicCidEncryptionKeyDelivery, status.quicCidEncryption). The
+# installer applies chart 3.8.0's file (the upstream file at the v3.8.0 tag,
+# byte-identical) with the gateway bundles, and Helm runs with
+# ``--skip-crds``. Its CRDs keep controller-gen v0.19.0 in every one of those
+# charts, so release validation compares the live schemas
 # (``match_live_schema``). Bump with the chart and PINNED_GATEWAY_CRD_BUNDLES.
-LBC_CRDS_CHART_VERSION = "3.7.0"
+LBC_CRDS_CHART_VERSION = "3.8.0"
 PINNED_LBC_CRD_BUNDLES = (
     _PinnedManifestBundle(
         name=f"aws-lbc-v{LBC_CRDS_CHART_VERSION}-crds",
@@ -434,8 +468,8 @@ PINNED_LBC_CRD_BUNDLES = (
             "https://raw.githubusercontent.com/kubernetes-sigs/aws-load-balancer-controller/"
             f"v{LBC_CRDS_CHART_VERSION}/helm/aws-load-balancer-controller/crds/crds.yaml"
         ),
-        size=70_581,
-        sha256="e58313cdef2bed6d2e90eaf3b29f3281248451b3e07a7a7170bbd5b5fea39040",
+        size=73_091,
+        sha256="714de8a3ccc3985952c83f30f2b6c741d6cf2e8cc299c80073b188147a5bb1d4",
         object_count=4,
         crd_count=4,
         match_live_schema=True,
@@ -1431,7 +1465,9 @@ def _delete_chart_custom_resources(
     pass of their own after the rest. A chart in
     ``CHART_CUSTOM_RESOURCES_IN_RELEASE_NAMESPACE`` gets the namespaced pass
     in its release namespace alone (``namespace``, defaulting to the
-    chart's ``charts.yaml`` namespace) and no cluster-scoped pass.
+    chart's ``charts.yaml`` namespace) and no cluster-scoped pass, and a
+    chart in ``CHART_CUSTOM_RESOURCE_TYPES`` has only those of its
+    discovered types deleted.
     ``kubectl delete --wait`` does not return until controller-owned
     finalizers are gone, so Helm can safely remove the controller and CRDs
     afterwards (see ``_delete_custom_resource_pass`` for the stalled-wait
@@ -1478,9 +1514,12 @@ def _delete_chart_custom_resources(
             resources_by_scope[namespaced].extend(discovery.stdout.split())
 
     deleted_last = CHART_CUSTOM_RESOURCES_DELETED_LAST.get(chart_name, frozenset())
+    only_types = CHART_CUSTOM_RESOURCE_TYPES.get(chart_name)
     deleted_types = 0
     for namespaced in scopes:
         resources = list(dict.fromkeys(resources_by_scope[namespaced]))
+        if only_types is not None:
+            resources = [name for name in resources if name in only_types]
         last = [
             name
             for name in resources
@@ -2612,7 +2651,7 @@ def _apply_crd_bundles(
 def _apply_gateway_crds(kubeconfig: str) -> list[dict[str, Any]]:
     """Apply both verified Gateway API bundles before LBC install, and wait until Established.
 
-    Controller v3.7.0 checks for the Gateway API CRDs once, at startup, and
+    Controller v3.8.0 checks for the Gateway API CRDs once, at startup, and
     runs without its Gateway support when they are missing, so they must be
     served before the chart's Helm step starts the controller.
     """

@@ -234,7 +234,7 @@ EXAMPLE_METADATA: dict[str, dict[str, str | list[str]]] = {
         "summary": "vLLM OpenAI-compatible LLM serving with PagedAttention.",
         "gpu": "NVIDIA",
         "opt_in": "",
-        "submission": "gco inference deploy my-llm -i vllm/vllm-openai:v0.34.0 --gpu-count 1",
+        "submission": "gco inference deploy my-llm -i vllm/vllm-openai:v0.35.0 --gpu-count 1",
         "keywords": [
             "vllm",
             "openai",
@@ -1677,7 +1677,25 @@ DOC_METADATA: dict[str, dict[str, str | list[str]]] = {
             "REGIONAL_PERSISTENT_BUCKET",
             "CLI",
             "UPGRADE_VALIDATION",
+            "UPGRADING_ARCHIVE",
         ],
+    },
+    "UPGRADING_ARCHIVE": {
+        "summary": "Release notes for running deployments of GCO's earlier major releases, grouped by release newest first — what an in-place redeploy of a deployment on an older major changes, read before the notes in UPGRADING.md.",
+        "topics": [
+            "deployment",
+            "runbooks",
+        ],
+        "keywords": [
+            "release notes",
+            "upgrade notes",
+            "earlier major release",
+            "archive",
+            "v8",
+            "in-place redeploy",
+            "breaking change",
+        ],
+        "related": ["UPGRADING", "MAINTENANCE"],
     },
     "UPGRADE_VALIDATION": {
         "summary": "Live validation of gco upgrade — deploys the previous release with its own gco from a private clone, upgrades it to the checked-out commit, verifies the control plane kept its stacks and data while the regional stacks were recreated, then tears everything down.",

@@ -918,7 +918,7 @@ From v8.12.0 the inference monitor starts vLLM with `--model $(MODEL)`, but only
 ```bash
 gco inference delete my-llm -y
 # once it no longer shows in `gco inference list`:
-gco inference deploy my-llm -i vllm/vllm-openai:v0.34.0 --gpu-count 1 \
+gco inference deploy my-llm -i vllm/vllm-openai:v0.35.0 --gpu-count 1 \
   --extra-args=--model --extra-args Qwen/Qwen2.5-1.5B-Instruct
 ```
 
@@ -1157,7 +1157,7 @@ then trusts the new CA, with no restart. The cost monitor's OpenCost calls and
 a disaggregated endpoint's PD proxy read their mounted `ca.crt` the same way,
 per call; the PD proxy answers 503 `no_decode_backend` and logs
 `decode backend trust is unavailable` while that bundle is unusable. See
-[UPGRADING.md](UPGRADING.md#in-cluster-tls-and-tracing).
+[UPGRADING_ARCHIVE.md](UPGRADING_ARCHIVE.md#in-cluster-tls-and-tracing).
 
 ### API Gateway Timeout After Deployment
 

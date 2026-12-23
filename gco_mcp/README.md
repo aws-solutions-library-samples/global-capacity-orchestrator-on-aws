@@ -760,8 +760,14 @@ These tools previously accepted broader access and are now gated or additionally
   `%` only as modulo on a number, f-string widths of at most 1000, and no attribute of `obs` other than its read-only methods (`obs.events` used to validate and then failed at evaluation; `key=obs.update` mutated the observation).
   `mission_start` and `swarm_start` reject such a predicate with `validation_error`; a session saved before the upgrade reports it as `inconclusive` with `predicate_rejected_post_load: <reason>`.
   Rewrite it with subscripts (`obs["events"]`) and `int()`/`float()` around the operands (`int(obs["step"]) % 10 == 0`).
+- A scripted Mission strategy's time in tool calls counts toward `GCO_MCP_CODE_MODE_MAX_DURATION_SECS`, so a script that loops on tool calls stops at the cap, and a stopped script ends the iteration with `script_time_limit`, `script_memory_limit` or `script_error` instead of `max_wall_clock`.
+  An explicit allowlist (`tool_allowlist`, or `gco mission start --tool-allowlist`) that names a `mission_*` control tool or a `swarm_*` tool is rejected with `control_tool_not_allowed`; `mission_memory_search` stays allowed.
 - Prompts, chat messages, and other free text containing `..` are no longer refused.
   A name or ID that the CLI puts into an API request path (jobs, pods, namespaces, templates, webhooks, queue jobs, and `invoke_inference`'s `api_path`) is still refused when it has a `..` segment (`code: path_traversal_segment`).
+- Code that imports the server's modules imports them as `gco_mcp.<module>`: `gco_mcp` is a regular package whose modules import each other relatively, so `import gco_mcp.run_mcp` and `from gco_mcp.mission import state` need nothing added to `sys.path`.
+  Remove any `sys.path` entry for `gco_mcp/` itself: with it, a bare `import server` (or `audit`, `cli_runner`) fails with `ImportError: attempted relative import with no known parent package`, and the modules that still import by a bare name (`run_mcp`, `tools`, `feature_flags`, `mission.*`) load as second copies, with their own state, next to the `gco_mcp.*` modules the server uses.
+  `run_mcp` no longer defines `PROJECT_ROOT` and `MCP_DIR`, the two directories it used to add, and `python gco_mcp/run_mcp.py` from a checkout works as before.
+  The Mission modules log as `gco_mcp.mission.*` (for example `gco_mcp.mission.state`) instead of `mission.*`, so update logging configuration that names them, and `cli.commands.mission_cmd.ensure_mcp_package_importable` is gone: the `gco mission` and `gco swarm` commands import `gco_mcp.mission` and leave `sys.path` alone.
 
 If your client relied on uploads, set the model-upload gate and an absolute confinement root. If it relied on deletes, set the destructive-operations gate. A client that needs both can use:
 
@@ -790,6 +796,19 @@ If your client relied on uploads, set the model-upload gate and an absolute conf
 The `@v9.13.0` value is an exact release pin; update it deliberately when adopting a newer reviewed release.
 
 Setting the umbrella `GCO_ENABLE_ALL_TOOLS=true` enables every gated tool, but local-data tools still require their confinement-root variables.
+
+Other tools changed in the same release without breaking a client:
+
+- `dag_run` runs as a long task: its result is the task status with a `task_id`, not the CLI's step document; read the steps with `task_tail`.
+- The status tools `addons_status`, `eks_capabilities_status`, `hyperpod_status`, `hyperpod_preflight` and `analytics_doctor` return the CLI's JSON document under `output` when they fail, next to `error` and `exit_code`.
+- Child processes get `/dev/null` as stdin, so `destroy_stack` and `destroy_all` with `yes=False` stop before destroying anything, and `analytics_login_url` without a password (argument or `GCO_STUDIO_PASSWORD`) returns `code: password_required`.
+- `images_orphans` returns an error when the inference endpoints or a Region's jobs cannot be read, as `gco images orphans` exits 1, instead of listing tags that may be in use; `images_describe` returns `{}` for a tag the repository does not have, where ECR's `ImageNotFoundException` used to come back as an error.
+- `deps_scan` is tagged `low-risk` instead of `safe`: its full scan pip-installs into the server's environment.
+- The analytics user tools follow the CLI: `analytics_user_remove` (gated) deletes the user's Studio profile too, waiting up to 20 minutes, unless `keep_studio_profile=True`; `analytics_login_url` takes a `new_password` for a user's first sign-in, handed to the CLI as `$GCO_STUDIO_NEW_PASSWORD`; and `analytics_user_add` returns the temporary password once under `password`.
+- `ai_recommend` runs asynchronously, for up to 10 minutes, and cancelling the call stops its CLI process; the two-minute limit used to cut the gather and the model off.
+  It takes a list (or a comma-separated string) of instance types and Regions, `bedrock_region` and `data_only`, and `workload` is optional.
+  `fault_tolerance` defaults to `medium` and is always passed on; the old default `low` was never sent, so such calls ran at `medium` anyway, and an explicit `low` now reaches the CLI.
+- The server writes audit records: one JSON line per record to stderr, or appended to the file `GCO_MCP_AUDIT_LOG` names, filtered by `GCO_MCP_AUDIT_LOG_LEVEL`. Earlier releases wrote none.
 
 ## Available Tools
 

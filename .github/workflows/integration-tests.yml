@@ -1141,7 +1141,7 @@ jobs:
       # Bump the tag+digest in lockstep with floci-tests.yml; the deps-scan
       # Docker-image section tracks both.
       floci:
-        image: floci/floci:2.6.0@sha256:8e4febf54c41f18b68d7970e81143fea68ed5f50c54688fae0f23a122587a7b5
+        image: floci/floci:2.7.0@sha256:a1e100040c3930a17ac3cf475a26688bd9c11b87ddfed37a3064259312338687
         ports:
           - 4566:4566
         env:
@@ -1747,12 +1747,12 @@ jobs:
               print(f"OK: {binary} e_machine=0x{e_machine:X}")
           PY
       - name: Pre-pull the DinD probe base image (with retry)
-        # The inner build below is FROM alpine:3.24.4; warming the host
+        # The inner build below is FROM alpine:3.25.1; warming the host
         # daemon's cache here (the inner build talks to that same daemon
         # over the socket) keeps a registry blip from failing the probe.
         uses: ./.github/actions/docker-pull-with-retry
         with:
-          images: alpine:3.24.4
+          images: alpine:3.25.1
       - name: Verify Docker-in-Docker via host socket pass-through
         # `gco stacks deploy-all` drives `cdk deploy`, which shells out to
         # Docker to bundle Lambda assets. The CLI container ships only the
@@ -1769,7 +1769,7 @@ jobs:
           # the container can see it via the workspace bind mount.
           mkdir -p /tmp/dind-probe
           cat > /tmp/dind-probe/Dockerfile <<'DOCKERFILE'
-          FROM alpine:3.24.4
+          FROM alpine:3.25.1
           RUN echo "dind-probe" > /ok
           CMD ["cat", "/ok"]
           DOCKERFILE
@@ -1787,7 +1787,7 @@ jobs:
           docker run --rm dind-probe:ci | grep -q '^dind-probe$'
 
           # Clean up the probe image so this job leaves the runner tidy.
-          docker image rm dind-probe:ci alpine:3.24.4 >/dev/null 2>&1 || true
+          docker image rm dind-probe:ci alpine:3.25.1 >/dev/null 2>&1 || true
 
   # --------------------------------------------------------------------------
   # Kind cluster E2E — applies the Kubernetes manifests to a real API server
@@ -1831,14 +1831,14 @@ jobs:
       # expose their versions to the monthly dependency drift scan. The kind
       # and Calico pins shared with examples-smoke live in the workflow-level
       # env block at the top of this file.
-      METRICS_SERVER_VERSION: "v0.9.1"
-      METRICS_SERVER_SHA256: "3c7f57cdbee0f57fb0259a150e8f6d6cb4f29d72d1aa5dce8803151dd6d4c2a1"
+      METRICS_SERVER_VERSION: "v0.9.2"
+      METRICS_SERVER_SHA256: "2c8b89d78dadd8e0b73c8d00a684d5e5e067f622616ef0f6af9b0278638cf504"
       # The SQS wire API the queue-processor end-to-end test consumes from,
       # running inside the cluster as the regional queue's stand-in. Same
       # digest-pinned emulator the floci suites and
       # integration:docker:queue-processor use; tests/test_pinned_floci_version.py
       # requires every workflow occurrence to carry the identical tag+digest.
-      CI_SQS_EMULATOR_IMAGE: "floci/floci:2.6.0@sha256:8e4febf54c41f18b68d7970e81143fea68ed5f50c54688fae0f23a122587a7b5"
+      CI_SQS_EMULATOR_IMAGE: "floci/floci:2.7.0@sha256:a1e100040c3930a17ac3cf475a26688bd9c11b87ddfed37a3064259312338687"
       # Tag the emulator is loaded into the kind node under. Digest-pinned
       # references cannot be addressed by `kind load`, and the pod must never
       # reach a registry, so the pinned image is retagged locally and the
@@ -2074,7 +2074,7 @@ jobs:
                   "env": {"MODEL": "facebook/opt-125m"},
               },
               "ci-sglang": {
-                  "image": "lmsysorg/sglang:v0.5.23",
+                  "image": "lmsysorg/sglang:v1.0.1",
                   "framework": "sglang",
                   "port": 30000,
                   "gpu_count": 1,
@@ -2082,7 +2082,7 @@ jobs:
                   "env": {"MODEL": "Qwen/Qwen2.5-0.5B-Instruct"},
               },
               "ci-sglang-explicit": {
-                  "image": "lmsysorg/sglang:v0.5.23",
+                  "image": "lmsysorg/sglang:v1.0.1",
                   "framework": "sglang",
                   "port": 30000,
                   "gpu_count": 2,
@@ -2090,7 +2090,7 @@ jobs:
                   "env": {"MODEL": "Qwen/Qwen2.5-0.5B-Instruct"},
                   "args": [
                       "--model-path", "Qwen/Qwen2.5-0.5B-Instruct",
-                      "--attention-backend", "triton", "--disable-cuda-graph",
+                      "--attention-backend", "triton", "--disable-decode-cuda-graph", "--disable-prefill-cuda-graph",
                   ],
                   "node_selector": {"node.kubernetes.io/instance-type": "g6.12xlarge"},
               },
@@ -4073,7 +4073,7 @@ jobs:
       # Same digest-pinned emulator floci-tests.yml and cluster-e2e run;
       # tests/test_pinned_floci_version.py holds every occurrence to the
       # identical tag+digest. Here it is the cost report bucket's S3.
-      CI_S3_EMULATOR_IMAGE: "floci/floci:2.6.0@sha256:8e4febf54c41f18b68d7970e81143fea68ed5f50c54688fae0f23a122587a7b5"
+      CI_S3_EMULATOR_IMAGE: "floci/floci:2.7.0@sha256:a1e100040c3930a17ac3cf475a26688bd9c11b87ddfed37a3064259312338687"
       # Digest references cannot be addressed by `kind load`; retagged
       # locally and pulled with imagePullPolicy: Never (see cluster-e2e).
       CI_S3_LOCAL_IMAGE: "gco-ci-s3-emulator:local"

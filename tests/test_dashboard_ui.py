@@ -548,7 +548,9 @@ class TestConfirm:
         ui.load_queue_stats()
         app.button(key="confirm_go").click().run()
         assert ran == ["delete"]
-        assert len(runs) == 3
+        # The click reruns only the dialog, as in a browser (AppTest does so
+        # since Streamlit 1.68); its st.rerun() then reruns the whole script.
+        assert len(runs) == 2
         assert [toast.value for toast in app.toast] == ["Deleted train-1"]
         ui.load_queue_stats()
         assert len(fake_fleet.called("queue_stats")) == 2
@@ -563,7 +565,8 @@ class TestConfirm:
 
         app = self.open(refused, runs)
         app.button(key="confirm_go").click().run()
-        assert len(runs) == 2
+        # Only the dialog reran, so the error card stays inside it.
+        assert len(runs) == 1
         assert values(app.error) == ["**The Job is already gone.**"]
         assert not app.toast
         assert ui.FLASH_KEY not in app.session_state
@@ -574,7 +577,7 @@ class TestConfirm:
         app = self.open(lambda: ran.append("delete"), runs)
         app.button(key="confirm_cancel").click().run()
         assert ran == []
-        assert len(runs) == 3
+        assert len(runs) == 2
         assert not app.toast
 
     def test_the_confirm_button_takes_the_callers_icon(self, fake_fleet: FakeFleet) -> None:

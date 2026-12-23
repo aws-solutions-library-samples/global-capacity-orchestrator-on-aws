@@ -571,7 +571,7 @@ jobs:
       # Tag and manifest-list digest, the one source for the pre-pull and the
       # run: a re-pushed tag cannot change what this gate runs, and the
       # monthly deps scan reports when the tag's digest moves.
-      TRUFFLEHOG_IMAGE: "trufflesecurity/trufflehog:3.100.1@sha256:9c7a8325d43a4af2960d3f21d61a08981d8a1bf0542e007efa2e47097e386452"
+      TRUFFLEHOG_IMAGE: "trufflesecurity/trufflehog:3.100.2@sha256:95a65156437eb1a8c5504806f2cea2052a2d0ca08d105a44eae22017fe979332"
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -587,9 +587,9 @@ jobs:
         # Every detector runs. 3.95.2 and 3.96.0 needed --exclude-detectors=lob:
         # Lob's key-verification endpoint accepted arbitrary strings, so 1,500+
         # test function names came back Verified:true. 3.97.0 tightened the Lob
-        # pattern and its 403 handling (trufflehog#5188), and 3.100.1 with
-        # --no-verification --include-detectors=lob finds no Lob candidate at
-        # all in this tree (2026-12-01), so there is nothing left to verify.
+        # pattern and its 403 handling (trufflehog#5188), and 3.100.1 and
+        # 3.100.2 with --no-verification find no Lob candidate at all in this
+        # tree (2026-12-01, 2026-12-22), so there is nothing left to verify.
         #
         # Retry semantics: TruffleHog exits 183 when verified secrets are
         # found under --fail — a real finding, failed immediately and never
@@ -673,7 +673,7 @@ jobs:
       # Tag and manifest-list digest, so a re-pushed tag cannot change what this
       # gate runs; the monthly deps scan reports when the tag's digest moves.
       # A literal: the env context is not available to jobs.<id>.container.
-      image: semgrep/semgrep:1.187.0@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062
+      image: semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -703,7 +703,7 @@ jobs:
       # Tag and manifest-list digest, the one source for the pre-pull and the
       # run: a re-pushed tag cannot change what this gate runs, and the
       # monthly deps scan reports when the tag's digest moves.
-      CHECKOV_IMAGE: "bridgecrew/checkov:3.4.12@sha256:a1953c4c33200d97bc71f740048cae5a5afa8a38fdd8f8fb82842e1e3071e3fb"
+      CHECKOV_IMAGE: "bridgecrew/checkov:3.4.15@sha256:acd111fb24e3d81856817aa2fbd113f39f0d40fcc895fb7670e5421731a053bc"
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -735,7 +735,7 @@ jobs:
       # Tag and manifest-list digest, the one source for the pre-pull and the
       # run: a re-pushed tag cannot change what this gate runs, and the
       # monthly deps scan reports when the tag's digest moves.
-      KICS_IMAGE: "checkmarx/kics:v2.2.1@sha256:49ccc54b6ae7f5d5fc95e96f8f95c18c57f3bba047ab611a03d80792bdff6757"
+      KICS_IMAGE: "checkmarx/kics:v2.2.3@sha256:3a4b37f6dc3e76b0169130e670f439f6d58e3a297734ff9ce1ceac5430634120"
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.

@@ -1,6 +1,7 @@
 """Transport contract of the Mooncake PD proxy program, each check on a fresh
-copy of its source: `httpx2` when the image provides it, else the image's
-`httpx`; all interfaces by default and `PD_PROXY_HOST` when set;
+copy of its source: `httpx2`, and an image without it stopping the program at
+start with a message naming the package; all interfaces by default and
+`PD_PROXY_HOST` when set;
 `PD_PROXY_CA_FILE` trusting exactly that bundle with hostname verification on
 (proven against a real local TLS server, a decode signed by another CA refused
 as no backend) and a configured-but-missing bundle stopping the program at
@@ -13,7 +14,9 @@ time from its own environment. Each check here executes a fresh copy of the
 program source (never touching the ``gco.services.mooncake_pd_proxy`` module
 other suites share) and pins:
 
-- the HTTP library choice: ``httpx2`` when present, else the image's ``httpx``;
+- the HTTP library: ``httpx2``, and an image without it (a vLLM image before
+  v0.30.0, or another image given as the proxy's) stopping the program at
+  start with a message naming the package;
 - the listener: all interfaces by default, ``PD_PROXY_HOST`` (loopback behind
   the pod's TLS sidecar) when set;
 - the backend trust: ``PD_PROXY_CA_FILE`` makes the client trust exactly that
@@ -26,7 +29,8 @@ other suites share) and pins:
   the next call without a restart and a CA that breaks after start answers
   like an unreachable decode backend;
 - header values that cross both hops byte for byte; and
-- the grammar: the program parses as the image's Python 3.12.
+- the grammar: the program parses as Python 3.12, the Python of vLLM's images
+  before v0.35.0.
 """
 
 from __future__ import annotations
@@ -45,7 +49,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import ModuleType
 
-import httpx
 import httpx2
 import pytest
 from cryptography import x509
@@ -220,36 +223,37 @@ async def _drain(response: object) -> list[bytes]:
     return [chunk async for chunk in response.body_iterator]  # type: ignore[attr-defined]
 
 
-def _one_client(program: ModuleType) -> httpx2.AsyncClient | httpx.AsyncClient:
+def _one_client(program: ModuleType) -> httpx2.AsyncClient:
     client = program._new_client()
     asyncio.run(client.aclose())
     return client
 
 
-def test_program_prefers_httpx2(load_program) -> None:
+def test_program_uses_httpx2(load_program) -> None:
     program = load_program()
 
-    assert program.httpx is httpx2
+    assert program.httpx2 is httpx2
     client = _one_client(program)
     assert isinstance(client, httpx2.AsyncClient)
     assert "accept-encoding" not in client.headers
+    assert isinstance(program._TIMEOUT, httpx2.Timeout)
 
 
-def test_program_falls_back_to_the_image_httpx(load_program, monkeypatch) -> None:
-    """The vLLM image ships only httpx; the program must run on it unchanged."""
+def test_an_image_without_httpx2_stops_the_program_naming_it(load_program, monkeypatch) -> None:
+    """The pod runs the program on the endpoint's image, which may predate httpx2."""
     monkeypatch.setitem(sys.modules, "httpx2", None)  # ``import httpx2`` -> ImportError
 
-    program = load_program()
+    with pytest.raises(SystemExit) as stopped:
+        load_program()
 
-    assert program.httpx is httpx
-    client = _one_client(program)
-    assert isinstance(client, httpx.AsyncClient)
-    assert "accept-encoding" not in client.headers
-    assert isinstance(program._TIMEOUT, httpx.Timeout)
+    message = str(stopped.value.code)
+    assert "needs the httpx2 package" in message
+    assert "--mooncake-proxy-image" in message
+    assert isinstance(stopped.value.__cause__, ImportError)
 
 
 def test_the_program_parses_as_the_image_python() -> None:
-    """The vLLM image runs Python 3.12; 3.14-only syntax would stop the pod at start."""
+    """vLLM's images before v0.35.0 run Python 3.12, where newer syntax stops the pod at start."""
     ast.parse(PROGRAM_PATH.read_text(encoding="utf-8"), feature_version=(3, 12))
 
 
@@ -257,13 +261,13 @@ def test_each_call_gets_a_client_without_keep_alive(load_program, monkeypatch) -
     """kube-proxy balances connections, so pooling would pin calls to one pod."""
     program = load_program()
     built: list[dict] = []
-    real_client = program.httpx.AsyncClient
+    real_client = program.httpx2.AsyncClient
 
     def spy(**kwargs: object) -> object:
         built.append(kwargs)
         return real_client(**kwargs)
 
-    monkeypatch.setattr(program.httpx, "AsyncClient", spy)
+    monkeypatch.setattr(program.httpx2, "AsyncClient", spy)
     first, second = program._new_client(), program._new_client()
     asyncio.run(first.aclose())
     asyncio.run(second.aclose())

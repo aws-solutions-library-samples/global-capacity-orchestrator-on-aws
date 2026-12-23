@@ -298,10 +298,10 @@ def query_region(
             # The regional health API may deliberately report degraded state
             # with 503 while still returning a useful authenticated JSON body.
             try:
-                data = json.loads(response.data.decode("utf-8"))
-                data["_region"] = region
-                data["_status"] = "success"
-                return data
+                degraded: dict[str, Any] = json.loads(response.data.decode("utf-8"))
+                degraded["_region"] = region
+                degraded["_status"] = "success"
+                return degraded
             except json.JSONDecodeError, UnicodeDecodeError:
                 pass
         return {

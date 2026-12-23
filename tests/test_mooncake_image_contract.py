@@ -14,9 +14,10 @@ than discovered in production:
    test runs the router exactly as the pod does — ``python3
    /etc/pd-proxy/mooncake_pd_proxy.py`` against a read-only mount of the
    shipped script — and asserts it serves ``/healthz``. It also implicitly
-   verifies the image still bundles ``fastapi``/``uvicorn``/``httpx`` (the
-   image has no ``httpx2``, so this is the program's ``httpx`` fallback path)
-   and that the script still parses and runs on the image's Python.
+   verifies the image still bundles ``fastapi``/``uvicorn``/``httpx2`` and
+   that the script still parses and runs on the image's Python; a separate
+   check imports ``httpx2``, the proxy's only HTTP client, so an image without
+   it fails naming the package.
 
 2. **The rendered store config is accepted by the image's loader.** The
    shared KV-cache store runs embedded in each vLLM pod, and embedded mode
@@ -194,12 +195,20 @@ def _python_in_image(
 # --------------------------------------------------------------------------
 
 
+def test_image_ships_httpx2_for_the_proxy(image: str) -> None:
+    """The proxy's only HTTP client is ``httpx2``; vLLM requires it through the MCP SDK 2."""
+    result = _python_in_image(image, "import httpx2")
+    assert result.returncode == 0, (
+        f"{image} does not ship httpx2, so the PD proxy stops at start:\n{result.stderr}"
+    )
+
+
 def test_proxy_starts_and_serves_health(image: str) -> None:
     """The bundled PD router runs under the image's python3 and serves health.
 
     Reproduces the production launch (``python3 /etc/pd-proxy/<script>`` over a
     read-only mount of the shipped script) so a missing ``python3``, a dropped
-    ``fastapi``/``uvicorn``/``httpx`` dependency, syntax the image's Python
+    ``fastapi``/``uvicorn``/``httpx2`` dependency, syntax the image's Python
     cannot parse, or a script/app-construction break fails here instead of
     crash-looping the proxy pod.
     """
@@ -314,7 +323,7 @@ def test_store_config_accepted_by_image(image: str, tmp_path: Path) -> None:
     (tmp_path / "mooncake.json").write_text(json.dumps(cfg), encoding="utf-8")
 
     loader = (
-        "from vllm.distributed.kv_transfer.kv_connector.v1.mooncake.store.worker "
+        "from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store.worker "
         "import MooncakeStoreConfig; "
         "MooncakeStoreConfig.from_file('/cfg/mooncake.json'); "
         "print('STORE_CONFIG_OK')"
@@ -337,7 +346,7 @@ def test_zero_global_segment_size_is_rejected_by_image(image: str, tmp_path: Pat
     (tmp_path / "mooncake.json").write_text(json.dumps(cfg), encoding="utf-8")
 
     loader = (
-        "from vllm.distributed.kv_transfer.kv_connector.v1.mooncake.store.worker "
+        "from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store.worker "
         "import MooncakeStoreConfig; "
         "MooncakeStoreConfig.from_file('/cfg/mooncake.json')"
     )
@@ -419,7 +428,7 @@ def test_connector_names_registered_in_image(image: str) -> None:
 _CACHE_PREFIX_PROBE = """
 import json, types
 from vllm.config.kv_transfer import KVTransferConfig
-from vllm.distributed.kv_transfer.kv_connector.v1.mooncake.store.worker import (
+from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store.worker import (
     _resolve_cache_prefix,
 )
 resolved = []
@@ -470,7 +479,7 @@ def test_image_takes_each_endpoints_store_cache_prefix(image: str, tmp_path: Pat
 # 3b. The store still has no S3, cold or offload tier GCO could wire
 # --------------------------------------------------------------------------
 
-#: ``MooncakeStoreConfig``'s fields at vLLM v0.34.0
+#: ``MooncakeStoreConfig``'s fields at vLLM v0.35.0
 #: (``vllm/distributed/mooncake_store.py``). ``enable_offload`` only sizes a
 #: staging buffer in the store worker; the embedded store is set up without
 #: offload.
@@ -493,7 +502,7 @@ _KNOWN_STORE_CONFIG_FIELDS = frozenset(
 _TIER_FIELD = re.compile(r"s3|cold|tier|bucket|object|backend|storage|ssd|disk|offload_", re.I)
 
 #: Text whose appearance in vLLM's Mooncake modules means vLLM wires a tier the
-#: cold tier or ``--offload`` could map to (none appears at v0.34.0).
+#: cold tier or ``--offload`` could map to (none appears at v0.35.0).
 _TIER_WIRING = (
     "enable_ssd_offload",
     "ssd_offload_path",
@@ -506,11 +515,13 @@ _STORE_TIER_PROBE = f"""
 import dataclasses, inspect, json, pathlib
 import vllm.distributed.mooncake_store as store_config
 import vllm.distributed.kv_transfer.kv_connector.v1.mooncake as connectors
-from vllm.distributed.kv_transfer.kv_connector.v1.mooncake.store.worker import (
+import vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store as store_connector
+from vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store.worker import (
     MooncakeStoreConfig,
 )
 sources = [pathlib.Path(inspect.getfile(store_config))]
-sources += sorted(pathlib.Path(connectors.__path__[0]).rglob("*.py"))
+for package in (connectors, store_connector):
+    sources += sorted(pathlib.Path(package.__path__[0]).rglob("*.py"))
 wiring = {{}}
 for path in sources:
     found = [text for text in {_TIER_WIRING!r} if text in path.read_text()]

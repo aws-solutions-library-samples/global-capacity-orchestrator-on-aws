@@ -56,7 +56,7 @@ _MODEL_CONTAINER = "inference"
 
 # The ``store.cold_tier.error`` a Region reports for an endpoint whose spec
 # still asks for the deprecated cold tier (``store.cold_tier_enabled: true``).
-# At vLLM v0.34.0 and Mooncake 0.3.14 nothing reads an S3 URI from
+# At vLLM v0.35.0 and Mooncake 0.3.14 nothing reads an S3 URI from
 # ``mooncake.json``, and the store vLLM embeds in each role pod is set up
 # without offload, so the monitor renders no cold tier at all.
 MOONCAKE_COLD_TIER_UNSUPPORTED = (

@@ -436,9 +436,9 @@ maintained, with no planned updates, bug fixes, or security patches.
 **Deploy via CLI (recommended for multi-region):** each example's header carries the full command, Triton's included.
 
 ```bash
-gco inference deploy my-llm -i vllm/vllm-openai:v0.34.0 --gpu-count 1 \
+gco inference deploy my-llm -i vllm/vllm-openai:v0.35.0 --gpu-count 1 \
   -e MODEL=Qwen/Qwen2.5-1.5B-Instruct
-gco inference deploy my-sglang -i lmsysorg/sglang:v0.5.23 --framework sglang \
+gco inference deploy my-sglang -i lmsysorg/sglang:v1.0.1 --framework sglang \
   --port 30000 --gpu-count 1 -e MODEL=Qwen/Qwen2.5-1.5B-Instruct
 ```
 
@@ -742,7 +742,7 @@ To serve weights from an endpoint, upload them to the model registry and let eac
 
 ```bash
 gco models upload ./Qwen2.5-0.5B-Instruct --name qwen-0-5b
-gco inference deploy my-model -i vllm/vllm-openai:v0.34.0 \
+gco inference deploy my-model -i vllm/vllm-openai:v0.35.0 \
   --model-source $(gco models uri qwen-0-5b) -e MODEL=/models/my-model
 ```
 
@@ -808,8 +808,8 @@ kubectl apply -f examples/ray-cluster.yaml
 kubectl get raycluster -n gco-jobs
 # Port-forward to Ray dashboard:
 kubectl port-forward svc/ray-cluster-head-svc 8265:8265 -n gco-jobs
-# Submit a Ray job:
-ray job submit --address http://localhost:8265 -- python -c "import ray; ray.init(); print(ray.cluster_resources())"
+# Submit a Ray job (a Ray 2.61 or newer client must match the cluster's disabled auth mode):
+RAY_AUTH_MODE=disabled ray job submit --address http://localhost:8265 -- python -c "import ray; ray.init(); print(ray.cluster_resources())"
 ```
 
 **Requirements:** KubeRay operator (enabled by default). See [KubeRay docs](../docs/KUBERAY.md).

@@ -447,8 +447,9 @@ describes them, and the live release validation checks the listener's policy.
 What stays classical:
 
 - **Signatures.** The certificates are ECDSA. ACM imports only RSA and ECDSA
-  keys, and cert-manager issues RSA, ECDSA and Ed25519 keys, so neither can
-  carry ML-DSA. A signature protects only the handshake it is made in, so
+  keys, and cert-manager issues ML-DSA keys only behind its alpha
+  `MLDSAPrivateKeys` feature gate, which GCO leaves off, so neither carries
+  ML-DSA. A signature protects only the handshake it is made in, so
   recorded traffic gives a future quantum computer nothing to forge; the risk
   that recording creates is in the key exchange.
 - **TLS 1.2 connections** use ECDHE, because TLS 1.2 has no hybrid groups. Only

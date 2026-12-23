@@ -18,7 +18,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 LINT_WORKFLOW = PROJECT_ROOT / ".github" / "workflows" / "lint.yml"
 SHELLCHECK_JOB_ID = "lint-shellcheck-shell"
 SHELLCHECK_STEP_NAME = "Run strict ShellCheck on every tracked shell script"
-PINNED_IMAGE_RE = re.compile(r"koalaman/shellcheck-alpine:v0\.11\.0(?:@sha256:[0-9a-f]{64})?\Z")
+PINNED_IMAGE_RE = re.compile(r"koalaman/shellcheck-alpine:v0\.12\.0(?:@sha256:[0-9a-f]{64})?\Z")
 
 
 def _job() -> dict[str, Any]:

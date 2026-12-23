@@ -197,7 +197,7 @@ class TestBedrockQuotaNames:
     @pytest.mark.parametrize(
         ("model_id", "base", "prefix"),
         [
-            (OPUS, "anthropic.claude-opus-5-5", "Global cross-region model inference"),
+            (OPUS, "anthropic.claude-opus-5-6", "Global cross-region model inference"),
             (
                 "us.anthropic.claude-opus-5-5",
                 "anthropic.claude-opus-5-5",

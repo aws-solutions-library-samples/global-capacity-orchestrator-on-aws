@@ -2,7 +2,7 @@
 behavior through `CliRunner` with install/exec boundaries mocked. Preserves
 explicit Claude Code default regressions (raw JSON MCP config, strict mode,
 pinned lazy install, plugins/imports, and transcript-aware resume) while
-covering Codex selection by flag/environment, the exact `@openai/codex@0.172.0`
+covering Codex selection by flag/environment, the exact `@openai/codex@0.179.0`
 lazy install, official Amazon Bedrock TOML provider schema, canonical-only
 `xhigh` reasoning, model/region precedence and whitespace rejection, isolated
 `CODEX_HOME`, MCP environment conversion, Codex skills, Claude-only option
@@ -1976,12 +1976,12 @@ def test_codex_resume_and_passthrough_map_to_native_argv(
 def test_install_codex_uses_only_the_exact_npm_pin() -> None:
     from cli.autopilot import codex_install_command, install_codex
 
-    assert CODEX_VERSION == "0.172.0"
+    assert CODEX_VERSION == "0.179.0"
     assert codex_install_command() == [
         "npm",
         "install",
         "-g",
-        "@openai/codex@0.172.0",
+        "@openai/codex@0.179.0",
     ]
     with (
         patch("cli.autopilot.shutil.which", return_value="/usr/bin/npm"),
@@ -2003,7 +2003,7 @@ def test_codex_pin_source_is_an_exact_scanner_friendly_literal() -> None:
 
     pin = re.search(r'^CODEX_VERSION = "([^"]+)"$', source, re.M)
     assert pin is not None
-    assert pin.group(1) == CODEX_VERSION == "0.172.0"
+    assert pin.group(1) == CODEX_VERSION == "0.179.0"
     assert re.fullmatch(r"\d+\.\d+\.\d+", CODEX_VERSION)
 
 

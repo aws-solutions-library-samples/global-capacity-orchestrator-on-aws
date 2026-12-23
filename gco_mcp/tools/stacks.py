@@ -265,14 +265,16 @@ async def hyperpod_preflight(region: str | None = None, all_regions: bool = Fals
 
     Read-only AWS checks per region: HyperPod publishes a health-monitoring
     agent image there, the account's "<instance type> for cluster usage"
-    Service Quotas cover every instance group, each training plan exists and
-    fits its group, the configured zone exists, the EKS cluster (once
-    deployed) is ACTIVE with access entries, and the cluster name is free or
-    already this project's. An AWS error while checking is a warning; only a
-    fact that would break the deploy fails. ``deploy_stack`` and
-    ``deploy_all`` run the same checks unless told to skip them. When a
-    check fails, the result is an error envelope with the summary under
-    ``output``.
+    Service Quotas cover every instance group, each group's instance type is
+    one botocore's SageMaker model offers HyperPod (a warning otherwise; the
+    check names the accelerator label and health-monitoring agent its nodes
+    get), each training plan exists and fits its group, the configured zone
+    exists, the EKS cluster (once deployed) is ACTIVE with access entries,
+    and the cluster name is free or already this project's. An AWS error
+    while checking is a warning; only a fact that would break the deploy
+    fails. ``deploy_stack`` and ``deploy_all`` run the same checks unless
+    told to skip them. When a check fails, the result is an error envelope
+    with the summary under ``output``.
 
     Args:
         region: Region to check. Omit for the first deployment region.

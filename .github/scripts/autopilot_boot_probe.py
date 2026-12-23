@@ -603,7 +603,10 @@ def codex_session(probe: Probe) -> None:
         for name in probe.servers
         if not re.search(rf'mcp_servers="[^"]*\b{re.escape(name)}\b', logs)
     ]
-    if "Service initialized as client" not in logs:
+    # rmcp, the MCP client crate codex bundles, logs the handshake as
+    # "Service initialized as client" up to 3.6 and "Service started as
+    # client" from 3.14 (codex 0.179.0); accept either wording.
+    if not re.search(r"Service (?:initialized|started) as client", logs):
         missing.append("mcp-initialize-handshake")
     if f"model={probe.model}" not in logs:
         missing.append(f"bedrock-dispatch:{probe.model}")

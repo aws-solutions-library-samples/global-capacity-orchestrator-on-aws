@@ -827,8 +827,13 @@ def _cluster_run(helm_status: MagicMock | BaseException, commands: list[list[str
     """A ``subprocess.run`` double: ``helm status`` answers ``helm_status``.
 
     Discovery serves one namespaced and one cluster-scoped type of whatever
-    group it is asked about; every other helm or kubectl command succeeds.
+    group it is asked about, and in the namespaced scope also each type of
+    that group a chart's ``CHART_CUSTOM_RESOURCE_TYPES`` keeps; every other
+    helm or kubectl command succeeds.
     """
+    kept = sorted(
+        name for names in helm_handler.CHART_CUSTOM_RESOURCE_TYPES.values() for name in names
+    )
 
     def fake_run(command: list[str], **_kwargs):
         commands.append(command)
@@ -838,8 +843,11 @@ def _cluster_run(helm_status: MagicMock | BaseException, commands: list[list[str
             return helm_status
         if "api-resources" in command:
             group = next(arg for arg in command if arg.startswith("--api-group="))
-            kind = "things" if "--namespaced=true" in command else "clusterthings"
-            return _completed(0, stdout=f"{kind}.{group.partition('=')[2]}\n")
+            group = group.partition("=")[2]
+            if "--namespaced=true" not in command:
+                return _completed(0, stdout=f"clusterthings.{group}\n")
+            names = [f"things.{group}", *(n for n in kept if n.partition(".")[2] == group)]
+            return _completed(0, stdout="".join(f"{name}\n" for name in names))
         return _completed(0)
 
     return fake_run
@@ -1012,6 +1020,96 @@ class TestCustomResourceCleanupNeedsGcoRelease:
         assert patch_command[patch_command.index("-n") + 1] == "argocd"
         retry = mock_run.call_args_list[4].args[0]
         assert retry[-2:] == ["-n", "argocd"]
+
+
+class TestPrometheusOperatorWorkloadCleanup:
+    """GCO's Prometheus and Alertmanager go while the Prometheus Operator still runs.
+
+    From v0.96.0 the operator holds a ``monitoring.coreos.com/status-cleanup``
+    finalizer on its workloads, and ``helm uninstall`` deletes the operator's
+    Deployment before them: in the PR #637 release run both stayed Terminating
+    and the uninstall's wait timed out, failing the stack delete's first
+    attempt.
+    """
+
+    _DISCOVERED = (
+        "alertmanagerconfigs.monitoring.coreos.com",
+        "alertmanagers.monitoring.coreos.com",
+        "podmonitors.monitoring.coreos.com",
+        "probes.monitoring.coreos.com",
+        "prometheusagents.monitoring.coreos.com",
+        "prometheuses.monitoring.coreos.com",
+        "prometheusrules.monitoring.coreos.com",
+        "scrapeconfigs.monitoring.coreos.com",
+        "servicemonitors.monitoring.coreos.com",
+        "thanosrulers.monitoring.coreos.com",
+    )
+
+    def test_only_the_workloads_in_the_release_namespace_are_deleted(self):
+        """ServiceMonitors and the other configuration resources carry no finalizer."""
+        with patch.object(helm_handler.subprocess, "run") as mock_run:
+            mock_run.side_effect = [
+                _completed(0, stdout="".join(f"{name}\n" for name in self._DISCOVERED)),
+                _completed(0),
+            ]
+            success, message = helm_handler._delete_chart_custom_resources(
+                "kube-prometheus-stack", "/tmp/kc", "monitoring"
+            )
+
+        assert success is True
+        assert message == (
+            "Deleted and waited for 4 kube-prometheus-stack custom resource type(s)"
+            " in namespace monitoring"
+        )
+        discovery, delete = (call.args[0] for call in mock_run.call_args_list)
+        assert "--api-group=monitoring.coreos.com" in discovery
+        assert "--namespaced=true" in discovery
+        assert delete[delete.index("delete") + 1] == (
+            "alertmanagers.monitoring.coreos.com,prometheusagents.monitoring.coreos.com,"
+            "prometheuses.monitoring.coreos.com,thanosrulers.monitoring.coreos.com"
+        )
+        assert delete[-2:] == ["-n", "monitoring"]
+        assert "--wait=true" in delete
+
+    def test_a_cluster_without_the_workload_crds_deletes_nothing(self):
+        with patch.object(helm_handler.subprocess, "run") as mock_run:
+            mock_run.side_effect = [
+                _completed(0, stdout="servicemonitors.monitoring.coreos.com\n"),
+            ]
+            success, message = helm_handler._delete_chart_custom_resources(
+                "kube-prometheus-stack", "/tmp/kc", "monitoring"
+            )
+
+        assert success is True
+        assert message == (
+            "Deleted and waited for 0 kube-prometheus-stack custom resource type(s)"
+            " in namespace monitoring"
+        )
+        assert mock_run.call_count == 1
+
+    def test_the_uninstall_deletes_the_workloads_before_helm_removes_the_operator(self):
+        commands: list[list[str]] = []
+        with patch.object(
+            helm_handler.subprocess,
+            "run",
+            side_effect=_cluster_run(_completed(0, stdout="{}"), commands),
+        ):
+            success, _ = helm_handler.uninstall_chart(
+                "kube-prometheus-stack", "monitoring", "/tmp/kc"
+            )
+
+        assert success is True
+        assert [command[:2] for command in commands] == [
+            ["helm", "status"],
+            ["kubectl", "--kubeconfig"],
+            ["kubectl", "--kubeconfig"],
+            ["helm", "uninstall"],
+        ]
+        delete = commands[2]
+        assert delete[delete.index("delete") + 1].split(",") == sorted(
+            helm_handler.CHART_CUSTOM_RESOURCE_TYPES["kube-prometheus-stack"]
+        )
+        assert delete[-2:] == ["-n", "monitoring"]
 
 
 class TestHandleTask:

@@ -2999,7 +2999,7 @@ awscurl --service execute-api --region "$API_REGION" \
           "spec": {
             "containers": [{
               "name": "main",
-              "image": "python:3.14.10-slim",
+              "image": "python:3.14.11-slim",
               "command": ["python", "-c", "print(\"Hello World\")"]
             }],
             "restartPolicy": "Never"
@@ -3060,7 +3060,7 @@ awscurl --service execute-api --region "$API_REGION" \
         }
       }
     },
-    "parameters": {"image": "python:3.14.10-slim"}
+    "parameters": {"image": "python:3.14.11-slim"}
   }'
 
 # Create job from template

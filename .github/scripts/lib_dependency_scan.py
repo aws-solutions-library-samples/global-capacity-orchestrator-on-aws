@@ -43,11 +43,12 @@ import os
 import re
 import subprocess  # nosec B404 - fixed argv lists, never a shell string
 import sys
+import tarfile
 import tempfile
 import time
 import tokenize
 import tomllib
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path
@@ -2085,13 +2086,18 @@ def fetch_pcs_slurm_versions() -> list[str]:
 #
 # GCO installs the agent on its HyperPod nodes from a copy of the HyperPod
 # team's chart (aws/sagemaker-hyperpod-cli,
-# helm_chart/HyperPodHelmChart/charts/health-monitoring-agent): the two
-# DaemonSets and their instance-type node affinities live in
+# helm_chart/HyperPodHelmChart/charts/health-monitoring-agent): the
+# DaemonSets live in
 # lambda/kubectl-applier-simple/manifests/51-hyperpod-health-monitoring-agent.yaml,
 # the agent image tag and the per-Region ECR accounts in gco/hyperpod_config.py.
-# The chart is published as source only (no index the helm-installer could
-# consume), so nothing else notices when the upstream copy moves. The raw
-# files are public and read without the GitHub API: no credentials, no quota.
+# The copy's DaemonSets select on GCO's gco.aws/accelerator node label, whose
+# value comes from each instance type's family in
+# gco/config/accelerator_catalog.json, where upstream's select on instance-type
+# lists. So the scan checks the types in upstream's NVIDIA and Neuron lists
+# against the catalog's families rather than against a copy of the lists. The
+# chart is published as source only (no index the helm-installer could
+# consume), so nothing else notices when it moves. The raw files are public
+# and read without the GitHub API: no credentials, no quota.
 # ---------------------------------------------------------------------------
 
 #: Where the upstream chart's files are read from; ``HMA_UPSTREAM_RAW_BASE``
@@ -2172,14 +2178,14 @@ def hma_values_list(text: str, key: str) -> list[str]:
 def hma_instance_types(text: str, daemonset: str, chart_values: str = "") -> list[str]:
     """The ``node.kubernetes.io/instance-type`` values of a DaemonSet's required node affinity.
 
-    A text scan rather than a YAML load, because the upstream copy is a Helm
-    template (``{{ .Values.namespace }}``) no YAML parser accepts, and both
-    files write the list the same way: the ``- key:`` line, then ``values:``
-    with one item per line (an inline ``values: [...]`` list is read too).
-    The upstream template takes its lists from the chart's values file
-    (``{{- toYaml .Values.nvidiaInstanceTypes | nindent 22 }}``, since the
-    1.0.3557.0 agent release); such a line is read from ``chart_values``, the
-    text of that file. Empty when the DaemonSet or the list is absent.
+    A text scan of the upstream chart's template rather than a YAML load,
+    because it is a Helm template (``{{ .Values.namespace }}``) no YAML parser
+    accepts: the ``- key:`` line, then ``values:`` with one item per line (an
+    inline ``values: [...]`` list is read too). The template takes its lists
+    from the chart's values file (``{{- toYaml .Values.nvidiaInstanceTypes |
+    nindent 22 }}``, since the 1.0.3557.0 agent release); such a line is read
+    from ``chart_values``, the text of that file. Empty when the DaemonSet or
+    the list is absent.
     """
     for name, document in _daemonset_documents(text):
         if name != daemonset:
@@ -2218,10 +2224,47 @@ def hma_instance_types(text: str, daemonset: str, chart_values: str = "") -> lis
     return []
 
 
-def extract_hma_instance_types(path: str | Path, daemonset: str) -> list[str]:
-    """:func:`hma_instance_types` of a file; empty for a missing one."""
-    text = read_text(path) if Path(path).is_file() else None
-    return hma_instance_types(text, daemonset) if text is not None else []
+#: Upstream's DaemonSets that select on an instance-type list, and the
+#: accelerator class (the ``gco.aws/accelerator`` value) each list's types
+#: must have in the catalog; every other type runs the non-accelerated agent.
+HMA_ACCELERATED_DAEMONSETS = {
+    "health-monitoring-agent": "nvidia",
+    "health-monitoring-agent-non-nvidia": "neuron",
+}
+
+
+def hma_instance_family(instance_type: str) -> str:
+    """The catalog family of an instance type: ``ml.p6-b200.48xlarge`` is ``p6-b200``.
+
+    The parse of ``gco/hyperpod_accelerators.py`` (``instance_family``), which
+    the scan cannot import; tests/test_lib_dependency_scan.py holds the two
+    together.
+    """
+    return instance_type.removeprefix("ml.").partition(".")[0]
+
+
+def extract_hma_catalog_families(
+    path: str | Path = "gco/config/accelerator_catalog.json",
+) -> dict[str, str]:
+    """``family -> accelerator`` from the accelerator catalog's ``families``.
+
+    Read as JSON by path: the scan does not import the gco package. Empty for
+    a missing or unreadable file, or one without families, so the caller
+    skips the section; a family without a string accelerator is left out.
+    """
+    text = read_text(path)
+    try:
+        document = json.loads(text) if text is not None else None
+    except ValueError:
+        return {}
+    families = document.get("families") if isinstance(document, dict) else None
+    if not isinstance(families, dict):
+        return {}
+    return {
+        str(family): str(policy["accelerator"])
+        for family, policy in families.items()
+        if isinstance(policy, dict) and isinstance(policy.get("accelerator"), str)
+    }
 
 
 def extract_hma_daemonsets(path: str | Path) -> list[str]:
@@ -2407,6 +2450,20 @@ def extract_chart_value_images(path: str | Path = "lambda/helm-installer/charts.
     return refs
 
 
+#: The model defaults of ``cdk.json`` ``context.bedrock``: Mission sampling, the
+#: capacity advisor and the three ``gco autopilot`` engines, then Mission
+#: memory's embedding model. The workload corpus' embedding model is
+#: ``context.vector_store.embedding_model_id``, an optional block.
+BEDROCK_MODEL_KEYS = (
+    "mission_default_model_id",
+    "capacity_advisor_default_model_id",
+    "claude_code_default_model_id",
+    "codex_default_model_id",
+    "opencode_default_model_id",
+    "embedding_model_id",
+)
+
+
 def extract_default_bedrock_model(
     path: str | Path = "cdk.json", leaf: str = "mission_default_model_id", block: str = "bedrock"
 ) -> str:
@@ -2576,6 +2633,84 @@ def get_latest_bedrock_embedding_model(current: str, region: str = "us-east-1") 
         return captured(_newest_in_family(current, candidates))
     except Exception:
         return ""
+
+
+#: The scopes Bedrock puts in front of a system-defined cross-Region inference
+#: profile id, as ``INFERENCE_PROFILE_GEOGRAPHIES`` in ``gco/bedrock.py`` lists
+#: them (tests/test_lib_dependency_scan.py holds the two to each other).
+BEDROCK_PROFILE_SCOPES = ("global", "us", "us-gov", "ca", "eu", "apac", "jp", "au", "in")
+
+
+def bedrock_base_model_id(model_id: str) -> str:
+    """The foundation model an inference-profile id routes to: the id without its scope.
+
+    ``us.amazon.nova-pro-v1:0`` gives ``amazon.nova-pro-v1:0``; a foundation
+    model id (``amazon.titan-embed-text-v2:0``) is returned as it is.
+    ``GetFoundationModel`` answers "Model not found." for a profile id.
+    """
+    scope, dot, rest = model_id.partition(".")
+    return rest if dot and scope in BEDROCK_PROFILE_SCOPES else model_id
+
+
+@dataclass(frozen=True)
+class ModelLifecycle:
+    """A foundation model's lifecycle, as ``GetFoundationModel`` reports it."""
+
+    #: ``ACTIVE`` or ``LEGACY``, or ``END_OF_LIFE`` when Bedrock no longer serves the model.
+    status: str
+    #: When the model entered legacy, public extended access (at higher prices)
+    #: starts and the model reaches its end of life, as ``YYYY-MM-DD``; "" when
+    #: Bedrock gives no such time.
+    legacy: str = ""
+    extended_access: str = ""
+    end_of_life: str = ""
+
+
+#: Bedrock's refusal of a model past its end of life (GetFoundationModel, 2026-12):
+#: ``ResourceNotFoundException ... This model version has reached the end of its life.``
+_END_OF_LIFE = re.compile(r"ResourceNotFoundException.*end of its life", re.DOTALL)
+
+
+def _lifecycle_date(value: Any) -> str:
+    """The ``YYYY-MM-DD`` a lifecycle time starts with; "" for none or another value."""
+    match = _ISO_DATE.match(value) if isinstance(value, str) else None
+    return match.group(0) if match else ""
+
+
+def get_bedrock_model_lifecycle(model_id: str, region: str = "us-east-1") -> ModelLifecycle | None:
+    """The lifecycle of the foundation model ``model_id`` names, an inference profile's included.
+
+    From ``aws bedrock get-foundation-model`` (IAM: ``bedrock:GetFoundationModel``),
+    ``modelDetails.modelLifecycle``: its ``status`` and, when Bedrock gives
+    them, ``legacyTime``, ``publicExtendedAccessTime`` and ``endOfLifeTime``.
+    An AWS CLI whose service model predates those times prints the status
+    alone. A model past its end of life is refused with a
+    ResourceNotFoundException that says so, which reads as ``END_OF_LIFE``.
+    None for any other failure and for an answer without a status, which the
+    caller reports as an incomplete lookup.
+    """
+    result = run_tool(
+        [
+            "aws", "bedrock", "get-foundation-model",
+            "--model-identifier", bedrock_base_model_id(model_id),
+            "--region", region,
+            "--output", "json",
+        ]
+    )  # fmt: skip
+    if not result.ok:
+        return ModelLifecycle("END_OF_LIFE") if _END_OF_LIFE.search(result.stderr) else None
+    try:
+        lifecycle = json.loads(result.stdout)["modelDetails"]["modelLifecycle"]
+        status = lifecycle["status"]
+        times = [
+            _lifecycle_date(lifecycle.get(name))
+            for name in ("legacyTime", "publicExtendedAccessTime", "endOfLifeTime")
+        ]
+    except ValueError, KeyError, TypeError:
+        return None
+    if not isinstance(status, str) or not status:
+        return None
+    return ModelLifecycle(status, *times)
 
 
 # ---------------------------------------------------------------------------
@@ -3404,6 +3539,474 @@ def row_text(value: str, limit: int = 160) -> str:
     """``value`` fit for one cell of a result row: one line, no ``|``, at most ``limit`` characters."""
     text = " ".join(value.replace("|", "/").split())
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+# ---------------------------------------------------------------------------
+# Deliberate holds
+#
+# A hold is a decision not to take a version the scan offers: Python 3.15
+# until a test dependency ships wheels for it, MariaDB 13 while the Slurm
+# accounting database stays on the long-term line. The reasoning and its
+# evidence stay in docs/MAINTENANCE.md; .github/config/dependency-holds.yaml
+# is the index the scan reads, so a held row stops counting as drift and
+# nobody re-derives the reason each month. Whether a hold is past its review
+# date is the scan's question, because only the scan knows today: parsing
+# here never reads the calendar, so the file's own validator cannot turn red
+# by itself.
+# ---------------------------------------------------------------------------
+
+#: The hold registry, relative to the root of the checkout under scan.
+DEPENDENCY_HOLDS = ".github/config/dependency-holds.yaml"
+
+#: The keys of one hold entry; every one is required but ``docs``.
+HOLD_KEYS = ("surface", "subject", "version", "reason", "clears_when", "docs", "review_by")
+
+_HOLD_DOCS = re.compile(r"[A-Za-z0-9_./-]+\.md#[a-z0-9_-]+")
+_ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+@dataclass(frozen=True)
+class Hold:
+    """A version of one report row's subject that the scan must not propose.
+
+    ``surface`` is the report surface's title and ``subject`` the row's first
+    field as the findings document has it. ``review_by`` is the ISO date a
+    registry hold expires on; a hold the scan derives itself (``source``
+    ``toolchain``: a version the pinned linters reject) has none, because the
+    scan re-checks it on every run.
+    """
+
+    surface: str
+    subject: str
+    version: str
+    reason: str
+    clears_when: str
+    docs: str = ""
+    review_by: str = ""
+    source: str = "registry"
+
+    def covers(self, offered: str) -> bool:
+        """Whether ``offered`` is the held version or a release of it.
+
+        The held version is a prefix that ends on a version-component
+        boundary: ``3.15`` covers ``3.15``, ``3.15.3-slim`` and ``3.15rc1``,
+        never ``3.150``.
+        """
+        if not offered.startswith(self.version):
+            return False
+        return not offered[len(self.version) : len(self.version) + 1].isdigit()
+
+    def record(self) -> dict[str, str | None]:
+        """The hold as the findings document carries it beside a row."""
+        return {
+            "version": self.version,
+            "reason": self.reason,
+            "clears_when": self.clears_when,
+            "review_by": self.review_by or None,
+            "docs": self.docs or None,
+            "source": self.source,
+        }
+
+
+def _iso_date(value: Any) -> str:
+    """``value`` as ``YYYY-MM-DD`` when it is a date (YAML's unquoted form) or such a string, else ""."""
+    if isinstance(value, datetime.datetime):
+        return ""
+    if isinstance(value, datetime.date):
+        return value.isoformat()
+    if isinstance(value, str) and _ISO_DATE.fullmatch(value.strip()):
+        try:
+            return datetime.date.fromisoformat(value.strip()).isoformat()
+        except ValueError:
+            return ""
+    return ""
+
+
+def _hold_problem(entry: Any) -> str:
+    """Why one entry of the registry is not a hold, or "" when it is one."""
+    if not isinstance(entry, dict):
+        return "is not a mapping"
+    unknown = sorted(str(key) for key in entry if key not in HOLD_KEYS)
+    if unknown:
+        return "has unknown keys: " + ", ".join(unknown)
+    for key in HOLD_KEYS:
+        value = entry.get(key)
+        if key == "docs" and value is None:
+            continue
+        if key == "review_by":
+            if not _iso_date(value):
+                return "review_by must be an ISO date (YYYY-MM-DD)"
+        elif not isinstance(value, str) or not value.strip() or "\n" in value.strip():
+            return f"{key} must be a non-empty, one-line string"
+    docs = entry.get("docs")
+    if docs is not None and not _HOLD_DOCS.fullmatch(docs.strip()):
+        return "docs must be a repository path with an anchor, such as docs/MAINTENANCE.md#section"
+    return ""
+
+
+def parse_dependency_holds(text: str) -> tuple[list[Hold], list[str]]:
+    """The holds of a ``dependency-holds.yaml`` document, and one problem line per entry that is not one.
+
+    The document is a mapping with the single key ``holds``, a list of
+    entries. Each entry carries every key of :data:`HOLD_KEYS` but the
+    optional ``docs``, as non-empty one-line strings, and no other key;
+    ``review_by`` is a date (an unquoted ``YYYY-MM-DD``), ``docs`` a
+    repository path with an anchor. An entry with a problem is left out, so
+    a mistake in the file can only make the scan report more, never less.
+    A second entry for one surface, subject and version is a problem too.
+    """
+    import yaml
+
+    try:
+        document = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return [], ["is not valid YAML"]
+    if (
+        not isinstance(document, dict)
+        or set(document) != {"holds"}
+        or not isinstance(document["holds"], list)
+    ):
+        return [], ["must be a mapping with one key, holds, whose value is a list of entries"]
+    holds: list[Hold] = []
+    problems: list[str] = []
+    seen: set[tuple[str, str, str]] = set()
+    for number, entry in enumerate(document["holds"], start=1):
+        problem = _hold_problem(entry)
+        if problem:
+            problems.append(f"entry {number} {problem}")
+            continue
+        values = {
+            key: _iso_date(entry[key]) if key == "review_by" else str(entry.get(key) or "").strip()
+            for key in HOLD_KEYS
+        }
+        hold = Hold(**values)
+        identity = (hold.surface, hold.subject, hold.version)
+        if identity in seen:
+            problems.append(f"entry {number} repeats the hold of {hold.subject} {hold.version}")
+            continue
+        seen.add(identity)
+        holds.append(hold)
+    return holds, problems
+
+
+def load_dependency_holds(path: str | Path = DEPENDENCY_HOLDS) -> tuple[list[Hold], list[str]]:
+    """:func:`parse_dependency_holds` of the file at ``path``; no holds and no problems when it is absent."""
+    if not Path(path).exists():
+        return [], []
+    text = read_text(path)
+    if text is None:
+        return [], ["cannot be read as UTF-8 text"]
+    return parse_dependency_holds(text)
+
+
+# ---------------------------------------------------------------------------
+# Engine versions the toolchain accepts (Aurora PostgreSQL)
+#
+# RDS can list an engine version before the linters CI runs know it. cfn-lint
+# (E3690, in unit:cdk:partitions) and the template validation aws-cdk-lib runs
+# at synth (CloudFormation-Validate::E9006, in the nag and partition jobs)
+# each check an AWS::RDS::DBCluster's EngineVersion against a list of their
+# own, so a version only RDS lists fails CI and the bump is reverted.
+# ---------------------------------------------------------------------------
+
+CFN_LINT_REPOSITORY = "aws-cloudformation/cfn-lint"
+#: The file cfn-lint's E3690 reads an AWS::RDS::DBCluster's allowed engine versions from.
+CFN_LINT_ENGINE_VERSIONS = (
+    "src/cfnlint/data/schemas/extensions/aws_rds_dbcluster/engine_version.json"
+)
+#: The template validator aws-cdk-lib bundles in its jsii tarball, a WebAssembly module.
+CDK_VALIDATOR_MODULE = "package/node_modules/@aws/cloudformation-validate/bindings_wasm_bg.wasm"
+_ZSTD_FRAME = b"\x28\xb5\x2f\xfd"
+#: The most one data frame of the module may decompress to (the schema frame is about 6 MB).
+_ZSTD_FRAME_LIMIT = 64 << 20
+
+#: Prints the installed aws-cdk-lib's version and jsii tarball as JSON, without importing it.
+AWS_CDK_LIB_TARBALL_PY = """
+import importlib.metadata, importlib.util, json, pathlib
+spec = importlib.util.find_spec("aws_cdk")
+version = importlib.metadata.version("aws-cdk-lib")
+root = pathlib.Path(list(spec.submodule_search_locations)[0])
+print(json.dumps({"version": version, "tarball": str(root / "_jsii" / f"aws-cdk-lib@{version}.jsii.tgz")}))
+"""
+
+
+def _dig(node: Any, *keys: str) -> Any:
+    """``node[k1][k2]...``, or None as soon as a step is not a mapping."""
+    for key in keys:
+        if not isinstance(node, dict):
+            return None
+        node = node.get(key)
+    return node
+
+
+def engine_versions_of(schema: Any, engine: str) -> list[str] | None:
+    """The EngineVersion values a schema allows when Engine is ``engine``; None when it lists none.
+
+    cfn-lint writes the rule as ``if`` (an Engine ``const``) and ``then`` (an
+    EngineVersion ``enum``); the validator aws-cdk-lib bundles compiles the
+    same data to ``condition`` and ``then_schema``. The first such pair in
+    the document answers. A pair whose ``then`` is no schema does not:
+    cfn-lint's list of retired versions is an ``if`` with ``then: false``.
+    """
+    stack = [schema]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, list):
+            stack.extend(reversed(node))
+            continue
+        if not isinstance(node, dict):
+            continue
+        named = _dig(node.get("if", node.get("condition")), "properties", "Engine", "const")
+        versions = _dig(
+            node.get("then", node.get("then_schema")), "properties", "EngineVersion", "enum"
+        )
+        if named == engine and isinstance(versions, list):
+            return [str(version) for version in versions]
+        stack.extend(reversed(list(node.values())))
+    return None
+
+
+def cfn_lint_engine_versions(version: str, engine: str = "aurora-postgresql") -> list[str] | None:
+    """The engine versions cfn-lint ``version`` lets an AWS::RDS::DBCluster name, read at its release tag.
+
+    A raw.githubusercontent.com read of :data:`CFN_LINT_ENGINE_VERSIONS` at
+    ``v<version>``, which costs no GitHub API quota. None when the file
+    cannot be read or lists nothing for ``engine``.
+    """
+    tag = version if version.startswith("v") else f"v{version}"
+    body = curl_body(
+        f"https://raw.githubusercontent.com/{CFN_LINT_REPOSITORY}/{tag}/{CFN_LINT_ENGINE_VERSIONS}"
+    )
+    if not body.ok:
+        return None
+    try:
+        return engine_versions_of(json.loads(body.stdout), engine)
+    except ValueError:
+        return None
+
+
+def cfn_lint_release_tags(limit: int = 5) -> list[str] | None:
+    """The tags of cfn-lint's newest ``limit`` published releases, newest first; None when the lookup fails."""
+    body = github_api_get(
+        f"https://api.github.com/repos/{CFN_LINT_REPOSITORY}/releases?per_page={limit}"
+    )
+    try:
+        releases = json.loads(body or "")
+    except ValueError:
+        return None
+    if not isinstance(releases, list):
+        return None
+    return [
+        release["tag_name"]
+        for release in releases
+        if isinstance(release, dict)
+        and isinstance(release.get("tag_name"), str)
+        and not release.get("draft")
+        and not release.get("prerelease")
+    ]
+
+
+def installed_aws_cdk_lib(python: str = "python3") -> tuple[str, str] | None:
+    """``(version, jsii tarball)`` of the aws-cdk-lib ``python`` has installed, found without importing it."""
+    result = run_tool([python, "-c", AWS_CDK_LIB_TARBALL_PY])
+    try:
+        found = json.loads(result.stdout) if result.ok else None
+    except ValueError:
+        return None
+    if not isinstance(found, dict) or not all(
+        isinstance(found.get(key), str) for key in ("version", "tarball")
+    ):
+        return None
+    return found["version"], found["tarball"]
+
+
+def cdk_validator_engine_versions(
+    tarball: str | Path, engine: str = "aurora-postgresql"
+) -> list[str] | None:
+    """The engine versions aws-cdk-lib's template validation lets an AWS::RDS::DBCluster name.
+
+    aws-cdk-lib validates every template at synth with the
+    ``@aws/cloudformation-validate`` package its jsii tarball bundles, and
+    reports an EngineVersion outside this list as
+    ``CloudFormation-Validate::E9006``. The package is a WebAssembly module
+    whose data are zstd frames of JSON; the frame of compiled resource
+    schemas holds the list. None when the tarball, the module or the list
+    cannot be read, or when this Python has no ``compression.zstd``.
+    """
+    try:
+        from compression import zstd
+
+        with tarfile.open(tarball, "r:gz") as archive:
+            member = archive.extractfile(CDK_VALIDATOR_MODULE)
+            module = member.read() if member else b""
+    except ImportError, OSError, KeyError, tarfile.TarError:
+        return None
+    view = memoryview(module)
+    start = module.find(_ZSTD_FRAME)
+    while start != -1:
+        decompressor = zstd.ZstdDecompressor()
+        try:
+            data = decompressor.decompress(view[start:], max_length=_ZSTD_FRAME_LIMIT)
+        except zstd.ZstdError:
+            data = b""
+        if decompressor.eof and b'"AWS::RDS::DBCluster"' in data:
+            versions = _compiled_engine_versions(data, engine)
+            if versions is not None:
+                return versions
+        start = module.find(_ZSTD_FRAME, start + 1)
+    return None
+
+
+def _compiled_engine_versions(data: bytes, engine: str) -> list[str] | None:
+    """The list in one decompressed frame, when it is the frame of compiled resource schemas."""
+    try:
+        schemas = json.loads(data)
+    except ValueError:
+        return None
+    cluster = schemas.get("AWS::RDS::DBCluster") if isinstance(schemas, dict) else None
+    if not isinstance(cluster, dict) or "type_name" not in cluster:
+        return None
+    return engine_versions_of(cluster, engine)
+
+
+# ---------------------------------------------------------------------------
+# Release ages: the cooldown
+#
+# A release published days ago can turn out broken or compromised before
+# anyone notices, so the Python and npm sections propose the newest release
+# that is at least DEPS_SCAN_COOLDOWN_DAYS old, the cooldown Dependabot keeps
+# for the graphs it watches (.github/dependabot.yml, default-days).
+# ---------------------------------------------------------------------------
+
+_FINAL_PYTHON_RELEASE = re.compile(r"[0-9]+(?:\.[0-9]+)*(?:\.post[0-9]+)?")
+_FINAL_NPM_RELEASE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+
+
+def release_time(value: Any) -> datetime.datetime | None:
+    """An ISO 8601 time (``...Z`` or with an offset) as an aware datetime; None for anything else."""
+    if not isinstance(value, str):
+        return None
+    try:
+        stamp = datetime.datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return stamp if stamp.tzinfo else stamp.replace(tzinfo=datetime.UTC)
+
+
+def pypi_release_times(body: str) -> dict[str, datetime.datetime | None] | None:
+    """``{version: first upload}`` of each final, unyanked release a JSON Simple API page lists.
+
+    A release's time is its earliest file's PEP 700 ``upload-time`` (None when
+    no file carries one). Pre-releases, development releases and releases
+    whose every file is yanked are left out, as pip leaves them out of
+    ``list --outdated``. None for a body that is not a Simple API page.
+    """
+    try:
+        page = json.loads(body)
+    except ValueError:
+        return None
+    if not isinstance(page, dict) or not isinstance(page.get("files"), list):
+        return None
+    times: dict[str, datetime.datetime | None] = {}
+    live: set[str] = set()
+    for entry in page["files"]:
+        if not isinstance(entry, dict):
+            continue
+        version = dist_file_version(str(entry.get("filename", "")))
+        if not _FINAL_PYTHON_RELEASE.fullmatch(version):
+            continue
+        uploaded = release_time(entry.get("upload-time"))
+        known = times.get(version)
+        times[version] = min(known, uploaded) if known and uploaded else known or uploaded
+        if entry.get("yanked", False) is False:
+            live.add(version)
+    return {version: stamp for version, stamp in times.items() if version in live}
+
+
+def npm_packument(name: str) -> Completed:
+    """One package's full npm document (the only form with the ``time`` map), compressed in transit."""
+    return curl(
+        f"https://registry.npmjs.org/{name.replace('/', '%2F')}",
+        "-fsSL",
+        "--compressed",
+        max_time=30,
+    )
+
+
+def npm_release_times(body: str) -> dict[str, datetime.datetime | None] | None:
+    """``{version: publish time}`` of each final, undeprecated version of a full npm document.
+
+    The times come from the document's ``time`` map (None for a version it
+    does not date); pre-release versions and deprecated ones are left out.
+    None for a body that is not a full npm document.
+    """
+    try:
+        document = json.loads(body)
+    except ValueError:
+        return None
+    if (
+        not isinstance(document, dict)
+        or not isinstance(document.get("versions"), dict)
+        or not isinstance(document.get("time"), dict)
+    ):
+        return None
+    return {
+        version: release_time(document["time"].get(version))
+        for version, manifest in document["versions"].items()
+        if _FINAL_NPM_RELEASE.fullmatch(version)
+        and not (isinstance(manifest, dict) and manifest.get("deprecated"))
+    }
+
+
+@dataclass(frozen=True)
+class ReleaseChoice:
+    """What the cooldown and the holds leave of the releases between a pin and its newest."""
+
+    #: The newest release old enough and not held; "" when there is none.
+    proposal: str = ""
+    #: The newest release no hold covers when it is too young to propose, else "".
+    newest: str = ""
+    #: Its age in whole days.
+    newest_age: int = 0
+    #: The newer releases a hold covers, newest first.
+    held: tuple[str, ...] = ()
+    #: Newer releases without a time, which leave the choice unmade.
+    undated: tuple[str, ...] = ()
+
+
+def choose_release(
+    current: str,
+    latest: str,
+    releases: dict[str, datetime.datetime | None],
+    *,
+    now: datetime.datetime,
+    cooldown_days: int,
+    covered: Callable[[str], bool],
+) -> ReleaseChoice:
+    """The release to propose for a pin at ``current``: the newest up to ``latest`` that is old enough and not held.
+
+    Releases newer than ``latest`` (the registry's own newest, which the
+    caller already has) are not considered. A release is old enough once
+    ``cooldown_days`` have passed since its time; ``covered`` says whether a
+    hold covers a version.
+    """
+    newer = [
+        version
+        for version in reversed(sort_v(releases))
+        if compare_semver(current, version) == "newer"
+        and compare_semver(latest, version) != "newer"
+    ]
+    held = tuple(version for version in newer if covered(version))
+    candidates = [version for version in newer if version not in held]
+    dated = {version: stamp for version in candidates if (stamp := releases[version]) is not None}
+    undated = tuple(version for version in candidates if version not in dated)
+    if undated:
+        return ReleaseChoice(held=held, undated=undated)
+    window = datetime.timedelta(days=cooldown_days)
+    proposal = next((version for version in candidates if now - dated[version] >= window), "")
+    newest = candidates[0] if candidates and candidates[0] != proposal else ""
+    age = (now - dated[newest]).days if newest else 0
+    return ReleaseChoice(proposal, newest, age, held)
 
 
 # ---------------------------------------------------------------------------

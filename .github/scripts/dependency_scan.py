@@ -20,9 +20,10 @@ from the root of the checkout to scan. It checks for drift across:
   kube-proxy pins and the minor SageMaker HyperPod supports), Aurora
   PostgreSQL, the ElastiCache Valkey major, the dashboard's Region coordinates
   against the public Region list, EMR Serverless release labels, the Bedrock
-  model defaults in cdk.json against the newest release of each model family,
-  the AWS PCS lifecycle scripts and AMI families, and the live EC2 accelerator
-  catalog
+  model defaults in cdk.json against the newest release of each model family
+  and against Bedrock's lifecycle of the model each calls (LEGACY, end of
+  life), the AWS PCS lifecycle scripts and AMI families, and the live EC2
+  accelerator catalog
 - the AWS PCS Slurm versions (a public page), the HyperPod health-monitoring
   agent's copy of the upstream chart (public raw files), the Dockerfile.cli
   ARG pins, the GCO Autopilot pins and companion MCP servers, the pre-commit
@@ -33,6 +34,12 @@ from the root of the checkout to scan. It checks for drift across:
 - offline: version consistency (check_version_pins.py and the npm graphs'
   management), base-image security epochs, suppression expiries, lockfile
   freshness and the accelerator catalog's NodePool policy
+
+A row whose offered version a deliberate hold in
+``.github/config/dependency-holds.yaml`` covers is reported in a held table
+instead of as drift. A hold past its ``review_by`` date stops applying, and
+the Dependency Holds surface reports it, a malformed entry and a hold no row
+matched.
 
 The Markdown report and the machine-readable findings document are written to
 temporary files, and ``$GITHUB_OUTPUT`` receives ``has_drift``,
@@ -46,7 +53,9 @@ Environment: ``WORKFLOWS_DIR`` (default ``.github/workflows``),
 reads, default ``python3``), ``GITHUB_TOKEN`` / ``GH_TOKEN`` (sent to
 api.github.com only), ``DEPS_SCAN_RETRY_DELAY_SECONDS``,
 ``SUPPRESSION_EXPIRY_WARN_DAYS`` (30), ``SECURITY_EPOCH_STALE_DAYS`` (45),
-``PCS_SLURM_EOL_WARN_DAYS`` (180), ``GITHUB_OUTPUT`` and ``GITHUB_STEP_SUMMARY``.
+``PCS_SLURM_EOL_WARN_DAYS`` (180), ``DEPS_SCAN_COOLDOWN_DAYS`` (7: a Python or
+npm release younger than this is cooling down, not proposed),
+``GITHUB_OUTPUT`` and ``GITHUB_STEP_SUMMARY``.
 """
 
 from __future__ import annotations
@@ -147,6 +156,12 @@ class Surface:
     skip: str = ""
     #: The Python surface counts JSON entries, not result rows.
     fixed_count: int | None = None
+    #: Rows a hold covers, each with its hold: reported, never counted.
+    held: list[tuple[str, lib.Hold]] = field(default_factory=list)
+    #: Rows that stay drift although a hold covers one version they offer.
+    noted: list[tuple[str, lib.Hold]] = field(default_factory=list)
+    #: Python and npm pins whose newer releases are all younger than the cooldown.
+    cooling: list[str] = field(default_factory=list)
 
     @property
     def count(self) -> int:
@@ -230,18 +245,95 @@ def _helm_search_version(reference: str) -> str:
     return lib.captured("\n".join(versions))
 
 
-def _newest_addon_build(name: str, minor: str) -> str:
-    """The newest build EKS publishes of one add-on for one minor (``--output text``)."""
+#: The Regions every EKS add-on build the scan proposes must be published in.
+#: EKS rolls a new build out Region by Region over days, us-east-1 first, and
+#: CreateAddon fails mid-deploy in a Region that does not publish the pinned
+#: build (kube-proxy's December builds were in us-east-1 alone for days). No
+#: API names the Regions a deployment will use, so the scan checks a fixed
+#: set: us-east-1 (first to get builds, and the default workload Region),
+#: us-east-2 (the default control-plane Region, and the Region the scan's
+#: credentials name) and one Region in each further geography, us-west-2,
+#: eu-west-1 and ap-northeast-1. A build all five list has reached every
+#: geography's rollout. The OIDC role's eks:DescribeAddonVersions is granted
+#: on "*" with no Region condition.
+EKS_ADDON_REGIONS = ("us-east-1", "us-east-2", "us-west-2", "eu-west-1", "ap-northeast-1")
+
+
+def _addon_builds_in(name: str, minor: str, region: str) -> list[str]:
+    """The builds EKS publishes of one add-on for one minor in one Region, newest first; [] when unread."""
     result = lib.run_tool(
         [
             "aws", "eks", "describe-addon-versions",
             "--addon-name", name,
             "--kubernetes-version", minor,
-            "--query", "addons[0].addonVersions[0].addonVersion",
+            "--query", "addons[0].addonVersions[].addonVersion",
             "--output", "text",
+            "--region", region,
         ]
     )  # fmt: skip
-    return lib.captured(result.stdout) if result.ok else ""
+    listed = lib.text_lines(result.stdout.replace("\t", "\n")) if result.ok else []
+    return [build for build in listed if _EKS_BUILD.fullmatch(build)]
+
+
+@dataclass
+class AddonBuilds:
+    """The builds EKS publishes of one add-on for one minor, Region by Region."""
+
+    by_region: dict[str, list[str]]
+
+    @property
+    def common(self) -> str:
+        """The newest build every Region lists, "" when they share none."""
+        shared = set.intersection(*(set(builds) for builds in self.by_region.values()))
+        return lib.newest_by_version(shared)
+
+    def lacking(self, build: str) -> list[str]:
+        """The Regions that do not list ``build``."""
+        return [region for region, builds in self.by_region.items() if build not in builds]
+
+    def note(self) -> str:
+        """A newer build than :attr:`common` that only some Regions list, or ""."""
+        newest = lib.newest_by_version(
+            build for builds in self.by_region.values() for build in builds
+        )
+        if newest == self.common:
+            return ""
+        having = [region for region, builds in self.by_region.items() if newest in builds]
+        return f"{newest} is published in {', '.join(having)} only"
+
+    def drift(self, pin: str) -> tuple[str, str] | None:
+        """``(build to pin, note)`` when the pin should move, None when it is the newest build every Region lists.
+
+        A pin some Region does not publish moves to the newest build every
+        Region lists, even an older one, because CreateAddon fails in that
+        Region otherwise.
+        """
+        lacking = self.lacking(pin)
+        if lacking:
+            return self.common or "none", f"the pin is not published in {regions_text(lacking)}"
+        if lib.compare_semver(pin, self.common) == "newer":
+            return self.common, self.note()
+        return None
+
+
+def regions_text(regions: Sequence[str]) -> str:
+    """``us-east-2, eu-west-1``, or "any checked Region" when it is every Region of the set."""
+    return "any checked Region" if len(regions) == len(EKS_ADDON_REGIONS) else ", ".join(regions)
+
+
+def addon_builds(name: str, minor: str) -> tuple[AddonBuilds | None, str]:
+    """The builds of one add-on and minor in every Region of :data:`EKS_ADDON_REGIONS`.
+
+    ``(None, region)`` names the first Region whose read failed or listed no
+    build; the Regions after it are not asked.
+    """
+    by_region: dict[str, list[str]] = {}
+    for region in EKS_ADDON_REGIONS:
+        builds = _addon_builds_in(name, minor, region)
+        if not builds:
+            return None, region
+        by_region[region] = builds
+    return AddonBuilds(by_region), ""
 
 
 def _newest_cluster_version(versions_json: str) -> str:
@@ -415,6 +507,7 @@ REPORT_ORDER = (
     "Base-image Security Epochs",
     "Suppression Expiries",
     "Lockfile Freshness",
+    "Dependency Holds",
 )
 
 #: The sections that can be skipped, each skip making the scan incomplete
@@ -441,6 +534,7 @@ COMPLETENESS_SKIPS = (
 #: The console summary: label (padded to one column) and surface.
 SUMMARY_LINES = (
     ("Python packages outdated: ", "Python Packages"),
+    ("npm packages outdated:    ", "npm Packages"),
     ("Docker images outdated:   ", "Docker Images"),
     ("Helm charts outdated:     ", "Helm Charts"),
     ("Deprecated packages:      ", "Deprecated Packages"),
@@ -468,6 +562,7 @@ SUMMARY_LINES = (
     ("Base-image epochs:        ", "Base-image Security Epochs"),
     ("Suppression expiries:     ", "Suppression Expiries"),
     ("Lockfile freshness:       ", "Lockfile Freshness"),
+    ("Dependency holds:         ", "Dependency Holds"),
 )
 
 #: The job summary's skip notes for a scan with no drift, in order; the online
@@ -532,6 +627,43 @@ SKIPPED_BLOCK_LABELS = (
     ("NVIDIA Run:ai API", "NVIDIA Run:ai API"),
 )
 
+#: The days a Python or npm release must have been public before the scan
+#: proposes it (``DEPS_SCAN_COOLDOWN_DAYS``): Dependabot's ``cooldown``
+#: ``default-days`` in .github/dependabot.yml, so a broken or compromised
+#: release is not proposed the week it ships.
+COOLDOWN_DAYS_DEFAULT = "7"
+
+#: The surfaces that apply the cooldown, and with it their holds, release by release.
+COOLDOWN_SURFACES = ("Python Packages", "npm Packages")
+
+#: The row columns that offer a version, the ones a hold can cover.
+OFFER_COLUMNS = ("latest", "latest_in_line", "upstream")
+
+#: The surfaces whose rows offer a version: the surfaces a hold may name.
+HOLDABLE_SURFACES = (
+    "Python Packages",
+    "npm Packages",
+    "Docker Images",
+    "Helm Charts",
+    "EKS Add-ons",
+    "EKS Kubernetes Version",
+    "Aurora PostgreSQL Engine",
+    "ElastiCache Valkey Engine",
+    "EMR Serverless",
+    "Bedrock Default Model",
+    "PCS Slurm Versions",
+    "PCS Lifecycle Scripts and AMIs",
+    "HyperPod Health Monitoring Agent",
+    "Dockerfile.cli Pins",
+    "GCO Autopilot Pins",
+    "Pre-commit Hooks",
+    "CDK Enum Constants",
+    "Python Release",
+    "Ubuntu LTS Base",
+    "Runner Images",
+    "CI Tooling",
+)
+
 
 class Scan:
     """One run of the scan: the sections in report order, then the summary and the outputs."""
@@ -542,6 +674,13 @@ class Scan:
         self.suppression_window = env_number("SUPPRESSION_EXPIRY_WARN_DAYS", "30")
         self.epoch_window = env_number("SECURITY_EPOCH_STALE_DAYS", "45")
         self.slurm_eol_window = env_number("PCS_SLURM_EOL_WARN_DAYS", "180")
+        _, cooldown = env_number("DEPS_SCAN_COOLDOWN_DAYS", COOLDOWN_DAYS_DEFAULT)
+        #: A value that is not a whole number of days reads as the default.
+        self.cooldown_days = (
+            cooldown if cooldown is not None and cooldown >= 0 else int(COOLDOWN_DAYS_DEFAULT)
+        )
+        #: JSON Simple API pages by PEP 503 name, shared by the Python and deprecation checks.
+        self.pypi_pages: dict[str, lib.Completed] = {}
         self.python_outdated: list[Any] | None = None
         self.chart_value_images = ""
         self.hyperpod_newest_k8s = ""
@@ -555,7 +694,16 @@ class Scan:
         #: ``(name, chart, current, latest, reference)`` of each chart the Helm
         #: section found a newest version for, for the deprecation check.
         self.chart_pins: list[tuple[str, str, str, str, str]] = []
+        #: Each Bedrock foundation model's lifecycle by model id, None for a failed read.
+        self.bedrock_lifecycles: dict[str, lib.ModelLifecycle | None] = {}
         self.surfaces: dict[str, Surface] = {}
+        #: The registry holds in force, read on first use (None until then).
+        self.holds: list[lib.Hold] | None = None
+        #: Why registry entries are not holds, and holds past their review date (with the days since).
+        self.hold_problems: list[str] = []
+        self.expired_holds: list[tuple[lib.Hold, int]] = []
+        #: The registry holds some row matched, which are therefore not stale.
+        self.matched_holds: set[lib.Hold] = set()
 
     # -- bookkeeping -------------------------------------------------------
 
@@ -595,6 +743,130 @@ class Scan:
         """The credential preflight every AWS-backed section repeats."""
         return lib.run_tool(["aws", "sts", "get-caller-identity"]).ok
 
+    # -- deliberate holds ----------------------------------------------------
+
+    def registry_holds(self, title: str) -> list[lib.Hold]:
+        """The registry holds in force for one surface; the registry is read on first use.
+
+        A hold whose ``review_by`` date has passed stops applying, so its rows
+        count as drift again, and the Dependency Holds surface says so, beside
+        the entries that are not holds. "Today" is the local date the
+        suppression expiries count from.
+        """
+        if self.holds is None:
+            holds, self.hold_problems = lib.load_dependency_holds()
+            self.holds = []
+            for hold in holds:
+                days_left = days_between(hold.review_by, until=True) or 0
+                if days_left < 0:
+                    self.expired_holds.append((hold, -days_left))
+                else:
+                    self.holds.append(hold)
+        return [hold for hold in self.holds if hold.surface == title]
+
+    def hold_for(
+        self, title: str, subject: str, offered: Sequence[str]
+    ) -> tuple[lib.Hold | None, bool]:
+        """The registry hold covering a version one row offers, and whether it covers every one.
+
+        A row left with nothing to offer is held; one that still offers a
+        version no hold covers (a takeable patch in its line) stays drift,
+        with the hold noted.
+        """
+        for hold in self.registry_holds(title):
+            covered = [version for version in offered if hold.covers(version)]
+            if hold.subject == subject and covered:
+                self.matched_holds.add(hold)
+                return hold, len(covered) == len(offered)
+        return None, False
+
+    def apply_holds(self) -> None:
+        """Take every row a registry hold covers out of its surface's drift, once every section ran."""
+        for title in HOLDABLE_SURFACES:
+            surface = self.surfaces.get(title)
+            if surface is None or title in COOLDOWN_SURFACES or not self.registry_holds(title):
+                continue
+            # A row the toolchain already holds can be in the registry too,
+            # which keeps that registry hold from reading as stale.
+            for line, _ in list(surface.held):
+                self.hold_for(title, *self._offered(surface, line))
+            kept = []
+            for line in surface.results.records():
+                subject, offered = self._offered(surface, line)
+                hold, whole = self.hold_for(title, subject, offered)
+                if hold is None:
+                    kept.append(line)
+                    continue
+                say(f"  {title}: {subject} {', '.join(offered)} is held ({hold.version})")
+                if whole:
+                    surface.held.append((line, hold))
+                else:
+                    surface.noted.append((line, hold))
+                    kept.append(line)
+            surface.results = Results("".join(f"{line}\n" for line in kept))
+
+    @staticmethod
+    def _offered(surface: Surface, line: str) -> tuple[str, list[str]]:
+        """A result row's subject (its first field) and the versions it offers."""
+        columns = surface.keys.split("|")
+        row = lib.findings_rows(surface.keys, [line])[0]
+        return row[columns[0]], [
+            row[name] for name in columns if name in OFFER_COLUMNS and row[name]
+        ]
+
+    def dependency_holds(self) -> None:
+        """The hold registry itself: entries that are not holds, holds past their review date, holds no row matched.
+
+        Runs last, once the holds are applied. A hold is judged stale only
+        when its surface ran on a scan in which no section was skipped and no
+        lookup failed, because a row can be missing for either reason too. A
+        hold naming a surface whose rows offer no version never applies,
+        whatever the scan.
+        """
+        surface = self.surface(
+            "Dependency Holds", ROUTINE, "surface|subject|version|review_by|finding|action"
+        )
+        say("", "=== Checking dependency holds ===")
+        self.registry_holds("")
+        for problem in self.hold_problems:
+            say(f"  - {lib.DEPENDENCY_HOLDS}: {problem}")
+            surface.results.add(
+                f"||||{lib.DEPENDENCY_HOLDS}: {problem}|fix the entry; until then it holds nothing"
+            )
+        for hold, days in self.expired_holds:
+            say(
+                f"  - {hold.surface}: the hold of {hold.subject} {hold.version} expired on {hold.review_by}"
+            )
+            surface.results.add(
+                f"{hold.surface}|{hold.subject}|{hold.version}|{hold.review_by}|"
+                f"review date passed {days} day(s) ago, so the hold no longer applies|"
+                "re-check it, then take the bump or extend review_by with fresh evidence"
+            )
+        complete = not self.reasons and not self.accelerator_skip
+        complete = complete and not any(
+            self.surfaces[title].skip for title in COMPLETENESS_SKIPS if title in self.surfaces
+        )
+        for hold in self.holds or []:
+            if hold in self.matched_holds:
+                continue
+            if hold.surface not in HOLDABLE_SURFACES:
+                finding = "names no surface whose rows offer a version"
+                action = "name a surface of the summary table whose rows offer a version, or remove the hold"
+            elif complete and hold.surface in self.surfaces:
+                finding = "matches no row of the scan"
+                action = "remove the hold: the bump landed, or the row's subject or version changed"
+            else:
+                continue
+            say(f"  - {hold.surface}: the hold of {hold.subject} {hold.version} {finding}")
+            surface.results.add(
+                f"{hold.surface}|{hold.subject}|{hold.version}|{hold.review_by}|{finding}|{action}"
+            )
+
+    def hold_counts(self, surface: Surface) -> list[str]:
+        """``["2 held", "1 cooling down"]``: what a surface does not count as drift, for the summaries."""
+        counts = [f"{len(surface.held)} held"] if surface.held else []
+        return counts + ([f"{len(surface.cooling)} cooling down"] if surface.cooling else [])
+
     # -- Python packages -----------------------------------------------------
 
     def python_packages(self) -> None:
@@ -607,7 +879,9 @@ class Scan:
         pip (it resolves them inside build isolation), so each exact one is
         compared with its PyPI release here.
         """
-        surface = self.surface("Python Packages", ROUTINE, "name|current|latest")
+        surface = self.surface(
+            "Python Packages", ROUTINE, "name|current|latest|newest|newest_age_days"
+        )
         say("=== Checking for outdated Python dependencies ===")
         extras = ",".join(lib.extract_python_extras("pyproject.toml"))
         if not extras:
@@ -645,9 +919,137 @@ class Scan:
             f"Found {len(outdated)} outdated Python package(s) (direct dependencies only — "
             "transitive bumps are upstream's job)"
         )
-        self.python_outdated = outdated
-        for line in self._render_outdated("  - {name}: {version} -> {latest_version}"):
+        self.python_outdated = self._cooled_python(surface, outdated)
+        surface.fixed_count = len(self.python_outdated)
+        for line in self._render_outdated("  - {name}: {version} -> {latest_version}{newer}"):
             say(line)
+
+    def _cooled_python(self, surface: Surface, outdated: list[Any]) -> list[Any]:
+        """pip's outdated entries once the cooldown and the holds have chosen each one's release.
+
+        An entry proposes the newest release at least the cooldown old that no
+        hold covers (``latest_version``), with a newer one still cooling down
+        named beside it; an entry with only young releases is cooling down and
+        one with only held releases is held, neither of them drift. Entries
+        pip wrote in another shape pass through as they came.
+        """
+        kept: list[Any] = []
+        for entry in outdated:
+            if not isinstance(entry, dict):
+                kept.append(entry)
+                continue
+            name, current, latest = (
+                jq_interpolate(entry.get(key)) for key in ("name", "version", "latest_version")
+            )
+            page = self.pypi_page(name)
+            releases = lib.pypi_release_times(page.stdout) if page.ok else None
+            choice, hold = self.release_choice(
+                "Python Packages",
+                name,
+                current,
+                latest,
+                releases,
+                f"PyPI release-time lookup failed for {name} (pypi.org/simple/{lib.pep503(name)}/).",
+            )
+            age = str(choice.newest_age) if choice.newest else ""
+            if choice.proposal:
+                proposed = {
+                    **entry,
+                    "latest_version": choice.proposal,
+                    "newest": choice.newest,
+                    "newest_age_days": age,
+                }
+                if hold is not None:
+                    proposed["hold"] = hold.record()
+                    line = f"{name}|{current}|{choice.proposal}|{choice.newest}|{age}"
+                    surface.noted.append((line, hold))
+                kept.append(proposed)
+            else:
+                self._not_proposed(surface, f"{name}|{current}", choice, hold, latest)
+        return kept
+
+    def _not_proposed(
+        self,
+        surface: Surface,
+        head: str,
+        choice: lib.ReleaseChoice,
+        hold: lib.Hold | None,
+        latest: str,
+    ) -> None:
+        """A pin with nothing to propose: cooling down, held, or (an inconsistent answer) incomplete.
+
+        ``head`` is the row's fields up to and including ``current``.
+        """
+        if choice.newest:
+            say(
+                f"  {surface.title}: {head.replace('|', ' ')} -> {choice.newest} is cooling down "
+                f"({choice.newest_age} day(s) old)"
+            )
+            surface.cooling.append(f"{head}||{choice.newest}|{choice.newest_age}")
+        elif hold is not None:
+            say(
+                f"  {surface.title}: {head.replace('|', ' ')} -> {choice.held[0]} is held ({hold.version})"
+            )
+            surface.held.append((f"{head}|{choice.held[0]}||", hold))
+        else:
+            self.incomplete(
+                f"{surface.title}: the registry lists no release newer than {head.replace('|', ' ')} up to {latest}."
+            )
+
+    def pypi_page(self, name: str) -> lib.Completed:
+        """One project's JSON Simple API page, read once per scan (a page that failed is read again)."""
+        key = lib.pep503(name)
+        page = self.pypi_pages.get(key)
+        if page is None:
+            page = lib.pypi_simple_page(name)
+            if page.ok:
+                self.pypi_pages[key] = page
+        return page
+
+    def release_choice(
+        self,
+        title: str,
+        subject: str,
+        current: str,
+        latest: str,
+        releases: dict[str, datetime.datetime | None] | None,
+        failure: str,
+    ) -> tuple[lib.ReleaseChoice, lib.Hold | None]:
+        """The release the cooldown and the registry holds leave one pin, and the hold it met.
+
+        Releases a list could not be read for, or that it dates no release of,
+        are an incomplete lookup; the pin's newest release is then proposed
+        unchecked, unless a hold covers it.
+        """
+        holds = [hold for hold in self.registry_holds(title) if hold.subject == subject]
+
+        def covered(version: str) -> bool:
+            return any(hold.covers(version) for hold in holds)
+
+        choice = lib.ReleaseChoice(undated=(latest,))
+        if releases is None:
+            self.incomplete(failure)
+        else:
+            choice = lib.choose_release(
+                current,
+                latest,
+                releases,
+                now=datetime.datetime.now(datetime.UTC),
+                cooldown_days=self.cooldown_days,
+                covered=covered,
+            )
+            if choice.undated:
+                self.incomplete(
+                    f"{title}: the registry gives no release time for {subject} {', '.join(choice.undated)}."
+                )
+        if choice.undated:
+            choice = (
+                lib.ReleaseChoice(held=(latest,)) if covered(latest) else lib.ReleaseChoice(latest)
+            )
+        hold = next((hold for hold in holds if any(map(hold.covers, choice.held))), None)
+        if hold is not None:
+            self.matched_holds.add(hold)
+        return choice, hold
 
     def _build_system_lines(self) -> list[str]:
         pins = joined(lib.extract_build_system_pins("pyproject.toml"))
@@ -690,6 +1092,11 @@ class Scan:
                 key: jq_interpolate((entry or {}).get(key))
                 for key in ("name", "version", "latest_version")
             }
+            # A newer release still cooling down rides beside the proposal.
+            newest = (entry or {}).get("newest") or ""
+            age = (entry or {}).get("newest_age_days") or ""
+            fields["newer"] = f" (newest {newest} is {age} day(s) old)" if newest else ""
+            fields["cooling"] = f"{newest} ({age} day(s) old)" if newest else "—"
             lines.append(template.format(**fields))
         return lines
 
@@ -697,7 +1104,9 @@ class Scan:
 
     def npm_packages(self) -> None:
         """Exact direct pins of every repository-owned npm graph against npm's ``latest``."""
-        surface = self.surface("npm Packages", ROUTINE, "graph|package|current|latest")
+        surface = self.surface(
+            "npm Packages", ROUTINE, "package|graph|current|latest|newest|newest_age_days"
+        )
         say("", "=== Checking for outdated npm packages ===")
         dirs = joined(lib.list_npm_package_dirs("."))
         if not dirs:
@@ -722,12 +1131,38 @@ class Scan:
                     )
                     continue
                 if lib.compare_semver(version, latest) == "newer":
-                    say(f"  - {package_dir}: {name} {version} -> {latest}")
-                    surface.results.add(f"{package_dir}|{name}|{version}|{latest}")
-        if surface.count == 0:
-            say("All npm direct dependencies are up to date.")
-        else:
+                    self._npm_row(surface, package_dir, name, version, latest)
+        if surface.count:
             say(f"Found {surface.count} outdated npm package pin(s) across the owned graphs")
+        elif surface.cooling or surface.held:
+            say(f"No npm pin to bump this month ({', '.join(self.hold_counts(surface))}).")
+        else:
+            say("All npm direct dependencies are up to date.")
+
+    def _npm_row(
+        self, surface: Surface, package_dir: str, name: str, version: str, latest: str
+    ) -> None:
+        """One pin behind npm's ``latest``: the release the cooldown and the holds leave it, if any."""
+        document = lib.npm_packument(name)
+        releases = lib.npm_release_times(document.stdout) if document.ok else None
+        choice, hold = self.release_choice(
+            "npm Packages",
+            name,
+            version,
+            latest,
+            releases,
+            f"npm release-time lookup failed for {name} (registry.npmjs.org).",
+        )
+        if not choice.proposal:
+            self._not_proposed(surface, f"{name}|{package_dir}|{version}", choice, hold, latest)
+            return
+        age = str(choice.newest_age) if choice.newest else ""
+        newer = f" (newest {choice.newest} is {age} day(s) old)" if choice.newest else ""
+        say(f"  - {package_dir}: {name} {version} -> {choice.proposal}{newer}")
+        line = f"{name}|{package_dir}|{version}|{choice.proposal}|{choice.newest}|{age}"
+        surface.results.add(line)
+        if hold is not None:
+            surface.noted.append((line, hold))
 
     # -- Docker images -------------------------------------------------------
 
@@ -1038,7 +1473,7 @@ class Scan:
             return
         direct = set(lib.extract_direct_python_deps("pyproject.toml"))
         for name, version, parents in pins:
-            page = lib.pypi_simple_page(name)
+            page = self.pypi_page(name)
             status = lib.pypi_release_status(page.stdout, version) if page.ok else None
             if status is None:
                 self.incomplete(f"PyPI project status lookup failed for {name}.")
@@ -1107,8 +1542,14 @@ class Scan:
     # -- EKS add-ons -----------------------------------------------------------
 
     def eks_addons(self) -> None:
-        """Each pinned EKS add-on build against the newest for cdk.json's minor (AWS credentials)."""
-        surface = self.surface("EKS Add-ons", ROUTINE, "addon|current|latest")
+        """Each pinned EKS add-on build against the newest for cdk.json's minor that every checked Region publishes (AWS credentials).
+
+        The Regions are :data:`EKS_ADDON_REGIONS`. A newer build only some of
+        them list is noted on the row (or, with no row, in the log), and a pin
+        some Region does not publish is drift towards the newest build they
+        all list, because CreateAddon fails in that Region.
+        """
+        surface = self.surface("EKS Add-ons", ROUTINE, "addon|current|latest|note")
         say("", "=== Checking EKS add-on versions ===")
         k8s_version = lib.extract_k8s_version("")
         if not self.aws_credentials():
@@ -1124,15 +1565,21 @@ class Scan:
         for name, current in (lib.read_fields(line, 2) for line in lib.herestring_lines(addons)):
             if not name:
                 continue
-            latest = _newest_addon_build(name, k8s_version)
-            if not _EKS_BUILD.fullmatch(latest):
+            builds, failed = addon_builds(name, k8s_version)
+            if builds is None:
                 self.skip(
-                    surface, f"EKS add-on lookup failed or returned an invalid version for {name}."
+                    surface,
+                    f"EKS add-on lookup failed or returned an invalid version for {name} in {failed}.",
                 )
                 break
-            if current != latest:
-                say(f"  - {name}: {current} -> {latest}")
-                surface.results.add(f"{name}|{current}|{latest}")
+            drift = builds.drift(current)
+            if drift is None:
+                if builds.note():
+                    say(f"  {name}: {current} stays; {builds.note()}")
+                continue
+            latest, note = drift
+            say(f"  - {name}: {current} -> {latest}" + (f" ({note})" if note else ""))
+            surface.results.add(f"{name}|{current}|{latest}|{note}")
 
     # -- EKS Kubernetes version ----------------------------------------------
 
@@ -1151,7 +1598,7 @@ class Scan:
         ``ssm:GetParametersByPath``.
         """
         surface = self.surface(
-            "EKS Kubernetes Version", ACT_SOON, "pin|current|latest|standard_support_ends"
+            "EKS Kubernetes Version", ACT_SOON, "pin|current|latest|standard_support_ends|note"
         )
         say("", "=== Checking EKS Kubernetes version ===")
         if not self.aws_credentials():
@@ -1218,17 +1665,20 @@ class Scan:
                     f"kube-proxy@{minor}|{build}|retire (EKS {minor} is out of standard support)|ended"
                 )
                 continue
-            latest = _newest_addon_build("kube-proxy", minor)
-            if not _EKS_BUILD.fullmatch(latest):
+            builds, failed = addon_builds("kube-proxy", minor)
+            if builds is None:
                 self.incomplete(
-                    f"kube-proxy add-on lookup for EKS {minor} failed or returned an invalid version."
+                    f"kube-proxy add-on lookup for EKS {minor} in {failed} failed or returned an invalid version."
                 )
                 continue
-            if build != latest:
-                say(f"  - kube-proxy@{minor}: {build} -> {latest}")
-                surface.results.add(
-                    f"kube-proxy@{minor}|{build}|{latest}|{lib.eks_minor_support_end(versions_json, minor)}"
-                )
+            drift = builds.drift(build)
+            if drift is None:
+                continue
+            latest, note = drift
+            say(f"  - kube-proxy@{minor}: {build} -> {latest}" + (f" ({note})" if note else ""))
+            surface.results.add(
+                f"kube-proxy@{minor}|{build}|{latest}|{lib.eks_minor_support_end(versions_json, minor)}|{note}"
+            )
 
     def _hyperpod_minor(
         self, surface: Surface, versions_json: str, current: str, kube_proxy_pins: str
@@ -1262,15 +1712,15 @@ class Scan:
             return
         pinned = re.compile("^" + newest + r"\|")
         if not any(pinned.search(line) for line in lib.herestring_lines(kube_proxy_pins)):
-            build = _newest_addon_build("kube-proxy", newest)
-            if not _EKS_BUILD.fullmatch(build):
-                build = "unknown"
+            builds, _ = addon_builds("kube-proxy", newest)
+            build = (builds.common if builds else "") or "unknown"
+            note = builds.note() if builds else ""
             say(
                 f"  - kube-proxy@{newest}: no pin for the newest minor HyperPod supports; add {build} to EKS_ADDON_KUBE_PROXY_BY_MINOR"
             )
             surface.results.add(
                 f"kube-proxy@{newest}|missing (the newest minor HyperPod supports)|{build}|"
-                f"{lib.eks_minor_support_end(versions_json, newest)}"
+                f"{lib.eks_minor_support_end(versions_json, newest)}|{note}"
             )
         self._mixed_compute_rows(surface, versions_json, newest)
 
@@ -1286,38 +1736,42 @@ class Scan:
         for addon, pin in (lib.read_fields(line, 2) for line in lib.herestring_lines(addons)):
             if addon not in ("vpc-cni", "coredns"):
                 continue
-            listed = lib.run_tool(
-                [
-                    "aws", "eks", "describe-addon-versions",
-                    "--addon-name", addon,
-                    "--kubernetes-version", minor,
-                    "--query", "addons[0].addonVersions[].addonVersion",
-                    "--output", "text",
-                ]
-            )  # fmt: skip
-            published = lib.herestring_lines(
-                lib.captured(listed.stdout.replace("\t", "\n")) if listed.ok else ""
-            )
-            builds = [line for line in published if _EKS_BUILD.fullmatch(line)]
-            if not builds:
+            builds, failed = addon_builds(addon, minor)
+            if builds is None:
                 self.incomplete(
-                    f"{addon} add-on lookup for EKS {minor} (the newest minor HyperPod supports) failed or returned no versions."
+                    f"{addon} add-on lookup for EKS {minor} (the newest minor HyperPod supports) in {failed} failed or returned no versions."
                 )
                 continue
-            if pin not in published:
-                say(
-                    f"  - {addon}@{minor}: {pin} is not published for EKS {minor}, the newest minor HyperPod supports; that minor's newest is {builds[0]}"
-                )
-                surface.results.add(
-                    f"{addon}@{minor}|{pin}|not published for EKS {minor} (the newest minor HyperPod supports); "
-                    f"that minor's newest is {builds[0]}|{lib.eks_minor_support_end(versions_json, minor)}"
-                )
+            lacking = builds.lacking(pin)
+            if not lacking:
+                continue
+            where = regions_text(lacking)
+            newest = builds.common or "none"
+            say(
+                f"  - {addon}@{minor}: {pin} is not published for EKS {minor}, the newest minor HyperPod supports, in {where};"
+                f" the newest build every checked Region publishes for that minor is {newest}"
+            )
+            surface.results.add(
+                f"{addon}@{minor}|{pin}|not published for EKS {minor} (the newest minor HyperPod supports) in {where}; "
+                f"the newest build every checked Region publishes for it is {newest}|"
+                f"{lib.eks_minor_support_end(versions_json, minor)}|{builds.note()}"
+            )
 
     # -- Aurora, Valkey, Region coordinates, EMR -----------------------------
 
     def aurora(self) -> None:
-        """``AURORA_POSTGRES_VERSION`` against the newest engine of its major line (AWS credentials)."""
-        surface = self.surface("Aurora PostgreSQL Engine", ROUTINE, "engine|current|latest")
+        """``AURORA_POSTGRES_VERSION`` against the newest minor of its major line the toolchain accepts (AWS credentials).
+
+        RDS can list a minor before cfn-lint at ``CFN_LINT_VERSION`` (E3690,
+        which ``unit:cdk:partitions`` runs) and the template validation of the
+        locked aws-cdk-lib (``CloudFormation-Validate::E9006``) accept it, and
+        proposing it then fails CI. So the row offers the newest minor all
+        three accept, and a newer one only RDS lists is held by the toolchain:
+        reported in the held table with what blocks it, never as drift. A
+        toolchain list that cannot be read is an incomplete lookup, and the
+        row then says it was not checked.
+        """
+        surface = self.surface("Aurora PostgreSQL Engine", ROUTINE, "engine|current|latest|action")
         say("", "=== Checking Aurora PostgreSQL engine versions ===")
         if not self.aws_credentials():
             self.skip(
@@ -1342,20 +1796,151 @@ class Scan:
                     "--output", "text",
                 ]
             )  # fmt: skip
-            latest = (
-                lib.newest_by_version(lib.text_lines(listed.stdout.replace("\t", "\n")))
-                if listed.ok
-                else ""
-            )
+            offered = lib.text_lines(listed.stdout.replace("\t", "\n")) if listed.ok else []
+            latest = lib.newest_by_version(offered)
             if not re.fullmatch(r"[0-9]+\.[0-9]+(\.[0-9]+)?", latest):
                 self.skip(
                     surface,
                     f"Aurora PostgreSQL engine lookup failed or returned an invalid version for major {major}.",
                 )
                 break
-            if current != latest:
-                say(f"  - aurora-postgresql: {current} -> {latest}")
-                surface.results.add(f"aurora-postgresql|{current}|{latest}")
+            if current == latest:
+                continue
+            if lib.compare_semver(current, latest) != "newer":
+                say(f"  - aurora-postgresql: {current} -> {latest} (RDS no longer lists the pin)")
+                surface.results.add(
+                    f"aurora-postgresql|{current}|{latest}|RDS no longer lists the pin; "
+                    f"{latest} is the newest {major}.x minor it lists"
+                )
+                continue
+            newer = [
+                version
+                for version in lib.sort_v(offered)
+                if re.fullmatch(r"[0-9]+\.[0-9]+(\.[0-9]+)?", version)
+                and lib.compare_semver(current, version) == "newer"
+            ]
+            self._aurora_toolchain(surface, current, newer)
+
+    def _aurora_toolchain(self, surface: Surface, current: str, newer: list[str]) -> None:
+        """The newest of ``newer`` (ascending) both linters accept, as drift; a newer one only RDS lists, as held."""
+        pin = self._env_pin("CFN_LINT_VERSION")
+        cfn = lib.cfn_lint_engine_versions(pin) if pin else None
+        if cfn is None:
+            self.incomplete(
+                f"Could not read the Aurora PostgreSQL engine versions cfn-lint {pin or '(CFN_LINT_VERSION)'}"
+                f" accepts ({lib.CFN_LINT_ENGINE_VERSIONS})."
+            )
+        cdk_lib, cdk = self._cdk_lib_engine_versions()
+        newest = newer[-1]
+        if cfn is None or cdk is None:
+            say(f"  - aurora-postgresql: {current} -> {newest} (not checked against the toolchain)")
+            surface.results.add(
+                f"aurora-postgresql|{current}|{newest}|not checked against cfn-lint and aws-cdk-lib:"
+                " a list could not be read (see the incomplete lookups)"
+            )
+            return
+        accepted = [version for version in newer if version in cfn and version in cdk]
+        if accepted:
+            say(f"  - aurora-postgresql: {current} -> {accepted[-1]}")
+            surface.results.add(
+                f"aurora-postgresql|{current}|{accepted[-1]}|cfn-lint {pin} and aws-cdk-lib {cdk_lib} accept it"
+            )
+        if newest in cfn and newest in cdk:
+            return
+        blockers: list[str] = []
+        clears: list[str] = []
+        if newest not in cfn:
+            first = self._first_cfn_lint_listing(pin, newest)
+            blocker = f"cfn-lint {pin} (CFN_LINT_VERSION) does not list {newest}"
+            if first:
+                blocker += f"; {first} is the first cfn-lint release that does"
+                clears.append(f"move CFN_LINT_VERSION to {first.removeprefix('v')} with the bump")
+            elif first == "":
+                blocker += "; no cfn-lint release lists it yet"
+                clears.append("move CFN_LINT_VERSION to the first cfn-lint release that lists it")
+            blockers.append(blocker)
+        if newest not in cdk:
+            blockers.append(
+                f"aws-cdk-lib {cdk_lib}, the locked release, rejects it at synth (CloudFormation-Validate::E9006)"
+            )
+            clears.append("take the first aws-cdk-lib release whose template validation lists it")
+        reason = "; ".join(blockers) + "."
+        hold = lib.Hold(
+            "Aurora PostgreSQL Engine",
+            "aurora-postgresql",
+            newest,
+            reason,
+            "Take it once cfn-lint at CFN_LINT_VERSION and the locked aws-cdk-lib both list it"
+            + (f": {'; '.join(clears)}." if clears else "."),
+            source="toolchain",
+        )
+        say(
+            f"  Aurora PostgreSQL Engine: aurora-postgresql {newest} is held by the toolchain: {reason}"
+        )
+        surface.held.append(
+            (f"aurora-postgresql|{current}|{newest}|held by the toolchain: {reason}", hold)
+        )
+
+    def _first_cfn_lint_listing(self, pin: str, version: str) -> str | None:
+        """The oldest of cfn-lint's newest releases past ``pin`` that lists ``version``.
+
+        "" when none of them does, None when a lookup failed (recorded).
+        """
+        tags = lib.cfn_lint_release_tags()
+        if tags is None:
+            self.incomplete(
+                f"cfn-lint release list lookup failed ({lib.CFN_LINT_REPOSITORY}){lib.github_api_failure_hint()}."
+            )
+            return None
+        for tag in reversed(tags):
+            if lib.compare_semver(pin, tag) != "newer":
+                continue
+            listed = lib.cfn_lint_engine_versions(tag)
+            if listed is None:
+                self.incomplete(
+                    f"Could not read the Aurora PostgreSQL engine versions cfn-lint {tag} accepts"
+                    f" ({lib.CFN_LINT_ENGINE_VERSIONS})."
+                )
+                return None
+            if version in listed:
+                return tag
+        return ""
+
+    def _cdk_lib_engine_versions(self) -> tuple[str, list[str] | None]:
+        """The aws-cdk-lib ``python3`` has, and the engine versions its template validation accepts (None: unread).
+
+        The scan installed the project's pins first, so that is the locked
+        release; when requirements-lock.txt pins another one (a stale
+        environment), the read would answer for the wrong release, so it is
+        recorded as incomplete instead.
+        """
+        installed = lib.installed_aws_cdk_lib()
+        if installed is None:
+            self.incomplete(
+                "aws-cdk-lib is not installed for python3, so the engine versions its template validation accepts cannot be read."
+            )
+            return "", None
+        version, tarball = installed
+        locked = next(
+            (
+                pin
+                for name, pin, _ in lib.locked_python_pins("requirements-lock.txt")
+                if lib.pep503(name) == "aws-cdk-lib"
+            ),
+            version,
+        )
+        if locked != version:
+            self.incomplete(
+                f"python3 has aws-cdk-lib {version}, but requirements-lock.txt pins {locked}, so its template"
+                " validation's engine versions cannot be read."
+            )
+            return locked, None
+        versions = lib.cdk_validator_engine_versions(tarball)
+        if versions is None:
+            self.incomplete(
+                f"Could not read the Aurora PostgreSQL engine versions the template validation of aws-cdk-lib {version} accepts."
+            )
+        return version, versions
 
     def valkey(self) -> None:
         """``VALKEY_MAJOR_ENGINE_VERSION`` against the newest Valkey major ElastiCache offers.
@@ -1497,14 +2082,19 @@ class Scan:
     # -- Bedrock defaults ------------------------------------------------------
 
     def bedrock_models(self) -> None:
-        """Each Bedrock model default in cdk.json against the newest release of its model family.
+        """Each Bedrock model default in cdk.json: its family's newest release and its lifecycle.
 
         The generation keys compare against system-defined inference
         profiles, the embedding keys against EMBEDDING foundation models. A
-        different tier or provider is never suggested. IAM:
-        ``bedrock:ListInferenceProfiles``, ``bedrock:ListFoundationModels``.
+        different tier or provider is never suggested. Each default's
+        foundation model (an inference profile's base model) is also read
+        for its lifecycle: one Bedrock lists as LEGACY, or no longer serves,
+        is an act-soon row with its dates. IAM: ``bedrock:ListInferenceProfiles``,
+        ``bedrock:ListFoundationModels``, ``bedrock:GetFoundationModel``.
         """
-        surface = self.surface("Bedrock Default Model", ROUTINE, "key|current|latest")
+        surface = self.surface(
+            "Bedrock Default Model", ROUTINE, "key|current|latest|lifecycle|action"
+        )
         say("", "=== Checking Bedrock default model ===")
         if not self.aws_credentials():
             self.skip(
@@ -1512,14 +2102,7 @@ class Scan:
                 "No AWS credentials available (scan needs bedrock:ListInferenceProfiles). Configure OIDC to enable.",
             )
             return
-        for leaf in (
-            "mission_default_model_id",
-            "capacity_advisor_default_model_id",
-            "claude_code_default_model_id",
-            "codex_default_model_id",
-            "opencode_default_model_id",
-            "embedding_model_id",
-        ):
+        for leaf in lib.BEDROCK_MODEL_KEYS:
             current = lib.extract_default_bedrock_model("cdk.json", leaf)
             if not current:
                 self.skip(surface, f"Could not read context.bedrock.{leaf} from cdk.json.")
@@ -1560,7 +2143,47 @@ class Scan:
             )
         elif current != latest and lib.compare_bedrock_model(current, latest) == "newer":
             say(f"  - {label}: {current} -> {latest}")
-            surface.results.add(f"context.{key}|{current}|{latest}")
+            surface.results.add(f"context.{key}|{current}|{latest}||")
+        self._bedrock_lifecycle(surface, key, label, current)
+
+    def _bedrock_lifecycle(self, surface: Surface, key: str, label: str, current: str) -> None:
+        """A default whose foundation model Bedrock lists as LEGACY, or no longer serves: act soon.
+
+        Read once per foundation model, which several defaults can share.
+        """
+        base = lib.bedrock_base_model_id(current)
+        if base not in self.bedrock_lifecycles:
+            self.bedrock_lifecycles[base] = lib.get_bedrock_model_lifecycle(base, "us-east-1")
+        lifecycle = self.bedrock_lifecycles[base]
+        if lifecycle is None:
+            self.incomplete(f"Bedrock model lifecycle lookup failed for {base} (context.{key}).")
+        elif lifecycle.status != "ACTIVE":
+            state, action = self.lifecycle_cells(lifecycle)
+            say(f"  - {label}: {current} is {state}")
+            surface.results.add(f"context.{key}|{current}||{state}|{action}")
+            surface.urgency = ACT_SOON
+
+    @staticmethod
+    def lifecycle_cells(lifecycle: lib.ModelLifecycle) -> tuple[str, str]:
+        """The Lifecycle and Action cells of a model Bedrock no longer lists as ACTIVE."""
+        if lifecycle.status == "END_OF_LIFE":
+            return (
+                "end of life: Bedrock no longer serves it",
+                "move the default to an ACTIVE model now",
+            )
+        since = f" since {lifecycle.legacy}" if lifecycle.legacy else ""
+        later = [
+            f"{what} {date}"
+            for what, date in (
+                ("public extended access, at higher prices, from", lifecycle.extended_access),
+                ("end of life", lifecycle.end_of_life),
+            )
+            if date
+        ]
+        state = lifecycle.status + since + "".join(f"; {part}" for part in later)
+        state += "" if since or later else " (Bedrock gives no dates)"
+        before = f" before {lifecycle.end_of_life}" if lifecycle.end_of_life else ""
+        return state, f"move the default to an ACTIVE model{before}"
 
     # -- AWS PCS ---------------------------------------------------------------
 
@@ -1771,11 +2394,15 @@ class Scan:
     def hyperpod_agent(self) -> None:
         """GCO's copy of the HyperPod team's health-monitoring agent chart against upstream.
 
-        Three things were copied and can drift: each DaemonSet's instance-type
-        list (a type missing from GCO's copy runs without the agent, so
-        HyperPod never sees its faults), the agent image tag, and the Regions
-        the image is published in. Public raw files: no AWS credentials, no
-        GitHub API quota.
+        The copy's DaemonSets select HyperPod nodes by GCO's ``gco.aws/accelerator``
+        label, which each instance group gets from its type's family in the
+        accelerator catalog, instead of copying upstream's instance-type lists.
+        So every type upstream's NVIDIA and Neuron DaemonSets list must have its
+        family in the catalog with the same accelerator: a type whose family is
+        missing runs the agent for nodes without accelerators, without its GPU or
+        Neuron checks. Also compared: the DaemonSets, the agent image tag, and
+        the Regions the image is published in. Public raw files: no AWS
+        credentials, no GitHub API quota.
         """
         surface = self.surface(
             "HyperPod Health Monitoring Agent", ROUTINE, "pin|current|upstream|action"
@@ -1785,14 +2412,16 @@ class Scan:
             "lambda/kubectl-applier-simple/manifests/51-hyperpod-health-monitoring-agent.yaml"
         )
         config = "gco/hyperpod_config.py"
-        nvidia = joined(lib.extract_hma_instance_types(manifest, "health-monitoring-agent"))
-        neuron = joined(
-            lib.extract_hma_instance_types(manifest, "health-monitoring-agent-non-nvidia")
-        )
+        catalog = "gco/config/accelerator_catalog.json"
+        daemonsets = lib.extract_hma_daemonsets(manifest)
+        families = lib.extract_hma_catalog_families(catalog)
         tag = lib.extract_python_string_constant("HEALTH_MONITORING_AGENT_TAG", config)
         regions = joined(lib.extract_hma_region_accounts(config))
-        if not nvidia or not neuron:
-            self.skip(surface, f"Could not read the DaemonSet instance-type lists from {manifest}.")
+        if not daemonsets:
+            self.skip(surface, f"Could not read the agent DaemonSets from {manifest}.")
+            return
+        if not families:
+            self.skip(surface, f"Could not read the accelerator families from {catalog}.")
             return
         if not tag or not regions:
             self.skip(
@@ -1811,27 +2440,20 @@ class Scan:
                 return
             files.append(text)
         template, chart_values, helpers, readme = files
-        upstream_nvidia = joined(
-            lib.hma_instance_types(template, "health-monitoring-agent", chart_values)
-        )
-        upstream_neuron = joined(
-            lib.hma_instance_types(template, "health-monitoring-agent-non-nvidia", chart_values)
-        )
+        upstream_types = {
+            daemonset: lib.hma_instance_types(template, daemonset, chart_values)
+            for daemonset in lib.HMA_ACCELERATED_DAEMONSETS
+        }
         upstream_tag = lib.hma_default_tag(helpers)
         upstream_regions = joined(lib.hma_readme_regions(readme))
-        if not (upstream_nvidia and upstream_neuron and upstream_tag and upstream_regions):
+        if not (all(upstream_types.values()) and upstream_tag and upstream_regions):
             self.skip(
                 surface,
                 "The HyperPod chart answered without its instance-type lists, default image tag or Region list (the chart layout changed).",
             )
             return
-        self._daemonset_drift(
-            surface, lib.extract_hma_daemonsets(manifest), lib.hma_daemonsets(template)
-        )
-        self._instance_type_drift(surface, "health-monitoring-agent", nvidia, upstream_nvidia)
-        self._instance_type_drift(
-            surface, "health-monitoring-agent-non-nvidia", neuron, upstream_neuron
-        )
+        self._daemonset_drift(surface, daemonsets, lib.hma_daemonsets(template))
+        self._accelerator_drift(surface, catalog, families, upstream_types)
         if tag != upstream_tag:
             say(f"  - HEALTH_MONITORING_AGENT_TAG: {tag} -> {upstream_tag}")
             # A release can need template changes as well as its tag.
@@ -1861,27 +2483,39 @@ class Scan:
         )
 
     @staticmethod
-    def _instance_type_drift(surface: Surface, daemonset: str, ours: str, upstream: str) -> None:
-        """One row per DaemonSet whose list differs from upstream; the lists compare as sets."""
-        our_types = set(lib.herestring_lines(ours))
-        upstream_types = set(lib.herestring_lines(upstream))
-        added = " ".join(sorted(upstream_types - our_types))
-        removed = " ".join(sorted(our_types - upstream_types))
-        if not added and not removed:
-            return
-        actions = []
-        if added:
-            actions.append("add " + added.replace(" ", ", "))
-        if removed:
-            actions.append("remove " + removed.replace(" ", ", "))
-        action = "; ".join(actions)
-        ours_count = sum(1 for line in lib.herestring_lines(ours) if line)
-        upstream_count = sum(1 for line in lib.herestring_lines(upstream) if line)
-        say(f"  - {daemonset} instance types: {ours_count} -> {upstream_count} ({action})")
-        surface.results.add(
-            f"{daemonset} nodeAffinity (51-hyperpod-health-monitoring-agent.yaml)|{ours_count} instance types|"
-            f"{upstream_count} instance types|{action}"
-        )
+    def _accelerator_drift(
+        surface: Surface, catalog: str, families: dict[str, str], upstream: dict[str, list[str]]
+    ) -> None:
+        """A row per upstream type whose family the catalog lacks or gives another accelerator.
+
+        Only the types upstream lists matter: a catalog family upstream lists
+        no type of is GCO knowing it first, and the order of a list is not
+        drift.
+        """
+        for daemonset, accelerator in lib.HMA_ACCELERATED_DAEMONSETS.items():
+            for instance_type in upstream.get(daemonset, []):
+                family = lib.hma_instance_family(instance_type)
+                ours = families.get(family, "")
+                if ours == accelerator:
+                    continue
+                if ours:
+                    say(
+                        f"  - {instance_type} ({daemonset}): family {family} is {ours} in {catalog}"
+                    )
+                    current = ours
+                    action = (
+                        "check the family against EC2 (scripts/accelerator_catalog.py "
+                        f"check-online) and correct {catalog} or report upstream's list"
+                    )
+                else:
+                    say(
+                        f"  - {instance_type} ({daemonset}): family {family} missing from {catalog}"
+                    )
+                    current = "missing (labelled none)"
+                    action = f"add the family to {catalog}"
+                surface.results.add(
+                    f"{instance_type} (family {family})|{current}|{accelerator} ({daemonset})|{action}"
+                )
 
     @staticmethod
     def _region_drift(surface: Surface, config: str, ours: str, upstream: str) -> None:
@@ -2845,6 +3479,8 @@ class Scan:
             self.accelerator_catalog,
         ):
             section()
+        self.apply_holds()
+        self.dependency_holds()
         self.print_summary()
         complete = lib.dependency_scan_is_complete(
             lib.text_lines(self.reasons),
@@ -2888,47 +3524,68 @@ class Scan:
             elif surface.skip and title in COMPLETENESS_SKIPS:
                 say(f"{label}(skipped)")
             else:
-                say(f"{label}{surface.count}")
+                notes = ", ".join(self.hold_counts(surface))
+                say(f"{label}{surface.count}" + (f" ({notes})" if notes else ""))
         say(f"Incomplete lookups:       {sum(1 for reason in self.unique_reasons() if reason)}")
+        say(f"Held updates:             {sum(len(s.held) for s in self.surfaces.values())}")
+        say(f"Cooling down:             {sum(len(s.cooling) for s in self.surfaces.values())}")
 
     def findings_record(self, title: str) -> dict[str, Any]:
         """One surface record of the findings document, its rows keyed by column."""
         surface = self.surfaces[title]
+        # Held rows are not findings: they ride beside them, each with its hold.
+        extra: dict[str, Any] = {
+            "held": [
+                {**self.keyed_row(title, line), "hold": hold.record()}
+                for line, hold in surface.held
+            ]
+        }
+        if title in COOLDOWN_SURFACES:
+            extra["cooling_down"] = [self.keyed_row(title, line) for line in surface.cooling]
         if title == "Python Packages":
             findings: Any = [
                 {
                     "name": entry.get("name"),
                     "current": entry.get("version"),
                     "latest": entry.get("latest_version"),
+                    "newest": entry.get("newest", ""),
+                    "newest_age_days": entry.get("newest_age_days", ""),
+                    **({"hold": entry["hold"]} if "hold" in entry else {}),
                 }
                 for entry in (self.python_outdated or [])
                 if isinstance(entry, dict)
             ]
-        elif title == "Docker Images":
-            findings = [
-                {
-                    **row,
-                    "spellings": [row["image"]]
-                    if row["spellings"] == ""
-                    else row["spellings"].split(", "),
-                }
-                for row in lib.findings_rows(surface.keys, surface.results.records())
-            ]
         elif title == "Accelerator Catalog and NodePools":
-            return lib.findings_surface(
-                title,
-                surface.urgency,
-                surface.count,
-                surface.skip,
-                [],
-                {
-                    "offline_report_markdown": self.accelerator_offline,
-                    "online_report_markdown": self.accelerator_online,
-                },
-            )
+            extra = {
+                "offline_report_markdown": self.accelerator_offline,
+                "online_report_markdown": self.accelerator_online,
+                **extra,
+            }
+            findings = []
         else:
-            findings = lib.findings_rows(surface.keys, surface.results.records())
-        return lib.findings_surface(title, surface.urgency, surface.count, surface.skip, findings)
+            noted = dict(surface.noted)
+            findings = []
+            for line in surface.results.records():
+                row = self.keyed_row(title, line)
+                if line in noted:
+                    row["hold"] = noted[line].record()
+                findings.append(row)
+        return lib.findings_surface(
+            title, surface.urgency, surface.count, surface.skip, findings, extra
+        )
+
+    def keyed_row(self, title: str, line: str) -> dict[str, Any]:
+        """One result row keyed by its surface's columns, as the findings document has it.
+
+        A Docker Images row's ``spellings`` is the list of every spelling the
+        tree uses for the image.
+        """
+        row: dict[str, Any] = lib.findings_rows(self.surfaces[title].keys, [line])[0]
+        if title == "Docker Images":
+            row["spellings"] = (
+                [row["image"]] if row["spellings"] == "" else row["spellings"].split(", ")
+            )
+        return row
 
     def all_clear(self, complete: bool, findings_path: Path) -> None:
         """No drift: say so (or that the scan is incomplete), with every skip named."""
@@ -2942,15 +3599,26 @@ class Scan:
         if self.reasons:
             notes.append(f"Incomplete checks: {self.joined_reasons()}")
         skip_notes = "; ".join(notes)
+        held = sum(len(surface.held) for surface in self.surfaces.values())
+        cooling = sum(len(surface.cooling) for surface in self.surfaces.values())
         message = (
             "All dependencies are up to date."
             if complete
             else "No drift was found in completed checks, but the scan is incomplete."
         )
+        apart = [f"{held} held update(s)"] if held else []
+        apart += [f"{cooling} release(s) cooling down"] if cooling else []
+        if complete and apart:
+            message = f"All dependencies are up to date, apart from {' and '.join(apart)}."
         say(message)
         summary = f"# Dependency Update Report\n\n{message}\n"
         if skip_notes:
             summary += f"\n_Incomplete or skipped checks: {skip_notes}_\n"
+        # The rolling issue closes on a run like this one, so the held rows
+        # are named where the run is read: the job summary.
+        held_section = self.held_section() + self.cooling_section()
+        if held_section:
+            summary += f"\n{held_section}"
         append_output("GITHUB_STEP_SUMMARY", summary)
         append_output(
             "GITHUB_OUTPUT",
@@ -3003,23 +3671,112 @@ class Scan:
         for title, render in self.section_renderers():
             if self.surfaces[title].count > 0:
                 text += render()
+        text += self.held_section() + self.cooling_section()
         text += "\n".join([*self.skipped_block(), *self.action_required(findings_path)]) + "\n"
         return text
+
+    def held_section(self) -> str:
+        """``## Held Updates``: each row a hold covers, then the drift rows that sit beside one; "" for none."""
+        held = [
+            (title, line, hold)
+            for title in REPORT_ORDER
+            for line, hold in self.surfaces[title].held
+        ]
+        noted = [
+            (title, line, hold)
+            for title in REPORT_ORDER
+            for line, hold in self.surfaces[title].noted
+        ]
+        if not held and not noted:
+            return ""
+        lines = [
+            "## Held Updates",
+            "",
+            "Newer versions the scan found and does not count as drift, because a hold",
+            "covers them: a deliberate hold from `.github/config/dependency-holds.yaml`,",
+            "which applies until its review date, or a version the pinned toolchain",
+            "rejects, which the scan re-checks on every run. When a hold's reason has",
+            "cleared, take the bump and remove the hold; to keep one past its review",
+            "date, extend `review_by` with fresh evidence.",
+            "",
+        ]
+        if held:
+            rows = [self._held_row(title, line, hold) for title, line, hold in held]
+            header = "Surface|Subject|Current|Held version|Reason|Review by"
+            lines += [*emit_md_table(header, rows), ""]
+        for title, line, hold in noted:
+            row = self.keyed_row(title, line)
+            columns = list(row)
+            free = ", ".join(
+                row[name]
+                for name in columns
+                if name in OFFER_COLUMNS and row[name] and not hold.covers(row[name])
+            )
+            lines.append(
+                f"- {title} `{row[columns[0]]}`: {hold.version} is held, but the row also offers"
+                f" {free}, which no hold covers, so it stays in its section above."
+            )
+        if noted:
+            lines.append("")
+        return "\n".join(lines) + "\n"
+
+    def cooling_section(self) -> str:
+        """``## Cooling Down``: pins whose newer releases are all younger than the cooldown; "" for none."""
+        rows = []
+        for title in COOLDOWN_SURFACES:
+            for line in self.surfaces[title].cooling:
+                row = self.keyed_row(title, line)
+                package = row[next(iter(row))]
+                where = f" (`{row['graph']}`)" if "graph" in row else ""
+                rows.append(
+                    f"{title}|`{package}`{where}|{row['current']}|{row['newest']}|{row['newest_age_days']}"
+                )
+        if not rows:
+            return ""
+        lines = [
+            "## Cooling Down",
+            "",
+            f"Newer releases younger than the {self.cooldown_days}-day cooldown",
+            "(`DEPS_SCAN_COOLDOWN_DAYS`, Dependabot's `cooldown` in `.github/dependabot.yml`),",
+            "so not proposed yet and not counted as drift: a release that turns out broken",
+            "or compromised is usually pulled within days. A later scan proposes each one",
+            "once it is old enough; take one sooner only for a fix you need now.",
+            "",
+            *emit_md_table("Surface|Package|Current|Newest|Age (days)", rows),
+            "",
+        ]
+        return "\n".join(lines) + "\n"
+
+    def _held_row(self, title: str, line: str, hold: lib.Hold) -> str:
+        """One row of the held table: surface, subject, current, held version, reason, review date."""
+        row = self.keyed_row(title, line)
+        columns = list(row)
+        offered = ", ".join(row[name] for name in columns if name in OFFER_COLUMNS and row[name])
+        reason = f"{hold.reason} {hold.clears_when}"
+        if hold.docs:
+            reason += f" See [{hold.docs}](../blob/main/{hold.docs})."
+        return (
+            f"{title}|`{row[columns[0]]}`|{row['current']}|{hold.version} (offered: {offered})|"
+            f"{lib.row_text(reason, 600)}|{hold.review_by or 're-checked on every run'}"
+        )
 
     def summary_row(self, title: str, complete: bool) -> str:
         """One row of the top-of-report table; a surface with drift links to its section."""
         surface = self.surfaces[title]
         label, urgency, shown = "up to date", "—", title
+        notes = ", ".join(self.hold_counts(surface))
         if surface.skip:
             label = "skipped"
         elif surface.count > 0:
             label, urgency, shown = (
-                f"{surface.count} update(s)",
+                f"{surface.count} update(s)" + (f", {notes}" if notes else ""),
                 surface.urgency,
                 f"[{title}](#{md_anchor(title)})",
             )
         elif not complete:
-            label = "no drift found (incomplete scan)"
+            label = "no drift found (incomplete scan)" + (f", {notes}" if notes else "")
+        elif notes:
+            label = notes
         return f"| {shown} | {label} | {urgency} |"
 
     def section_renderers(self) -> list[tuple[str, Callable[[], str]]]:
@@ -3030,22 +3787,9 @@ class Scan:
             ("Docker Images", self.md_docker),
             ("Helm Charts", self.md_helm),
             ("Deprecated Packages", self.md_deprecated),
-            (
-                "EKS Add-ons",
-                lambda: _table_section(
-                    "EKS Add-ons", [], "Add-on|Current|Latest", self.rows("EKS Add-ons")
-                ),
-            ),
+            ("EKS Add-ons", self.md_eks_addons),
             ("EKS Kubernetes Version", self.md_eks_kubernetes),
-            (
-                "Aurora PostgreSQL Engine",
-                lambda: _table_section(
-                    "Aurora PostgreSQL Engine",
-                    [],
-                    "Engine|Current|Latest",
-                    self.rows("Aurora PostgreSQL Engine"),
-                ),
-            ),
+            ("Aurora PostgreSQL Engine", self.md_aurora),
             ("ElastiCache Valkey Engine", self.md_valkey),
             ("Dashboard Region Coordinates", self.md_region_coordinates),
             (
@@ -3071,6 +3815,7 @@ class Scan:
             ("Version Consistency", self.md_consistency),
             ("Base-image Security Epochs", self.md_epochs),
             ("Suppression Expiries", self.md_suppressions),
+            ("Dependency Holds", self.md_dependency_holds),
             (
                 "Lockfile Freshness",
                 lambda: _table_section(
@@ -3102,10 +3847,14 @@ class Scan:
             "is excluded — those versions are controlled by upstream pins and bumping",
             "them ourselves either no-ops or breaks the resolver).",
             "",
-            "| Package | Current | Latest | Ref |",
-            "|---------|---------|--------|-----|",
+            "**Latest** is the newest release at least the cooldown old",
+            f"({self.cooldown_days} days, `DEPS_SCAN_COOLDOWN_DAYS`, Dependabot's `cooldown`) that",
+            "no hold covers; **Newer, cooling down** is a newer one still inside it.",
+            "",
+            "| Package | Current | Latest | Newer, cooling down | Ref |",
+            "|---------|---------|--------|---------------------|-----|",
             *self._render_outdated(
-                "| {name} | {version} | {latest_version} | [PyPI](https://pypi.org/project/{name}/) |"
+                "| {name} | {version} | {latest_version} | {cooling} | [PyPI](https://pypi.org/project/{name}/) |"
             ),
             "",
         ]
@@ -3137,8 +3886,11 @@ class Scan:
     def md_npm(self) -> str:
         rows = self.displayed(
             "npm Packages",
-            4,
-            lambda f: f"`{f[0]}`|{f[1]}|{f[2]}|{f[3]}|[npm](https://www.npmjs.com/package/{f[1]})",
+            6,
+            lambda f: (
+                f"`{f[1]}`|{f[0]}|{f[2]}|{f[3]}|{f'{f[4]} ({f[5]} day(s) old)' if f[4] else '—'}|"
+                f"[npm](https://www.npmjs.com/package/{f[0]})"
+            ),
         )
         return _table_section(
             "npm Packages",
@@ -3146,10 +3898,11 @@ class Scan:
                 "Exact direct pins in every repository-owned `package.json` (the root",
                 "tooling graph and `lambda/inference-streaming-proxy`), compared against",
                 "each package's `latest` dist-tag. Transitives are excluded — those are",
-                "controlled by the lockfiles. Bump the pin, then regenerate the graph's",
-                "`package-lock.json` with the pinned npm.",
+                "controlled by the lockfiles. **Latest** is the newest release at least the",
+                f"cooldown old ({self.cooldown_days} days) that no hold covers. Bump the pin, then",
+                "regenerate the graph's `package-lock.json` with the pinned npm.",
             ],
-            "Graph|Package|Current|Latest|Ref",
+            "Graph|Package|Current|Latest|Newer, cooling down|Ref",
             rows,
         )
 
@@ -3181,9 +3934,23 @@ class Scan:
         )
         return _table_section("Helm Charts", [], "Chart|Name|Current|Latest|Ref", rows)
 
+    def md_eks_addons(self) -> str:
+        return _table_section(
+            "EKS Add-ons",
+            [
+                "**Latest** is the newest build EKS publishes for the `cdk.json` minor in every",
+                f"checked Region ({', '.join(EKS_ADDON_REGIONS)}): EKS rolls a build out Region",
+                "by Region, and `CreateAddon` fails in a Region that does not publish the pin.",
+                "**Note** names a newer build only some Regions publish so far, or the Regions",
+                "that do not publish the pin.",
+            ],
+            "Add-on|Current|Latest|Note",
+            self.rows("EKS Add-ons"),
+        )
+
     def md_eks_kubernetes(self) -> str:
         rows = self.displayed(
-            "EKS Kubernetes Version", 4, lambda f: f"`{f[0]}`|{f[1]}|{f[2]}|{f[3]}"
+            "EKS Kubernetes Version", 5, lambda f: f"`{f[0]}`|{f[1]}|{f[2]}|{f[3]}|{f[4]}"
         )
         return _table_section(
             "EKS Kubernetes Version",
@@ -3198,10 +3965,28 @@ class Scan:
                 "(add it). A `vpc-cni@<minor>` or `coredns@<minor>` row is a single pin",
                 "(`EKS_ADDON_VPC_CNI`, `EKS_ADDON_COREDNS`) that EKS does not publish for",
                 "the minor a Region with HyperPod on runs; pick a build both minors",
-                "publish. See `docs/MAINTENANCE.md`.",
+                "publish. Every build is looked up in each checked Region",
+                f"({', '.join(EKS_ADDON_REGIONS)}), and a build proposed is one all of them",
+                "publish; **Note** names a newer build only some publish so far. See",
+                "`docs/MAINTENANCE.md`.",
             ],
-            "Pin|Current|Latest (standard support)|Std support ends",
+            "Pin|Current|Latest (standard support)|Std support ends|Note",
             rows,
+        )
+
+    def md_aurora(self) -> str:
+        return _table_section(
+            "Aurora PostgreSQL Engine",
+            [
+                "`AURORA_POSTGRES_VERSION` (`gco/stacks/constants.py`) is behind the newest minor",
+                "of its major line that RDS lists and the toolchain accepts: cfn-lint at",
+                "`CFN_LINT_VERSION` (`.github/workflows/unit-tests.yml`, E3690) and the template",
+                "validation of the locked aws-cdk-lib (`CloudFormation-Validate::E9006`). A newer",
+                "minor only RDS lists would fail CI, so it is held by the toolchain and listed",
+                "under **Held Updates** with what blocks it.",
+            ],
+            "Engine|Current|Latest|Action",
+            self.rows("Aurora PostgreSQL Engine"),
         )
 
     def md_valkey(self) -> str:
@@ -3239,7 +4024,12 @@ class Scan:
             "Bedrock Default Model",
             [
                 "A Bedrock model default configured in `cdk.json` is behind a newer",
-                "release in the same model family. For",
+                "release in the same model family (a **Latest** row), or Bedrock lists",
+                "the foundation model it calls as LEGACY or no longer serves it (a",
+                "**Lifecycle** row, act soon; an inference profile is read as the model",
+                "it routes to). A LEGACY model still answers until its end of life,",
+                "possibly at higher prices from its public extended access date; move",
+                "the default to an ACTIVE model before then. For",
                 "`bedrock.mission_default_model_id`, `bedrock.codex_default_model_id`",
                 "and `bedrock.opencode_default_model_id`, update the value and",
                 "re-capture the matching scaffold fixture",
@@ -3252,7 +4042,7 @@ class Scan:
                 "re-embed (for the vector store, re-ingest the corpus) or segregate",
                 "existing data before adopting the newer model.",
             ],
-            "Configuration key|Current|Latest",
+            "Configuration key|Current|Latest|Lifecycle|Action",
             self.rows("Bedrock Default Model"),
         )
 
@@ -3300,16 +4090,20 @@ class Scan:
                 "GCO installs the HyperPod health-monitoring agent from a copy of the",
                 "HyperPod team's chart (`aws/sagemaker-hyperpod-cli`,",
                 "`helm_chart/HyperPodHelmChart/charts/health-monitoring-agent`): the",
-                "DaemonSets and their instance-type lists in",
+                "DaemonSets in",
                 "`lambda/kubectl-applier-simple/manifests/51-hyperpod-health-monitoring-agent.yaml`,",
                 "and the agent image tag (`HEALTH_MONITORING_AGENT_TAG`) and per-Region ECR",
                 "accounts (`HEALTH_MONITORING_AGENT_ACCOUNTS`) in `gco/hyperpod_config.py`.",
-                "A type missing from a list runs without the agent, so HyperPod never sees",
-                "its faults; a new tag carries the team's detector fixes and can come with",
-                "template changes (compare the release's chart templates); a new Region is",
-                "one more place HyperPod can be enabled. Apply the action, keeping the",
-                "lists in the order upstream writes them, then re-run the live release",
-                "validation (it deploys and proves the HyperPod backend).",
+                "The DaemonSets select on GCO's `gco.aws/accelerator` node label, which",
+                "each HyperPod instance group gets from its type's family in",
+                "`gco/config/accelerator_catalog.json`, so upstream's NVIDIA and Neuron",
+                "instance-type lists are checked against the catalog: a listed type whose",
+                "family the catalog lacks runs the agent for nodes without accelerators,",
+                "without its GPU or Neuron checks. A new tag carries the team's detector",
+                "fixes and can come with template changes (compare the release's chart",
+                "templates); a new Region is one more place HyperPod can be enabled. Apply",
+                "the action, then re-run the live release validation (it deploys and",
+                "proves the HyperPod backend).",
             ],
             "Pin|Current|Upstream|Action",
             self.rows("HyperPod Health Monitoring Agent"),
@@ -3430,10 +4224,11 @@ class Scan:
         ]
         release_lines = lib.text_lines(self.surfaces["Python Release"].results.text)
         latest = lib.cut_field(release_lines[0], 3) if release_lines else ""
+        enums = self.surfaces["CDK Enum Constants"]
         enum = next(
             (
                 [*line.split("|"), "", "", ""][3]
-                for line in lib.text_lines(self.surfaces["CDK Enum Constants"].results.text)
+                for line in [*lib.text_lines(enums.results.text), *(row for row, _ in enums.held)]
                 if line.split("|")[0] == "LAMBDA_PYTHON_RUNTIME"
             ),
             "",
@@ -3555,6 +4350,20 @@ class Scan:
             rows,
         )
 
+    def md_dependency_holds(self) -> str:
+        return _table_section(
+            "Dependency Holds",
+            [
+                "Entries of `.github/config/dependency-holds.yaml` that need an edit: one",
+                "that is not a valid hold (it holds nothing until it is fixed), a hold past",
+                "its `review_by` date (it no longer applies, so its rows are drift again",
+                "above), and a hold that matched no row of a complete scan. See",
+                "[docs/MAINTENANCE.md](../blob/main/docs/MAINTENANCE.md#holding-a-dependency-back).",
+            ],
+            "Surface|Subject|Held version|Review by|Finding|Action",
+            self.rows("Dependency Holds"),
+        )
+
     def md_suppressions(self) -> str:
         rows = self.displayed(
             "Suppression Expiries", 4, lambda f: f"`{f[0]}`|`{f[1]}`|{f[2]}|{f[3]}"
@@ -3606,6 +4415,8 @@ class Scan:
             "4. Regenerate `requirements-lock.txt` if Python deps changed",
             "5. Reconcile any **Version Consistency** rows so every copy of a pin agrees",
             "6. Run tests locally to verify compatibility, then open a PR",
+            "7. To leave a row on purpose, record why in `docs/MAINTENANCE.md` and add a hold",
+            "   with a review date to `.github/config/dependency-holds.yaml`",
             "",
             "The findings below are the same report as JSON, for a script or an agent",
             "session that acts on them: `gco deps scan -o json` returns the document",

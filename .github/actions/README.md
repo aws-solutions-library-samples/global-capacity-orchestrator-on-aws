@@ -224,7 +224,7 @@ Retrying with backoff makes that class self-healing; a genuinely missing or unau
 ```yaml
 env:
   # Tag and manifest-list digest; the real value is in lint.yml.
-  SHELLCHECK_IMAGE: "koalaman/shellcheck-alpine:v0.11.0@sha256:<digest>"
+  SHELLCHECK_IMAGE: "koalaman/shellcheck-alpine:v0.12.0@sha256:<digest>"
 steps:
   - name: Pre-pull shellcheck image
     uses: ./.github/actions/docker-pull-with-retry
@@ -299,7 +299,7 @@ This action only puts the pinned binary on `PATH`; the run steps stay in the wor
 
 | Name | Default | Description |
 |------|---------|-------------|
-| `version` | `v0.76.2` | Trivy version tag. **The default is THE Trivy pin for this repository** — callers pass no version, so bumping the default bumps every workflow at once. Tracked for drift by dependency_scan.py via `extract_install_trivy_pin`. |
+| `version` | `v0.77.0` | Trivy version tag. **The default is THE Trivy pin for this repository** — callers pass no version, so bumping the default bumps every workflow at once. Tracked for drift by dependency_scan.py via `extract_install_trivy_pin`. |
 | `github-token` | `""` | Token forwarded to `setup-trivy` for the install-script checkout (authenticated API limit vs anonymous). Pass `${{ github.token }}`. |
 
 **Used by:** `security:trivy:filesystem`, `security:trivy:container-scan` (`security.yml`), and `cve-scan.yml` — all inherit the pin from the `version` default.

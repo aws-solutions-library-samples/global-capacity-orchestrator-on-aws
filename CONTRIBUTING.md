@@ -144,7 +144,7 @@ It also owns two isolated npm graphs, each with exact direct pins, a committed `
 | Image: cost monitor | Docker reads `[image-cost-monitor]` | Direct runtime roots for the cost API, report pipeline, and TLS sidecar, including uvloop + httptools for uvicorn, httpx2, and the OpenTelemetry tracing roots |
 
 HTTP clients use [`httpx2`](https://pypi.org/project/httpx2/), the maintained successor fork of `httpx` with the same API (Starlette 1.6's `TestClient` prefers it).
-The Mooncake PD proxy, which runs on the upstream vLLM image, falls back to that image's `httpx`.
+GCO does not depend on `httpx`: the Mooncake PD proxy, which runs on the endpoint's vLLM image, uses the `httpx2` that vLLM's images include from v0.30.0 on, and stops at start on an image without it.
 The four traced images carry the OpenTelemetry API and SDK, the OTLP protobuf encoder, the FastAPI and httpx instrumentations, and `protobuf`; the inference-monitor and queue-processor images do not trace and ship none of it.
 No Brotli package is installed, because no GCO client has to decode Brotli: the services GCO calls do not compress their responses with it, and the two relaying proxies (inference proxy, PD proxy) pass bytes through untouched and forward only the caller's `Accept-Encoding`.
 Every other client keeps httpx2's default `Accept-Encoding` (`gzip, deflate, zstd`); zstd decoding needs no extra package on Python 3.14, whose standard library ships `compression.zstd`.
@@ -445,7 +445,7 @@ In practice:
 - When such a module calls a function the previous release keeps in memory, pass only arguments that release's signature accepts.
 
 `python -m scripts.upgrade_validation.compat` enforces the rule.
-The `unit:cli:upgrade-compat` job runs it against the newest release tag on every push and every pull request that changes code, and the upgrade validation harness runs it before it deploys anything.
+The `unit:cli:upgrade-compat` job runs it against the newest release tag on every push and every pull request, and the upgrade validation harness runs it before it deploys anything.
 To run it locally:
 
 ```bash
@@ -708,6 +708,9 @@ the version-pin check reports that every copy agrees,
 the accelerator validator and focused tests report a current internally
 consistent catalog, and the aggregate pytest run passes at or above the coverage
 threshold. Fix any failure and re-run the full sequence before submitting.
+
+The pre-commit hooks in `.pre-commit-config.yaml` (install them once with `pre-commit install`) run Ruff, mypy, yamllint and markdownlint on each commit; CI runs the tools directly and does not depend on them.
+The linter hook's id is `ruff-check`, ruff-pre-commit's current id, since v9.0.0, so `SKIP=ruff` no longer skips the linter: skip it for one commit with `SKIP=ruff-check git commit ...`, and run it alone with `pre-commit run ruff-check`.
 
 For what to update alongside code changes, see the [Testing](#testing) and
 [Documentation](#documentation) guidance below and the
@@ -1085,11 +1088,35 @@ Tables, code blocks and headings are exempt, because they cannot be split withou
 Paragraphs already wrapped at a fixed width can stay as they are.
 Text a generator writes, between a pair of BEGIN and END marker comments or in a file whose header says it is generated, is changed in the generator's source and then regenerated.
 
-A note under [Release notes for running deployments](docs/UPGRADING.md#release-notes-for-running-deployments) opens with the release it first ships in, as `Since vX.Y.Z.` on the line under its heading.
-Until that release is tagged, write `Since the release after vX.Y.Z.` with the latest tag, and leave it: `scripts/bump_version.py` rewrites that line to `Since v<new version>.` when the release is cut.
-A note merged while a release pull request is open misses that bump and ships in that release with its line; the next bump finds the release tag after the version the line names and writes that release instead.
-It rewrites only that first line of a note, so the phrase in a note's prose stays as written.
-`tests/test_upgrade_notes_versioned.py` fails for a note without the line.
+### Release Notes for Running Deployments
+
+[Release notes for running deployments](docs/UPGRADING.md#release-notes-for-running-deployments) tells operators what a release changes on a deployment updated in place: one `###` group per release, newest first, each holding the `####` notes that release shipped.
+A change an operator of a running deployment or an upgrade will see gets a note; one only contributors see belongs in this guide or in the doc that owns its topic.
+
+To add a note, write a `####` heading under `### Unreleased`, the section's first group, and add that group at the top of the section, above the newest release's group, when it is missing.
+The note's first line, under its heading, is `Since the release after vX.Y.Z.` with the latest tag (the version in `VERSION`); leave it as it is.
+When the release is cut, `scripts/bump_version.py` rewrites that line to `Since v<new version>.` and moves the note into the new release's group, which takes the place of `### Unreleased`.
+A note merged while a release pull request is open misses that bump and ships in that release with its line; the next bump finds the release tag after the version the line names, writes that release instead and moves the note into that release's group.
+Rebase a pull request that is still open when a release ships, and change its notes' first lines to name the new `VERSION`: a note left naming the older release would be dated to the release it missed.
+The bump rewrites only a note's first line, so the phrase in a note's prose stays as written.
+
+A routine component bump gets a row, not a note: each release group can open with one `#### Component updates` table, `| Component | From | To | On the next deploy |`, with a row for each chart, EKS add-on, image or agent whose new version needs nothing from the operator.
+Its last column says what the next deploy does (which pods roll) and, in a few words with a link to the upstream release notes, any change that reaches only resources of the operator's own.
+Add the row to the table of `### Unreleased`; when the group has none, start one as its first note, `#### Component updates`, with the same first line as any other note.
+A component gets a note of its own when the operator must act before or after the deploy, can lose data or cannot roll back, will see downtime, or when a behavior of the deployment they rely on changes: an MLflow database migration, launch flags an image removes, or a changed IAM policy.
+
+`unit:cli:upgrade-compat` holds the notes to the pins a deployment runs: `.github/scripts/check_release_note_pins.py` compares the chart, EKS add-on, image, engine, runtime and model pins of the newest release with this commit's, and fails while one that changed is not named in `### Unreleased`, or on a release's pull request in the group named for `VERSION`.
+A changed or added pin is named by its new version, a removed one by its name; [.github/CI.md](.github/CI.md#release-notes-name-every-deployed-pin) lists the pins and the rules.
+Its failure names each pin it misses, with the old and new value and the file, followed by a Component updates row for each, whose last cell you complete.
+To see them before you push, check out the newest release tag in a worktree (`git worktree add --detach /tmp/release v<version>`) and run `python3 .github/scripts/check_release_note_pins.py --old-tree /tmp/release --suggest`.
+
+Never rename a note's heading once a release has shipped it: other files and published GitHub release notices link the anchor GitHub derives from the heading's text, and the bump's moves keep it.
+Link to a note or to a release's group (`docs/UPGRADING.md#v9130`), not to a Component updates table, whose anchor GitHub numbers by its place on the page.
+The contents list at the top of the guide is generated from its headings, so never edit it: `python scripts/generate_doc_indexes.py --write upgrade-notes` rewrites it, and `tests/test_docs_coverage.py` fails while it is stale.
+`tests/test_upgrade_notes_versioned.py` fails for a note without its first line, outside a group, or in another group than the one its first line names.
+
+On a major release (`X.0.0`) the bump also moves the groups of every earlier major to the top of [docs/UPGRADING_ARCHIVE.md](docs/UPGRADING_ARCHIVE.md), so the guide keeps the current major's notes, and repoints the links between the two guides to the moved headings.
+A link from any other file into the archived notes has to name `UPGRADING_ARCHIVE.md` on that release's pull request; `tests/test_markdown_links.py` names each one.
 
 ## Code Review Guidelines
 
@@ -1143,7 +1170,9 @@ including the release automation, pushes to it directly.
 3. Stage 1 (`release.yml`) bumps the version files on a `release/vX.Y.Z`
    branch, dates the upgrade notes written for the release (in
    `docs/UPGRADING.md`, a note's first line
-   `Since the release after v<latest tag>.` becomes `Since vX.Y.Z.`), opens
+   `Since the release after v<latest tag>.` becomes `Since vX.Y.Z.`, and the
+   note moves into the release's group; a major release also moves the
+   earlier majors' groups to `docs/UPGRADING_ARCHIVE.md`), opens
    a pull request titled `Release vX.Y.Z`, and dispatches the PR-gating CI
    workflows against that branch (required checks appear on the PR as those
    runs finish).
@@ -1172,7 +1201,7 @@ git checkout -b release/v1.2.3 main
 python scripts/bump_version.py patch  # or minor/major
 
 # Commit and open the PR (title must stay "Release v1.2.3")
-git add VERSION README.md gco/_version.py cli/__init__.py gco_mcp/README.md docs/ANALYTICS.md docs/UPGRADING.md
+git add VERSION README.md gco/_version.py cli/__init__.py gco_mcp/README.md docs/ANALYTICS.md docs/UPGRADING.md docs/UPGRADING_ARCHIVE.md
 git commit -m "Release v1.2.3"
 git push -u origin release/v1.2.3
 gh pr create --base main --title "Release v1.2.3" \
@@ -1223,17 +1252,20 @@ Dependency drift is tracked through three layers:
 
 #### What Gets Checked by `deps-scan`
 
-- **Python Packages**: direct dependencies resolved from `pyproject.toml` are checked against PyPI for newer versions; transitive-only drift is left to the direct package that owns it
+- **Python Packages**: direct dependencies resolved from `pyproject.toml` are checked against PyPI for newer versions; transitive-only drift is left to the direct package that owns it.
+  The proposal is the newest release at least seven days old (`DEPS_SCAN_COOLDOWN_DAYS`, Dependabot's `cooldown`), and a pin whose newer releases are all younger is listed as cooling down, not as drift; the npm direct pins follow the same rule
 - **Node/npm**: Node 26, npm, the CDK CLI, exact package pins, lockfile presence, and Dependabot coverage across every repository-owned `package.json`
 - **Version Consistency**: copies of one pin that disagree, from `.github/scripts/check_version_pins.py` (which `lint:pins:consistency` also runs on every pull request), plus the SageMaker HyperPod EKS minor against `cdk.json`
 - **Docker Images**: semver-tagged images referenced in `.github/workflows/*.yml`, K8s manifests, examples, and Helm chart values, and the default images pinned in `gco/stacks/default_images.json`
 - **Helm Charts**: from `lambda/helm-installer/charts.yaml`
 - **Deprecated Packages**: every package `requirements-lock.txt` and each owned `package-lock.json` pins, direct or transitive, against what its index says of it (a PyPI project archived, deprecated or quarantined, a yanked PyPI release, an npm version's deprecation message), and every chart in `charts.yaml` against `deprecated: true` in its newest version
-- **EKS Add-ons**: extracted from `gco/stacks/constants.py` (requires AWS credentials via OIDC; records an explicit skip otherwise)
+- **EKS Add-ons**: extracted from `gco/stacks/constants.py`, each against the newest build every checked Region publishes (us-east-1, us-east-2, us-west-2, eu-west-1, ap-northeast-1), because a pin a Region lacks fails `CreateAddon` there (requires AWS credentials via OIDC; records an explicit skip otherwise)
+- **Aurora PostgreSQL Engine**: `AURORA_POSTGRES_VERSION` against the newest minor of its major line that RDS lists and both cfn-lint at `CFN_LINT_VERSION` and the locked aws-cdk-lib's template validation accept; a newer minor only RDS lists is held by the toolchain, with the release that lists it
 - **Accelerator Catalog and NodePools**: always runs `python scripts/accelerator_catalog.py validate` offline to reject deprecated scheduling, surface newer unreferenced generations, and require exact catalog/`watch_instance_types`/`ConfigLoader` synchronization;
   with AWS credentials, compares the catalog with NVIDIA GPU and AWS Neuron instance types returned by EC2 across enabled commercial Regions
 - **Pre-commit Hooks**: `rev:` pins in `.pre-commit-config.yaml` are compared against the latest tag published by the upstream GitHub repo
 - **NVIDIA Run:ai API**: the routes and fields `gco capacity runai` reads (`gco/config/runai_api_contract.json`) are checked against every published Run:ai API reference version from the contract's minimum, plus latest (public documentation, no credentials)
+- **Dependency Holds**: a row a deliberate hold in `.github/config/dependency-holds.yaml` covers is listed under **Held Updates** instead of as drift; a hold past its `review_by` date, one that matched no row and an entry that is not a hold are findings (see [Holding a dependency back](docs/MAINTENANCE.md#holding-a-dependency-back))
 
 #### Bumping a default container image
 

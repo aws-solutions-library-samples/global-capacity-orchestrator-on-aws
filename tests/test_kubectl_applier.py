@@ -61,6 +61,7 @@ from gco.gateway_health_check_config import (
     GATEWAY_HEALTH_CHECK_TOKENS,
     render_gateway_health_check_defaults,
 )
+from gco.hyperpod_accelerators import ACCELERATOR_LABEL, ACCELERATOR_VALUES, AGENT_DAEMONSETS
 
 
 def _fully_enabled_replacements(manifests_dir: Path) -> dict[str, str]:
@@ -4021,7 +4022,7 @@ class TestQueueingCustomObjectMapConsistency:
         """Every object a {{HYPERPOD_ENABLED}} manifest applies is pruned on disable.
 
         The base key covers the aws-hyperpod namespace, the three identities'
-        RBAC and the health-monitoring agent DaemonSets; the post-Helm key
+        RBAC and the three health-monitoring agent DaemonSets; the post-Helm key
         covers the Kueue topology, which also carries the Kueue gate.
         """
         inventory = handler_module._FEATURE_RESOURCE_INVENTORY
@@ -4035,7 +4036,7 @@ class TestQueueingCustomObjectMapConsistency:
         # Workloads before their ServiceAccount, bindings before roles, the
         # fixed-name namespace last.
         kinds = [kind for _api, kind, _ns, _name in base]
-        assert kinds[:2] == ["DaemonSet", "DaemonSet"]
+        assert kinds[:3] == ["DaemonSet", "DaemonSet", "DaemonSet"]
         assert kinds[-1] == "Namespace"
         for binding_index, (_api, kind, _ns, name) in enumerate(base):
             if kind != "ClusterRoleBinding":
@@ -4052,6 +4053,83 @@ class TestQueueingCustomObjectMapConsistency:
             "ClusterQueue",
             "ResourceFlavor",
         ]
+
+    def test_health_monitoring_agents_cover_every_hyperpod_node_once(self) -> None:
+        """One agent DaemonSet per value of the accelerator label, each hardened as the header says.
+
+        HyperPod's chart (agent 1.0.3557.0 on) runs the agent on NVIDIA nodes,
+        on Neuron nodes and on every other HyperPod node, told apart by
+        instance-type lists. GCO's copy selects on the ``gco.aws/accelerator``
+        label each HyperPod node gets from its instance group instead, so no
+        list remains: each value is selected by exactly one DaemonSet, named as
+        gco/hyperpod_accelerators.py maps it, and the third DaemonSet's NotIn
+        set is exactly the other two In sets, so a node without the label runs
+        the non-accelerated agent rather than none. All three share the host
+        network and PID namespaces for the agent's node checker and keep the
+        rest locked down.
+        """
+        path = (
+            Path(__file__).parent.parent
+            / "lambda"
+            / "kubectl-applier-simple"
+            / "manifests"
+            / "51-hyperpod-health-monitoring-agent.yaml"
+        )
+        daemonsets = {
+            doc["metadata"]["name"]: doc for doc in yaml.safe_load_all(path.read_text("utf-8"))
+        }
+        assert list(daemonsets) == [
+            "health-monitoring-agent",
+            "health-monitoring-agent-non-nvidia",
+            "health-monitoring-agent-non-accelerated",
+        ]
+        assert list(daemonsets) == list(AGENT_DAEMONSETS.values())
+
+        def terms(name: str) -> dict[str, tuple[str, list[str]]]:
+            spec = daemonsets[name]["spec"]["template"]["spec"]
+            assert "nodeSelector" not in spec, name
+            (term,) = spec["affinity"]["nodeAffinity"][
+                "requiredDuringSchedulingIgnoredDuringExecution"
+            ]["nodeSelectorTerms"]
+            return {e["key"]: (e["operator"], e["values"]) for e in term["matchExpressions"]}
+
+        selectors = {name: terms(name) for name in daemonsets}
+        for name, selector in selectors.items():
+            # The capacity provider and the accelerator label, and no
+            # instance-type list.
+            assert set(selector) == {"gco.aws/capacity-provider", ACCELERATOR_LABEL}, name
+            assert selector["gco.aws/capacity-provider"] == ("In", ["hyperpod"]), name
+        nvidia = selectors["health-monitoring-agent"][ACCELERATOR_LABEL]
+        neuron = selectors["health-monitoring-agent-non-nvidia"][ACCELERATOR_LABEL]
+        other = selectors["health-monitoring-agent-non-accelerated"][ACCELERATOR_LABEL]
+        assert nvidia == ("In", ["nvidia"])
+        assert neuron == ("In", ["neuron"])
+        assert other == ("NotIn", nvidia[1] + neuron[1])
+
+        def selects(expression: tuple[str, list[str]], value: str | None) -> bool:
+            operator, values = expression
+            return value in values if operator == "In" else value not in values
+
+        # Every value of the label, and its absence, is selected exactly once.
+        for value in (*ACCELERATOR_VALUES, None):
+            chosen = [
+                name
+                for name, selector in selectors.items()
+                if selects(selector[ACCELERATOR_LABEL], value)
+            ]
+            assert chosen == [AGENT_DAEMONSETS[value or "none"]], value
+
+        for name, daemonset in daemonsets.items():
+            pod = daemonset["spec"]["template"]["spec"]
+            assert pod["hostNetwork"] is True and pod["hostPID"] is True, name
+            assert pod["securityContext"]["runAsNonRoot"] is True, name
+            (container,) = pod["containers"]
+            assert container["image"] == "{{HYPERPOD_HMA_IMAGE}}", name
+            hardening = container["securityContext"]
+            assert hardening["allowPrivilegeEscalation"] is False, name
+            assert hardening["readOnlyRootFilesystem"] is True, name
+            assert hardening["capabilities"] == {"drop": ["ALL"]}, name
+            assert "privileged" not in hardening, name
 
     def test_pcs_prune_inventory_matches_the_gated_manifest(self, handler_module) -> None:
         """The API's egress policy to the PCS controller is pruned when PCS is disabled."""

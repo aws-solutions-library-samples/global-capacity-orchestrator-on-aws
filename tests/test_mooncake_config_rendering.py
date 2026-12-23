@@ -246,7 +246,7 @@ def _region_services() -> dict[str, str]:
     }
 
 
-#: The keys vLLM v0.34.0's ``MooncakeStoreConfig.from_file`` reads
+#: The keys vLLM v0.35.0's ``MooncakeStoreConfig.from_file`` reads
 #: (``vllm/distributed/mooncake_store.py``); it ignores any other key without a
 #: warning, so a rendered key outside this set would configure nothing.
 _VLLM_STORE_CONFIG_KEYS = frozenset(

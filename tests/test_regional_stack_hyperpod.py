@@ -23,7 +23,8 @@ through :class:`gco.stacks.hyperpod_cluster.HyperpodCluster`:
   and are pruned), and no NVIDIA device plugin in the chart list;
 * HyperPod on: the ``AWS::SageMaker::Cluster`` orchestrated by the regional
   EKS cluster, one instance group per configured group carrying the
-  capacity-provider label, the HyperPod taint, deep health checks, the
+  capacity-provider label, the accelerator label its instance type gets
+  from the accelerator catalog, the HyperPod taint, deep health checks, the
   lifecycle script and the optional Training Plan; the execution role with
   the managed policy and exact grants; the HYPERPOD_LINUX access entry; the
   node security group and the reciprocal EKS rule; the lifecycle script put
@@ -294,9 +295,12 @@ class TestHyperpodOn:
         assert p5["ThreadsPerCore"] == 2
         assert p5["OnStartDeepHealthChecks"] == ["InstanceStress", "InstanceConnectivity"]
         assert p5["TrainingPlanArn"] == TRAINING_PLAN
+        # gco.aws/accelerator from the type's family in the accelerator
+        # catalog: the health-monitoring agent DaemonSets select on it.
         assert p5["KubernetesConfig"]["Labels"] == {
             "gco.aws/capacity-provider": "hyperpod",
             "gco.aws/hyperpod-instance-group": "p5",
+            "gco.aws/accelerator": "nvidia",
         }
         assert p5["KubernetesConfig"]["Taints"] == [
             {"Key": "gco.aws/hyperpod", "Value": "true", "Effect": "NoSchedule"}
@@ -310,6 +314,11 @@ class TestHyperpodOn:
         assert "hyperpod/lifecycle/" in source and "RegionalSharedBucket" in source
         assert "Fn::GetAtt" in json.dumps(p5["ExecutionRole"])
         cpu = groups["cpu"]
+        assert cpu["KubernetesConfig"]["Labels"] == {
+            "gco.aws/capacity-provider": "hyperpod",
+            "gco.aws/hyperpod-instance-group": "cpu",
+            "gco.aws/accelerator": "none",
+        }
         assert cpu["InstanceCount"] == 0
         assert "OnStartDeepHealthChecks" not in cpu
         assert "TrainingPlanArn" not in cpu

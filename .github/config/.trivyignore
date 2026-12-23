@@ -30,14 +30,17 @@
 # Security workflow was green on main at eeeab67 (2026-08-18T20:50Z), 27
 # minutes before publication, so this appeared on an unchanged buildx binary.
 #
-# Not clearable by a pin bump, re-checked 2026-12-17: Buildx v0.39.1
-# (2026-11-19) is the newest Buildx release and the BUILDX_VERSION this
-# repository pins. It still links go-archive v0.2.0: the CI-pinned Trivy
-# v0.76.2 with the CI flags reports this id on the checksum-verified
-# linux/amd64 binary, beside the six ids of the Go 1.26.12 / 1.27.5 entry
-# at the end of this file. Upstream published go-archive v0.3.0 on 2026-07-30 (v0.3.3 by
-# 2026-08-05), and no Buildx release has adopted it since. The advisory range
-# is `< 0.3.0`, so no Buildx bump so far has cleared or worsened the finding.
+# Not clearable by a pin bump, re-checked 2026-12-22: Buildx v0.39.1
+# (2026-11-19) is still the newest Buildx release and the BUILDX_VERSION
+# this repository pins. It still links go-archive v0.2.0 (`go version -m` on
+# the checksum-verified linux/amd64 binary), and the CI-pinned Trivy v0.77.0
+# with the CI flags reports this id on that binary, beside the ids of the
+# Go 1.26.12 / 1.27.5 entry at the end of this file. Upstream published
+# go-archive v0.3.0 on 2026-07-30 (v0.3.3 by 2026-08-05). Buildx's master
+# branch has required v0.3.0 since 2026-12-10, so the first Buildx release
+# cut after that should clear this id, but no release carries it yet. The
+# advisory range is `< 0.3.0`, so no Buildx bump so far has cleared or
+# worsened the finding.
 #
 # Low runtime risk: the flagged path is tar extraction. buildx is a
 # build-time CLI plugin that extracts contexts and cache artifacts authored by
@@ -48,22 +51,25 @@
 # Clears when a buildx release ships requiring moby/go-archive >= 0.3.0: bump
 # BUILDX_VERSION in Dockerfile.cli (the monthly deps-scan tracks it) and drop
 # this entry. Advisory: https://avd.aquasec.com/nvd/cve-2026-17106
-CVE-2026-17106 exp:2027-01-15
+CVE-2026-17106 exp:2027-02-15
 # CVE-2025-47273 (setuptools 70.3.0, fixed 78.1.1) — reported by
 # security:trivy:container-scan against the built CLI image, under its
 # pathless "Python" (python-pkg) target.
 #
-# Provenance, re-established 2026-12-01: pip records the versions of the
+# Provenance, re-checked 2026-12-22: pip records the versions of the
 # packages it vendors in pip/_vendor/vendor.txt and pip/_vendor/bom.cdx.json,
-# and both files in pip 26.3 (2026-11-02), the newest pip on PyPI, still
-# record setuptools==70.3.0. Dockerfile.cli upgrades the base image's pip to
-# that release (ARG PIP_VERSION), so this is the one finding left from pip's
-# vendored manifests: the same upgrade moved the vendored msgpack to 1.2.4 and
-# urllib3 to 2.8.0, which retired the CVE-2026-114613, GHSA-6v7p-g79w-8964,
-# CVE-2026-97687 and CVE-2026-97689 entries this file used to carry. The
-# Lambda, service and dashboard images uninstall pip, so their scans never
-# see it. Our own tree is clear: setuptools appears in requirements-lock.txt
-# only as a commented "considered unsafe" marker.
+# and both files in pip 26.3.1 (2026-12-10), the newest pip on PyPI, still
+# record setuptools==70.3.0, as does vendor.txt on pip's main branch.
+# Dockerfile.cli upgrades the base image's pip to that release (ARG
+# PIP_VERSION), and the CI-pinned Trivy v0.77.0 with the CI flags reports
+# this id on the files of the checksum-verified 26.3.1 wheel. It is the one
+# finding left from pip's vendored manifests: pip 26.3 and 26.3.1 vendor
+# msgpack 1.2.4 and urllib3 2.8.0, and the move to 26.3 retired the
+# CVE-2026-114613, GHSA-6v7p-g79w-8964, CVE-2026-97687 and CVE-2026-97689
+# entries this file used to carry. The Lambda, service and dashboard images
+# uninstall pip, so their scans never see it. Our own tree is clear:
+# setuptools appears in requirements-lock.txt only as a commented
+# "considered unsafe" marker.
 #
 # Not clearable by any pin we control: no pip release records setuptools >=
 # 78.1.1, and APT_SECURITY_EPOCH cannot reach this because it only refreshes
@@ -85,7 +91,7 @@ CVE-2026-17106 exp:2027-01-15
 # Because the finding is entirely upstream of this repository, a published VEX
 # statement would be the durable alternative to re-dating this entry.
 # Advisory: https://nvd.nist.gov/vuln/detail/CVE-2025-47273
-CVE-2025-47273 exp:2027-01-15
+CVE-2025-47273 exp:2027-02-15
 # -----------------------------------------------------------------------------
 # node-tar 7.5.22, the copy npm 12.2.3 bundles in the CLI image
 # (usr/local/lib/node_modules/npm/node_modules/tar): twenty-two HIGH advisories
@@ -137,10 +143,13 @@ CVE-2025-47273 exp:2027-01-15
 # #586's on ad8ce2a8 at 17:58Z on 2026-12-08, was the first to report them,
 # and that PR changes no package the CLI image installs.
 #
-# Not clearable by a pin bump, re-checked 2026-12-08: npm 12.2.3 (2026-11-18),
-# the latest and next-12 dist-tags and the NPM_VERSION Dockerfile.cli pins,
-# bundles tar 7.5.22 (it declares tar ^7.5.22), and no npm release bundles a
-# fixed tar yet, although tar itself is at 8.1.5. Swapping the tar inside
+# Not clearable by a pin bump, re-checked 2026-12-22: npm 12.2.3 (2026-11-18)
+# is still the newest npm release, the latest and next-12 dist-tags and the
+# NPM_VERSION Dockerfile.cli pins. Its registry tarball (integrity checked)
+# bundles tar 7.5.22 (it declares tar ^7.5.22, as package.json on npm's
+# default branch still does), and the CI-pinned Trivy v0.77.0 with the CI
+# flags reports all twenty-two ids on that bundle. No npm release bundles a
+# fixed tar yet, although tar itself is at 8.1.12. Swapping the tar inside
 # npm's own bundle is unsupported and would run npm on a tar major it was
 # never released with.
 #
@@ -160,52 +169,68 @@ CVE-2025-47273 exp:2027-01-15
 # deps-scan tracks npm), confirm with `trivy image` on the CLI image, then
 # drop these ids. Advisories: https://github.com/advisories/<GHSA id> for
 # each id above, and https://avd.aquasec.com/nvd/<CVE id>.
-CVE-2026-140118 exp:2027-01-15
-CVE-2026-140119 exp:2027-01-15
-CVE-2026-140229 exp:2027-01-15
-CVE-2026-140230 exp:2027-01-15
-CVE-2026-140231 exp:2027-01-15
-CVE-2026-140234 exp:2027-01-15
-CVE-2026-140235 exp:2027-01-15
-CVE-2026-140236 exp:2027-01-15
-CVE-2026-140238 exp:2027-01-15
-CVE-2026-140239 exp:2027-01-15
-CVE-2026-140240 exp:2027-01-15
-CVE-2026-140241 exp:2027-01-15
-CVE-2026-140242 exp:2027-01-15
-CVE-2026-140244 exp:2027-01-15
-CVE-2026-140245 exp:2027-01-15
-CVE-2026-140246 exp:2027-01-15
-CVE-2026-140247 exp:2027-01-15
-CVE-2026-140248 exp:2027-01-15
-CVE-2026-140249 exp:2027-01-15
-CVE-2026-140250 exp:2027-01-15
-CVE-2026-140251 exp:2027-01-15
-CVE-2026-140252 exp:2027-01-15
+CVE-2026-140118 exp:2027-02-15
+CVE-2026-140119 exp:2027-02-15
+CVE-2026-140229 exp:2027-02-15
+CVE-2026-140230 exp:2027-02-15
+CVE-2026-140231 exp:2027-02-15
+CVE-2026-140234 exp:2027-02-15
+CVE-2026-140235 exp:2027-02-15
+CVE-2026-140236 exp:2027-02-15
+CVE-2026-140238 exp:2027-02-15
+CVE-2026-140239 exp:2027-02-15
+CVE-2026-140240 exp:2027-02-15
+CVE-2026-140241 exp:2027-02-15
+CVE-2026-140242 exp:2027-02-15
+CVE-2026-140244 exp:2027-02-15
+CVE-2026-140245 exp:2027-02-15
+CVE-2026-140246 exp:2027-02-15
+CVE-2026-140247 exp:2027-02-15
+CVE-2026-140248 exp:2027-02-15
+CVE-2026-140249 exp:2027-02-15
+CVE-2026-140250 exp:2027-02-15
+CVE-2026-140251 exp:2027-02-15
+CVE-2026-140252 exp:2027-02-15
 # -----------------------------------------------------------------------------
-# Go's 2026-12-08 security release: six advisories fixed in Go 1.26.12 and
-# 1.27.5 (GO-2026-7038 affects Go 1.27 only), the two marked "x/net" also in
+# Go's 2026-12-08 security release: five advisories fixed in Go 1.26.12 and
+# 1.27.5 (GO-2026-7038 affects Go 1.27 only), the one marked "x/net" also in
 # golang.org/x/net 0.64.0:
 #   CVE-2026-97044  GO-2026-7051  GHSA-h87h-c7mg-j78c  IDNA conversion of a long, invalid hostname burns CPU (x/net)
-#   CVE-2026-97047  GO-2026-7052  GHSA-2r57-3jv8-m8j5  many trailers from a backend burn CPU in ReverseProxy (x/net)
 #   CVE-2026-97048  GO-2026-7037  GHSA-hg65-mx7r-fc77  unused RFC 2231 parameters in a media type allocate excessively
 #   CVE-2026-97049  GO-2026-7039  GHSA-xrc2-rmr6-rf67  a long Content-Disposition header stays pinned in memory
 #   CVE-2026-97050  GO-2026-7038  GHSA-wp72-cxwr-jxvj  JSON decoding keeps errors it never reports in memory (Go 1.27 only)
 #   CVE-2026-97053  GO-2026-7049  GHSA-cqvg-7mcp-4gwj  an https:// proxy connection is pooled under the target host
-# security:trivy:container-scan reports the other five on the stdlib, and
-# the two x/net ones on the x/net module, of three release binaries, and
-# CVE-2026-97050 on the two of them built with go1.27.4 (helm and Buildx):
+# security:trivy:container-scan reports four of them on the stdlib of all
+# three release binaries below, CVE-2026-97050 on the stdlib of the two built
+# with go1.27.4 (helm and Buildx), and CVE-2026-97044 also on the x/net
+# module of all three:
 #   kubectl v1.37.4 (go1.26.11, x/net v0.62.0)  Dockerfile.cli, lambda/helm-installer
-#   helm v4.3.2 (go1.27.4, x/net v0.62.0)  lambda/helm-installer
+#   helm v4.3.3 (go1.27.4, x/net v0.62.0)  lambda/helm-installer
 #   docker-buildx v0.39.1 (go1.27.4, x/net v0.62.0)  Dockerfile.cli
-# The Docker CLI 29.10.2 that Dockerfile.cli pins is built with go1.27.5 and
-# scans clean; 29.10.1 (go1.27.4) carried the five stdlib findings.
+# The Docker CLI 29.10.2 that Dockerfile.cli pins and the aws-lambda-rie of
+# the Lambda base image (its 2026-12-18 build), which both Lambda images
+# carry, are built with go1.27.5 and scan clean (Docker 29.10.1, go1.27.4,
+# carried the stdlib findings). The Session Manager plugin 1.2.936.0 in the
+# CLI image is built with go1.27.4 too, but it is installed from its .deb,
+# and Trivy leaves the files of an OS package out of its language scans, so
+# the scan does not report it and it holds none of these ids open.
+#
+# A sixth advisory of the same release, CVE-2026-97047 (GO-2026-7052,
+# GHSA-2r57-3jv8-m8j5: many trailers from a backend burn CPU in
+# ReverseProxy, also in x/net), was dropped from this entry on 2026-12-22.
+# The Trivy DB now rates it MEDIUM, on the stdlib and on x/net, below the
+# scans' HIGH,CRITICAL threshold, so it matches no finding. NVD deferred its
+# analysis, and GitHub's advisory and the secondary CVSS score on the NVD
+# record both put it at 7.5 (HIGH), so a later DB can rate it HIGH again.
+# If a scan reports it, re-add it here. Its code is the server side
+# of net/http (HTTP/2 trailers) and httputil.ReverseProxy, so the risk
+# reasoning below for CVE-2026-97048 and CVE-2026-97049 applies to it too.
 #
 # Not introduced by any change of ours: the Go advisories were published
 # 2026-12-08T23:02Z and their GHSA copies 2026-12-11T00:33Z. The Security
 # run on main at 83fd57e4 scanned the CLI and helm-installer images clean of
-# them between 02:01Z and 02:05Z on 2026-12-16, with the helm and Buildx pins
-# above, kubectl v1.37.3 and Docker 29.10.1. The next run, on 82bd8b64 at
+# them between 02:01Z and 02:05Z on 2026-12-16, with helm v4.3.2, the Buildx
+# pin above, kubectl v1.37.3 and Docker 29.10.1. The next run, on 82bd8b64 at
 # 14:44Z the same day, reported them, and that commit changes only the TLS
 # certificate manager Lambda, its tests and its docs.
 # CVE-2026-97050 came out in the same release (GO-2026-7038, revised
@@ -215,40 +240,46 @@ CVE-2026-140252 exp:2027-01-15
 # same day, on the unchanged helm and Buildx binaries (that PR changes
 # Python sources, docs and tests).
 #
-# Not clearable by a pin bump, re-checked 2026-12-17:
-#   - kubectl v1.37.4 (2026-12-09) is the newest 1.37 release
+# Not clearable by a pin bump, re-checked 2026-12-22:
+#   - kubectl v1.37.4 (2026-12-09) is still the newest 1.37 release
 #     (dl.k8s.io/release/stable-1.37.txt), the minor of the clusters'
-#     kubernetes_version, and is still built with go1.26.11, which
+#     kubernetes_version, and is built with go1.26.11, which
 #     CVE-2026-97050 does not affect. Moving to it from v1.37.3 retired
 #     the CVE-2026-78669, CVE-2026-78661 and CVE-2026-56851 entries this
 #     file carried for kubectl's x/net v0.57.0 and x/text v0.40.0.
-#   - helm v4.3.3 (2026-12-06), the newest Helm 4 release, is built with the
-#     same go1.27.4 and x/net v0.62.0 as the v4.3.2 lambda/helm-installer
-#     pins, so moving to it would change nothing here.
-#   - Buildx v0.39.1 (2026-11-19) is the newest Buildx release.
-# The CI-pinned Trivy v0.76.2 with the CI flags reports these ids, plus
+#     kubectl v1.38.0 (2026-12-16) is built with go1.27.5 but links x/net
+#     v0.63.0, so it would still carry CVE-2026-97044.
+#   - helm v4.3.3 (2026-12-06), the newest Helm 4 release and the
+#     lambda/helm-installer pin, is built with go1.27.4 and x/net v0.62.0,
+#     as v4.3.2 was.
+#   - Buildx v0.39.1 (2026-11-19) is still the newest Buildx release. Its
+#     master branch has required x/net 0.64.0 or newer since 2026-12-11.
+# The CI-pinned Trivy v0.77.0 with the CI flags reports these ids, plus
 # CVE-2026-17106 on Buildx, and nothing else on the checksum-verified
-# linux/amd64 binaries of all three; on Docker 29.10.2 it reports nothing.
+# linux/amd64 binaries of all three; on Docker 29.10.2 and the
+# aws-lambda-rie it reports nothing.
 #
-# Low runtime risk. Five of the six exhaust CPU or memory, and the worst case
+# Low runtime risk. Four of the five exhaust CPU or memory, and the worst case
 # is one slow or failed CLI process or helm-installer invocation, which the
 # Lambda timeout ends. CVE-2026-97044 is reachable from any HTTP client: a
 # long, invalid hostname, from the tool's own configuration or from a
 # redirect a server returns, costs CPU before the request fails.
-# CVE-2026-97047, CVE-2026-97048 and CVE-2026-97049 sit in the server side of
-# net/http (trailers, form and multipart parsing) and in
-# httputil.ReverseProxy. helm links no HTTP server, and kubectl serves HTTP
-# only for `kubectl proxy`, which listens on loopback in front of the user's
-# own API server and which no GCO code runs. CVE-2026-97050 costs memory
-# while helm or Buildx decodes a large, crafted JSON document; both decode
-# JSON from their own configuration and from the registries and chart
-# repositories that the build or the chart values name, over HTTPS.
+# CVE-2026-97048 and CVE-2026-97049 sit in the server side of net/http
+# (form and multipart parsing) and in httputil.ReverseProxy. helm links no
+# HTTP server, and kubectl serves HTTP only for `kubectl proxy`, which
+# listens on loopback in front of the user's own API server and which no
+# GCO code runs. CVE-2026-97050 costs memory while helm or Buildx decodes a
+# large, crafted JSON document; both decode JSON from their own
+# configuration and from the registries and chart repositories that the
+# build or the chart values name, over HTTPS.
 # CVE-2026-97053 needs a client that goes through an https:// proxy and
 # sends a plain-HTTP request to a host before an HTTPS one: the
 # helm-installer Lambda has no proxy, the CLI
 # image configures none, and every API server, chart repository and registry
-# these tools reach is HTTPS. The CLI image, the only one with Buildx, is
-# contributor/CI tooling that is never deployed to a cluster.
+# these tools reach is HTTPS. The Session Manager plugin talks only to the
+# Session Manager endpoint that `aws ssm start-session` hands it. The CLI
+# image, the only one with Buildx, is contributor/CI tooling that is never
+# deployed to a cluster.
 #
 # Clears per binary when a release is built with Go >= 1.26.12 (or >= 1.27.5)
 # and links golang.org/x/net >= 0.64.0, which `go version -m` shows: bump
@@ -258,9 +289,8 @@ CVE-2026-140252 exp:2027-01-15
 # Drop an id once `trivy image` on both images no longer reports it.
 # Advisories: https://pkg.go.dev/vuln/<GO id> and
 #             https://github.com/advisories/<GHSA id> for each id above.
-CVE-2026-97044 exp:2027-01-15
-CVE-2026-97047 exp:2027-01-15
-CVE-2026-97048 exp:2027-01-15
-CVE-2026-97049 exp:2027-01-15
-CVE-2026-97050 exp:2027-01-15
-CVE-2026-97053 exp:2027-01-15
+CVE-2026-97044 exp:2027-02-15
+CVE-2026-97048 exp:2027-02-15
+CVE-2026-97049 exp:2027-02-15
+CVE-2026-97050 exp:2027-02-15
+CVE-2026-97053 exp:2027-02-15

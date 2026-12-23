@@ -43,10 +43,11 @@ FAKE_SWITCHES = (
     "FAKE_DRIFT", "FAKE_NETWORK", "FAKE_GITHUB", "FAKE_COMPANIONS", "FAKE_REMOTE_COMPANION",
     "FAKE_ENGINE_PACKAGES", "FAKE_NODE_LINE", "FAKE_ENDOFLIFE", "FAKE_PCS_SLURM", "FAKE_HMA",
     "FAKE_AWS", "FAKE_AWS_ADDON", "FAKE_ADDON_MINOR", "FAKE_AWS_K8S", "FAKE_AWS_AURORA",
-    "FAKE_AWS_VALKEY", "FAKE_AWS_EMR", "FAKE_EMR_DRIFT", "FAKE_AWS_BEDROCK", "FAKE_AWS_PCS",
+    "FAKE_AWS_VALKEY", "FAKE_AWS_EMR", "FAKE_EMR_DRIFT", "FAKE_AWS_BEDROCK", "FAKE_BEDROCK_LIFECYCLE", "FAKE_AWS_PCS",
     "FAKE_PCS_DRIFT", "FAKE_REGION_LIST", "FAKE_REGION_DETAILS", "FAKE_HYPERPOD_AMI",
     "FAKE_AWS_PCS_AMI", "FAKE_SKOPEO", "FAKE_HELM", "FAKE_PIP", "FAKE_RUNAI_API", "FAKE_DEPRECATED",
-    "FAKE_RUNNER_IMAGES", "FAKE_VERSION_PINS", "FAKE_ACCELERATOR", "FAKE_AWS_CDK",
+    "FAKE_RUNNER_IMAGES", "FAKE_VERSION_PINS", "FAKE_ACCELERATOR", "FAKE_AWS_CDK", "FAKE_CFN_LINT",
+    "FAKE_CDK_LIB", "FAKE_ADDON_LAG", "FAKE_ADDON_REGION", "FAKE_COOLDOWN", "DEPS_SCAN_COOLDOWN_DAYS",
     "GITHUB_TOKEN", "GH_TOKEN", "WORKFLOWS_DIR", "CDK_ENUM_PYTHON", "SUPPRESSION_EXPIRY_WARN_DAYS",
     "SECURITY_EPOCH_STALE_DAYS", "PCS_SLURM_EOL_WARN_DAYS", "FINDINGS_EMBED_MAX_BYTES",
     "HMA_UPSTREAM_RAW_BASE",
@@ -218,6 +219,8 @@ def curl():
         deprecated_pypi(url.split("pypi.org/simple/", 1)[1].rstrip("/"), reply, finish)
     if re.fullmatch(r".*registry\.npmjs\.org/[^/]+/[0-9][^/]*", url):
         deprecated_npm(url.split("registry.npmjs.org/", 1)[1], reply, finish)
+    if re.fullmatch(r".*registry\.npmjs\.org/[^/]+", url):
+        npm_document(url, finish)
     if re.fullmatch(r".*registry\.npmjs\.org/.*/latest", url):
         package = url.split("registry.npmjs.org/", 1)[1].removesuffix("/latest").replace("%2F", "/")
         known = catalog_get("npm", package)
@@ -231,6 +234,15 @@ def curl():
         if not known and companions == "unhealthy":
             finish("200", '{"version": "1.0.0", "deprecated": "use the maintained fork instead"}')
         finish("200", f'{{"version": "{answer("npm", package, "1.0.0")}"}}')
+    if re.fullmatch(r".*raw\.githubusercontent\.com/aws-cloudformation/cfn-lint/[^/]+/src/.*/engine_version\.json", url):
+        cfn_lint_versions(url, reply, finish)
+    if re.fullmatch(r".*api\.github\.com/repos/[^/]+/[^/]+/releases\?per_page=[0-9]+", url):
+        # Newest first, as the API lists them: a new major, a new patch, the
+        # pin itself, and a pre-release the scan must pass over.
+        github_gate()
+        pin = catalog_get("github-release", url.split("api.github.com/repos/", 1)[1].split("/releases", 1)[0])
+        releases = [{"tag_name": tag, "draft": False, "prerelease": False} for tag in (bump(pin), bump_last(pin), pin)]
+        finish("200", json.dumps([{"tag_name": "v99.0.0rc1", "draft": False, "prerelease": True}, *releases]))
     if re.fullmatch(r".*api\.github\.com/repos/.*/releases/latest", url):
         github_gate()
         repo = url.split("api.github.com/repos/", 1)[1].removesuffix("/releases/latest")
@@ -294,6 +306,77 @@ def curl():
     sys.exit(0)
 
 
+def aurora_versions(accepted_newest):
+    """The Aurora PostgreSQL minors a linter lists: the pin, its patch and (when it accepts it) the next major."""
+    current = catalog_get("aurora", "current")
+    return [current, bump_last(current)] + ([bump(current)] if accepted_newest else [])
+
+
+def cfn_lint_versions(url, reply, finish):
+    """cfn-lint's engine_version.json at one tag: retired versions first, as upstream writes them.
+
+    The newest minor RDS lists under drift is listed everywhere by default;
+    FAKE_CFN_LINT=lagging leaves it out of the pinned release only,
+    =unlisted out of every release; =fail refuses every file, =fail-newer
+    the files of the releases newer than the pin.
+    """
+    mode = env("FAKE_CFN_LINT", "ok")
+    tag = url.split("/aws-cloudformation/cfn-lint/", 1)[1].split("/", 1)[0]
+    pinned = tag == catalog_get("github-release", "aws-cloudformation/cfn-lint")
+    if mode == "fail" or (mode == "fail-newer" and not pinned):
+        reply("404", "")
+        sys.exit(22)
+    accepted = DRIFT and mode != "unlisted" and not (pinned and mode in ("lagging", "fail-newer"))
+    retired = {"if": {"properties": {"Engine": {"const": "aurora-postgresql"}, "EngineVersion": {"enum": ["9.6"]}}}, "then": False}
+    listed = {
+        "if": {"properties": {"Engine": {"const": "aurora-postgresql"}, "EngineVersion": {"type": ["string", "number"]}}},
+        "then": {"properties": {"EngineVersion": {"enum": aurora_versions(accepted)}}},
+    }
+    other = {"if": {"properties": {"Engine": {"const": "aurora-mysql"}}}, "then": {"properties": {"EngineVersion": {"enum": ["8.0"]}}}}
+    finish("200", json.dumps({"allOf": [other, retired, listed], "description": "engine versions"}))
+
+
+#: An upload time far outside any cooldown.
+LONG_AGO = "2026-01-01T00:00:00.000000Z"
+
+
+def newer_releases(version):
+    """The releases after a pin under drift, with their upload times.
+
+    One release newer, uploaded long ago. FAKE_COOLDOWN=young uploads it a day
+    ago (and PyPI lists it even without drift); =mixed also has the pin's next
+    patch, uploaded long ago (the release to propose); =mixed-old has both
+    uploaded long ago; =undated gives the newer release no time.
+    """
+    mode = env("FAKE_COOLDOWN", "old")
+    young = (datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    newer = [(bump(version), {"young": young, "mixed": young, "undated": None}.get(mode, LONG_AGO))]
+    return ([(bump_last(version), LONG_AGO)] if mode in ("mixed", "mixed-old") else []) + newer
+
+
+def npm_document(url, finish):
+    """A package's full npm document: its versions and the time each was published.
+
+    The pin, and under drift the releases after it (see newer_releases).
+    FAKE_COOLDOWN=fail refuses the document.
+    """
+    if env("FAKE_COOLDOWN") == "fail":
+        sys.exit(22)
+    name = url.split("registry.npmjs.org/", 1)[1].replace("%2F", "/")
+    pin = catalog_get("npm", name)
+    released = [(pin, LONG_AGO)] + (newer_releases(pin) if DRIFT else [])
+    finish(
+        "200",
+        json.dumps(
+            {
+                "name": name,
+                "versions": {version: {"name": name, "version": version} for version, _ in released},
+                "time": {"created": LONG_AGO, **{version: stamp for version, stamp in released if stamp}},
+            }
+        ),
+    )
+
+
 def deprecated_pypi(name, reply, finish):
     """A project's JSON Simple API page, its pinned release's file from the catalog.
 
@@ -308,9 +391,13 @@ def deprecated_pypi(name, reply, finish):
         sys.exit(22)
     if mode == "malformed":
         finish("200", "<html><body>not the JSON form</body></html>")
-    version = catalog_get("pylock", name)
+    # The pinned release, then (under drift) the releases after it, each
+    # with its PEP 700 upload time.
+    version = catalog_get("pylock", name) or catalog_get("pydep", name) or catalog_get("pypi", name)
     yanked = "broken wheel metadata" if mode == "yanked" else False
-    files = [{"filename": f"{name}-{version}.tar.gz", "yanked": yanked}] if version else []
+    files = [{"filename": f"{name}-{version}.tar.gz", "yanked": yanked, "upload-time": LONG_AGO}] if version else []
+    for newer, stamp in newer_releases(version) if (DRIFT or env("FAKE_COOLDOWN") == "young") and version else []:
+        files.append({"filename": f"{name}-{newer}.tar.gz", "yanked": False, **({"upload-time": stamp} if stamp else {})})
     status = {"status": "active"}
     if DRIFT:
         status = {"status": "archived", "reason": f"moved to {name}-ng"}
@@ -374,10 +461,11 @@ def pcs_page(reply, finish):
     )
 
 
-#: The values-file list each DaemonSet of the upstream template takes its types from.
+#: The values-file list each DaemonSet of the upstream template takes its
+#: types from, and the accelerator of the catalog families it lists.
 HMA_VALUES_KEYS = {
-    "health-monitoring-agent": "nvidiaInstanceTypes",
-    "health-monitoring-agent-non-nvidia": "neuronInstanceTypes",
+    "health-monitoring-agent": ("nvidiaInstanceTypes", "nvidia"),
+    "health-monitoring-agent-non-nvidia": ("neuronInstanceTypes", "neuron"),
 }
 
 
@@ -405,17 +493,21 @@ def hma_daemonset(name, selector, operator="In"):
 
 
 def hma_values():
-    """The chart's values file: each DaemonSet's instance types, rebuilt from the tree's copy."""
+    """The chart's values file: one type of each of the tree's catalog families, by accelerator."""
     mode = env("FAKE_HMA", "ok")
+    lists = {
+        accelerator: [f"ml.{family}.48xlarge" for family in catalog_values("hma-family", accelerator)]
+        for _key, accelerator in HMA_VALUES_KEYS.values()
+    }
+    if mode == "reclassified":
+        nvidia, neuron = lists["nvidia"], lists["neuron"]
+        lists = {"nvidia": [neuron[0], *nvidia[1:]], "neuron": [nvidia[0], *neuron[1:]]}
     text = 'namespace: "aws-hyperpod"\nimageTag: ""\n'
-    for daemonset, key in HMA_VALUES_KEYS.items():
+    for daemonset, (key, accelerator) in HMA_VALUES_KEYS.items():
         text += f"# Instance types that run the {daemonset} DaemonSet.\n{key}:\n"
-        for index, itype in enumerate(catalog_values("hma-type", daemonset)):
-            if index == 0:
-                if mode == "retire":
-                    continue
-                if DRIFT:
-                    text += f"  - {bump(itype)}\n"
+        for index, itype in enumerate(lists[accelerator]):
+            if index == 0 and DRIFT:
+                text += f"  - {bump(itype)}\n"
             text += f"  - {itype}\n"
     return text
 
@@ -425,11 +517,12 @@ def hma_files(url, reply, finish):
 
     The template takes its instance-type lists from the values file, as the
     chart does since the 1.0.3557.0 agent release. FAKE_DRIFT=1 adds one
-    type to each list (the first, one generation newer), a third DaemonSet,
-    bumps the tag and adds a Region; FAKE_HMA=retire drops the first type of
-    each list; =account-moved changes the first Region's account;
-    =region-dropped leaves the last Region out; =no-lists answers a template
-    without the affinities; =fail refuses every file.
+    type to each list (the first, one generation newer: a family the
+    catalog lacks), a third DaemonSet, bumps the tag and adds a Region;
+    FAKE_HMA=reclassified moves the head of each list to the other list;
+    =account-moved changes the first Region's account; =region-dropped leaves
+    the last Region out; =no-lists answers a template without the
+    affinities; =fail refuses every file.
     """
     mode = env("FAKE_HMA", "ok")
     if mode == "fail":
@@ -437,7 +530,8 @@ def hma_files(url, reply, finish):
         sys.exit(22)
     if url.endswith("templates/health-monitoring-agent.yaml"):
         template = "".join(
-            hma_daemonset(daemonset, f".Values.{key}") for daemonset, key in HMA_VALUES_KEYS.items()
+            hma_daemonset(daemonset, f".Values.{key}")
+            for daemonset, (key, _accelerator) in HMA_VALUES_KEYS.items()
         )
         if DRIFT:
             template += hma_daemonset(
@@ -486,23 +580,7 @@ def aws():
             sys.exit(255)
         print('{"Account": "111122223333"}')
     elif command == "eks describe-addon-versions":
-        if env("FAKE_AWS_ADDON", "ok") == "invalid":
-            print("None")
-            sys.exit(0)
-        name, minor = option("--addon-name"), option("--kubernetes-version")
-        if "addonVersions[]" in option("--query"):
-            # The list form: every build EKS publishes for a minor, newest
-            # first, tab-separated as --output text prints a list.
-            mode = env("FAKE_ADDON_MINOR", "ok")
-            if mode == "fail":
-                denied("DescribeAddonVersions")
-            pin = catalog_get("eks-addon", name)
-            print(bump(pin) if mode == "unpublished" else f"{bump(pin)}\t{pin}")
-        elif name == "kube-proxy":
-            # Published per minor: the tree's pin for the minor asked about.
-            print(answer("kube-proxy", minor, f"v{minor}.0-eksbuild.1"))
-        else:
-            print(answer("eks-addon", name, "v1.0.0-eksbuild.1"))
+        addon_versions()
     elif command == "eks describe-cluster-versions":
         mode = env("FAKE_AWS_K8S", "ok")
         if mode == "fail":
@@ -527,10 +605,17 @@ def aws():
             f' {{"clusterVersion": "{answer("k8s", "current", "1.37")}", "endOfStandardSupportDate": "2028-01-15T00:00:00+00:00"}}{older}]}}'
         )
     elif command == "rds describe-db-engine-versions":
-        if env("FAKE_AWS_AURORA", "ok") == "invalid":
+        # The pin; under drift also its patch and the next major. =older
+        # lists only a minor older than the pin, which RDS no longer offers.
+        mode = env("FAKE_AWS_AURORA", "ok")
+        if mode == "invalid":
             print("unavailable")
             sys.exit(0)
-        print(f"{catalog_get('aurora', 'current')}\t{answer('aurora', 'current', '17.0')}")
+        current = catalog_get("aurora", "current")
+        if mode == "older":
+            print(current.split(".")[0] + ".0")
+            sys.exit(0)
+        print("\t".join([current] + ([bump_last(current), bump(current)] if DRIFT else [])))
     elif command == "elasticache describe-cache-engine-versions":
         # Every Valkey release, oldest first: an older major and two minors of
         # the pinned one, then the next major under FAKE_DRIFT=1.
@@ -563,6 +648,8 @@ def aws():
             if DRIFT:
                 entries.append(f'{{"modelId": "{bump(mid)}", "modelLifecycle": {{"status": "ACTIVE"}}}}')
         print('{"modelSummaries": [' + ",".join(entries) + "]}")
+    elif command == "bedrock get-foundation-model":
+        bedrock_lifecycle(option("--model-identifier"))
     elif command == "s3api list-objects-v2":
         pcs_scripts()
     elif command == "ssm get-parameters-by-path":
@@ -577,6 +664,82 @@ def aws():
         if DRIFT:
             names.append(f"aws-pcs-sample_ami-{bump(family)}-x86_64-2026-06-01T00-00-00.000Z")
         print(json_list(names))
+
+
+def bedrock_lifecycle(model):
+    """GetFoundationModel for a foundation model of the tree's defaults: its lifecycle.
+
+    As Bedrock does, it answers "Model not found." for an inference-profile id
+    and refuses an id no default names. ACTIVE with null times, the API's
+    answer for a current model; under FAKE_DRIFT=1 LEGACY with every time.
+    FAKE_BEDROCK_LIFECYCLE=fail refuses the read, =retired answers that the
+    model reached its end of life, =undated answers LEGACY without times (an
+    AWS CLI older than the time fields prints that), and =reshaped a
+    lifecycle without a status.
+    """
+    known = {pid.split(".", 1)[-1] for pid in catalog_values("bedrock-profile")}
+    known |= set(catalog_values("bedrock-embedding"))
+    refusal = "An error occurred ({}) when calling the GetFoundationModel operation: {}\n"
+    if model.split(".", 1)[0] in ("global", "us", "eu", "apac"):
+        sys.stderr.write(refusal.format("ResourceNotFoundException", "Model not found."))
+        sys.exit(254)
+    if model not in known:
+        sys.stderr.write(refusal.format("ValidationException", "The provided model identifier is invalid."))
+        sys.exit(254)
+    mode = env("FAKE_BEDROCK_LIFECYCLE", "ok")
+    if mode == "fail":
+        denied("GetFoundationModel")
+    if mode == "retired":
+        sys.stderr.write(refusal.format(
+            "ResourceNotFoundException",
+            "This model version has reached the end of its life. Use an active model version instead.",
+        ))
+        sys.exit(254)
+    lifecycle = {
+        "status": "ACTIVE", "startOfLifeTime": "2026-01-01T00:00:00+00:00",
+        "legacyTime": None, "publicExtendedAccessTime": None, "endOfLifeTime": None,
+    }
+    if mode == "reshaped":
+        lifecycle = {"state": "ACTIVE"}
+    elif mode == "undated":
+        lifecycle = {"status": "LEGACY"}
+    elif DRIFT:
+        lifecycle.update(
+            status="LEGACY", legacyTime="2026-07-08T08:00:00+00:00",
+            publicExtendedAccessTime="2026-10-08T08:00:00+00:00", endOfLifeTime="2027-01-08T08:00:00+00:00",
+        )
+    print(json.dumps({"modelDetails": {"modelId": model, "modelLifecycle": lifecycle}}))
+
+
+def addon_versions():
+    """Every build EKS publishes of one add-on for one minor in one Region, newest first.
+
+    Tab-separated, as --output text prints a list: the pin (kube-proxy's is
+    the tree's pin for the minor asked about), and under drift one release
+    newer first. FAKE_AWS_ADDON=invalid answers None everywhere;
+    FAKE_ADDON_REGION=<region> refuses the read in that Region alone.
+    FAKE_ADDON_LAG=newer adds a newer patch build in us-east-1 alone; =pin
+    lists the pin in us-east-1 alone, the other Regions an older build. For
+    vpc-cni and coredns at another minor than cdk.json's (the one a HyperPod
+    Region runs), FAKE_ADDON_MINOR=unpublished lists one release newer
+    instead of the pin and =fail refuses the read.
+    """
+    name, minor, region = option("--addon-name"), option("--kubernetes-version"), option("--region")
+    if env("FAKE_AWS_ADDON", "ok") == "invalid":
+        print("None")
+        sys.exit(0)
+    mode = env("FAKE_ADDON_MINOR", "ok") if name in ("vpc-cni", "coredns") and minor != catalog_get("k8s", "current") else "ok"
+    if mode == "fail" or env("FAKE_ADDON_REGION") == region:
+        denied("DescribeAddonVersions")
+    pin = (catalog_get("kube-proxy", minor) or f"v{minor}.0-eksbuild.1") if name == "kube-proxy" else catalog_get("eks-addon", name) or "v1.0.0-eksbuild.1"
+    builds = [bump(pin)] if mode == "unpublished" else ([bump(pin)] if DRIFT else []) + [pin]
+    lag = env("FAKE_ADDON_LAG")
+    if lag == "newer" and region == "us-east-1":
+        builds.insert(0, bump_last(builds[0]))
+    if lag == "pin":
+        older = pin.rsplit(".", 1)[0] + ".0"
+        builds = [*builds, older] if region == "us-east-1" else [*(b for b in builds if b != pin), older]
+    print("\t".join(builds))
 
 
 def emr():
@@ -817,12 +980,44 @@ def python3():
         program = ARGS[1]
         if program == "import aws_cdk":
             sys.exit(0 if env("FAKE_AWS_CDK", "absent") == "present" else 1)
+        if "find_spec" in program and "aws_cdk" in program:
+            cdk_lib()
         if "from aws_cdk import aws_lambda" in program:
             print(answer("cdk-enum", "LAMBDA_PYTHON_RUNTIME" if "PYTHON_" in program else "LAMBDA_NODEJS_RUNTIME"))
             sys.exit(0)
     real = os.environ["REAL_PYTHON3"]
     os.environ["PYTHONPATH"] = os.pathsep.join(filter(None, [os.environ["FAKE_PYSHADOW"], os.environ.get("PYTHONPATH")]))
     os.execv(real, [real, *ARGS])
+
+
+def cdk_lib():
+    """The aws-cdk-lib python3 has: its version and a jsii tarball whose validator lists the Aurora minors.
+
+    The validator's data are zstd frames of JSON, the compiled schemas among
+    them. The newest minor RDS lists under drift is listed by default;
+    FAKE_CDK_LIB=lagging lists only the pin, =absent is no aws-cdk-lib
+    installed, =unreadable a tarball without the validator.
+    """
+    import io
+    import tarfile
+    from compression import zstd
+
+    mode = env("FAKE_CDK_LIB", "ok")
+    if mode == "absent":
+        sys.exit(1)
+    current = catalog_get("aurora", "current")
+    versions = [current] if mode == "lagging" else aurora_versions(DRIFT)
+    rule = {"condition": {"properties": {"Engine": {"const": "aurora-postgresql"}}}, "then_schema": {"properties": {"EngineVersion": {"enum": versions}}}}
+    schemas = {"AWS::RDS::DBCluster": {"type_name": "AWS::RDS::DBCluster", "all_of": [{"if_then_else": [rule]}]}}
+    module = b"\0asm" + zstd.compress(b'{"known_resource_types": ["AWS::RDS::DBCluster"]}') + zstd.compress(json.dumps(schemas).encode())
+    tarball = os.path.join(os.path.dirname(os.environ["CALLS"]), "aws-cdk-lib@2.279.0.jsii.tgz")
+    name = "README.md" if mode == "unreadable" else "bindings_wasm_bg.wasm"
+    with tarfile.open(tarball, "w:gz") as archive:
+        member = tarfile.TarInfo(f"package/node_modules/@aws/cloudformation-validate/{name}")
+        member.size = len(module)
+        archive.addfile(member, io.BytesIO(module))
+    print(json.dumps({"version": "2.279.0", "tarball": tarball}))
+    sys.exit(0)
 
 
 def accelerator():
@@ -1201,14 +1396,10 @@ def build_catalog(world_: World, root: Path, monkeypatch: pytest.MonkeyPatch) ->
         lines.append(
             f"pcs-ami|dlami|{lib.pcs_dlami_family(lib.extract_python_string_constant('DLAMI_SSM_PARAMETER', handler))}"
         )
-        manifest = (
-            "lambda/kubectl-applier-simple/manifests/51-hyperpod-health-monitoring-agent.yaml"
-        )
-        for daemonset in ("health-monitoring-agent", "health-monitoring-agent-non-nvidia"):
-            lines += [
-                f"hma-type|{daemonset}|{itype}"
-                for itype in lib.extract_hma_instance_types(manifest, daemonset)
-            ]
+        lines += [
+            f"hma-family|{accelerator}|{family}"
+            for family, accelerator in lib.extract_hma_catalog_families().items()
+        ]
         lines.append(
             f"hma-tag|default|{lib.extract_python_string_constant('HEALTH_MONITORING_AGENT_TAG', 'gco/hyperpod_config.py')}"
         )
@@ -1407,30 +1598,30 @@ spec:
                   - key: gco.aws/capacity-provider
                     operator: In
                     values: ["hyperpod"]
-                  - key: node.kubernetes.io/instance-type
+                  - key: gco.aws/accelerator
                     operator: In
-                    values:
-                      - {first}
-                      - {second}
+                    values: ["{accelerator}"]
       containers:
         - name: {name}
           image: "{{{{HYPERPOD_HMA_IMAGE}}}}"
 """
 
 CONSISTENT_CHECKOUT |= {
-    # The agent copy: the capacity-provider expression first (an inline list
-    # the scan must step over) and short instance-type lists.
+    # The agent copy: two DaemonSets selecting on GCO's accelerator label
+    # (FAKE_DRIFT=1 adds upstream's third), no instance-type lists.
     "lambda/kubectl-applier-simple/manifests/51-hyperpod-health-monitoring-agent.yaml": (
         "# kics-scan disable=5308a7a8-06f8-45ac-bf10-791fe21de46e\n"
-        + _HMA_DAEMONSET.format(
-            name="health-monitoring-agent", first="ml.p5.48xlarge", second="ml.g5.xlarge"
-        )
-        + _HMA_DAEMONSET.format(
-            name="health-monitoring-agent-non-nvidia",
-            first="ml.trn1.32xlarge",
-            second="ml.inf2.xlarge",
-        )
+        + _HMA_DAEMONSET.format(name="health-monitoring-agent", accelerator="nvidia")
+        + _HMA_DAEMONSET.format(name="health-monitoring-agent-non-nvidia", accelerator="neuron")
     ),
+    # The families the label comes from; the faked chart lists one type of each.
+    "gco/config/accelerator_catalog.json": """{"schema_version": 1, "families": {
+  "p5": {"accelerator": "nvidia", "lifecycle": "active"},
+  "g5": {"accelerator": "nvidia", "lifecycle": "active"},
+  "trn1": {"accelerator": "neuron", "lifecycle": "active"},
+  "inf2": {"accelerator": "neuron", "lifecycle": "active"}
+}}
+""",
     "gco/hyperpod_config.py": """from collections.abc import Mapping
 from gco.config import load  # not importable here: the scan must read, not import
 HEALTH_MONITORING_AGENT_TAG = "1.0.2710.0_1.0.501.0"
@@ -1668,7 +1859,7 @@ def test_a_checkout_whose_pins_are_all_current_and_consistent_scans_clean_and_co
     assert f"Wrote findings to {run.outputs['findings_path']}" in run.output
     assert run.findings["schema"] == "gco.dependency-scan.findings/1"
     assert (run.findings["has_drift"], run.findings["scan_complete"]) == (False, True)
-    assert len(run.findings["surfaces"]) == 29
+    assert len(run.findings["surfaces"]) == 30
     assert sum(record["count"] for record in run.findings["surfaces"]) == 0
     assert not [record for record in run.findings["surfaces"] if record["skipped"] is not None]
     # Every surface was consulted through the faked tools.
@@ -1710,6 +1901,9 @@ def test_a_checkout_whose_pins_are_all_current_and_consistent_scans_clean_and_co
         r"aws ssm get-parameters-by-path --path /aws/service/sagemaker-hyperpod/ami/x86_64 --recursive --region us-east-1",
         r"aws ssm get-parameters-by-path --path /aws/service/global-infrastructure/regions --region us-east-1",
         r"aws bedrock list-foundation-models --by-output-modality EMBEDDING",
+        # Each default's lifecycle is its foundation model's, a profile's base model's.
+        r"aws bedrock get-foundation-model --model-identifier anthropic\.claude-opus-5 --region us-east-1 --output json$",
+        r"aws bedrock get-foundation-model --model-identifier amazon\.titan-embed-text-v2:0 --region us-east-1 --output json$",
         r"curl https://docs\.aws\.amazon\.com/pcs/latest/userguide/slurm-versions\.html$",
         r"aws s3api list-objects-v2 --bucket aws-pcs-repo-us-east-1 --prefix aws-pcs-node-lifecycle-scripts/ --region us-east-1",
         r"aws ssm get-parameters-by-path --path /aws/service/pcs/ami --recursive --region us-east-1",
@@ -1722,7 +1916,16 @@ def test_a_checkout_whose_pins_are_all_current_and_consistent_scans_clean_and_co
         assert run.called(pattern), pattern
     assert run.called(r"skopeo list-tags .*function-go-templating") == 0
     assert run.called(r"skopeo list-tags --retry-times 3 docker://docker\.io/kindest/node") == 1
-    assert run.called(r"aws eks describe-addon-versions --addon-name kube-proxy") == 2
+    # Once per foundation model: the three Opus defaults and the two embedding keys share one.
+    assert run.called(r"aws bedrock get-foundation-model ") == 4
+    # kube-proxy for both pinned minors, in every checked Region.
+    assert run.called(r"aws eks describe-addon-versions --addon-name kube-proxy") == 2 * len(
+        driver.EKS_ADDON_REGIONS
+    )
+    for region in driver.EKS_ADDON_REGIONS:
+        assert run.called(
+            rf"aws eks describe-addon-versions --addon-name metrics-server .* --region {region}$"
+        )
 
 
 DRIFT_CONSOLE = (
@@ -1773,6 +1976,11 @@ DRIFT_CONSOLE = (
     # The Kimi generation marker folds into one model family.
     "  - bedrock opencode_default_model_id: global.moonshotai.kimi-k3 -> global.moonshotai.kimi-k4",
     "  - vector_store embedding_model_id: amazon.titan-embed-text-v2:0 -> amazon.titan-embed-text-v3:0",
+    # Every default's foundation model is LEGACY, with the dates Bedrock gives.
+    "  - bedrock mission_default_model_id: global.anthropic.claude-opus-5 is LEGACY since 2026-07-08;"
+    " public extended access, at higher prices, from 2026-10-08; end of life 2027-01-08",
+    "  - vector_store embedding_model_id: amazon.titan-embed-text-v2:0 is LEGACY since 2026-07-08;"
+    " public extended access, at higher prices, from 2026-10-08; end of life 2027-01-08",
     "  - PCS_SUPPORTED_SLURM_VERSIONS: 27.05 is supported upstream (EOL 2999-12-31) but not listed",
     "  - PCS_MOUNT_EFS_SCRIPT: mount-efs-v1.0.0.sh -> mount-efs-v1.0.1.sh",
     "  - PCS_MOUNT_FSX_SCRIPT: mount-fsx-lustre-v1.0.0.sh -> mount-fsx-lustre-v1.0.1.sh",
@@ -1806,11 +2014,12 @@ DRIFT_CONSOLE = (
     "  - kind node image (kindest/node): v1.37.0 -> v1.37.1",
     "Found 2 offline accelerator policy finding(s).",
     "Found 2 live EC2 catalog drift finding(s).",
-    # The agent copy: a DaemonSet it lacks, a newer type at the head of each
-    # list, a newer tag, and a Region the readme now publishes to.
+    # The agent copy: a DaemonSet it lacks, a type of a family the catalog
+    # lacks at the head of each list, a newer tag, and a Region the readme
+    # now publishes to.
     "  - DaemonSets: 2 -> 3 (add health-monitoring-agent-non-accelerated)",
-    "  - health-monitoring-agent instance types: 2 -> 3 (add ml.p6.48xlarge)",
-    "  - health-monitoring-agent-non-nvidia instance types: 2 -> 3 (add ml.trn2.32xlarge)",
+    "  - ml.p6.48xlarge (health-monitoring-agent): family p6 missing from gco/config/accelerator_catalog.json",
+    "  - ml.trn2.48xlarge (health-monitoring-agent-non-nvidia): family trn2 missing from gco/config/accelerator_catalog.json",
     "  - HEALTH_MONITORING_AGENT_TAG: 1.0.2710.0_1.0.501.0 -> 2.0.2710.0_1.0.501.0",
     "  - HEALTH_MONITORING_AGENT_ACCOUNTS: 2 -> 3 Regions (add eu-south-2)",
     "HyperPod health agent:    5",
@@ -1841,11 +2050,17 @@ DRIFT_REPORT = (
     "| [Ubuntu LTS Base](#ubuntu-lts-base) | 1 update(s) | informational |",
     "| [ElastiCache Valkey Engine](#elasticache-valkey-engine) | 1 update(s) | routine |",
     "| valkey | 9 | 10 |",
+    # A LEGACY default makes the Bedrock section act soon; its row names the deadline.
+    "| [Bedrock Default Model](#bedrock-default-model) | 14 update(s) | act soon |",
+    "| context.bedrock.mission_default_model_id | global.anthropic.claude-opus-5 | global.anthropic.claude-opus-6 |  |",
+    "| context.bedrock.opencode_default_model_id | global.moonshotai.kimi-k3 |  | LEGACY since 2026-07-08;"
+    " public extended access, at higher prices, from 2026-10-08; end of life 2027-01-08 |"
+    " move the default to an ACTIVE model before 2027-01-08 |",
     "| [Dashboard Region Coordinates](#dashboard-region-coordinates) | 1 update(s) | routine |",
     "| ap-southeast-7 | Asia Pacific (Thailand) (TH, TH-10) | missing from REGION_COORDINATES | add the metro's (latitude, longitude) to REGION_COORDINATES in cli/dashboard/regions.py |",
     "| [HyperPod Health Monitoring Agent](#hyperpod-health-monitoring-agent) | 5 update(s) | routine |",
     "| DaemonSets (51-hyperpod-health-monitoring-agent.yaml) | 2 DaemonSets | 3 DaemonSets | add health-monitoring-agent-non-accelerated |",
-    "| health-monitoring-agent nodeAffinity (51-hyperpod-health-monitoring-agent.yaml) | 2 instance types | 3 instance types | add ml.p6.48xlarge |",
+    "| ml.p6.48xlarge (family p6) | missing (labelled none) | nvidia (health-monitoring-agent) | add the family to gco/config/accelerator_catalog.json |",
     "| HEALTH_MONITORING_AGENT_TAG (gco/hyperpod_config.py) | 1.0.2710.0_1.0.501.0 | 2.0.2710.0_1.0.501.0 | bump the tag; compare the release's chart templates |",
     "| HEALTH_MONITORING_AGENT_ACCOUNTS (gco/hyperpod_config.py) | 2 Regions | 3 Regions | add eu-south-2 |",
     "re-run the live release",
@@ -1861,7 +2076,7 @@ DRIFT_REPORT = (
     "already exposes `Runtime.PYTHON_4_14`",
     "| PCS_MOUNT_EFS_SCRIPT (gco/stacks/pcs_cluster.py) | mount-efs-v1.0.0.sh | mount-efs-v1.0.1.sh |",
     "| DLAMI_SSM_PARAMETER (lambda/pcs-lookup/handler.py) | dlami-base-ubuntu2404 | dlami-base-ubuntu2405 (newer PCS-ready DLAMI base) |",
-    "| `.` | aws-cdk | 2.1140.0 | 3.1140.0 | [npm](https://www.npmjs.com/package/aws-cdk) |",
+    "| `.` | aws-cdk | 2.1140.0 | 3.1140.0 | — | [npm](https://www.npmjs.com/package/aws-cdk) |",
     "#### Retire p2 from the GPU pool",
     "<!-- gco-deps-findings:begin -->",
     "<!-- gco-deps-findings:end -->",
@@ -1908,9 +2123,15 @@ def test_one_release_newer_on_every_surface_produces_a_complete_drift_report_wit
         [],
     )
     assert findings["surfaces"][0]["surface"] == "Python Packages"
-    assert findings["surfaces"][-1]["surface"] == "Lockfile Freshness"
+    assert findings["surfaces"][-1]["surface"] == "Dependency Holds"
     python = run.surface("Python Packages")
-    assert python["count"] == 3 and sorted(python["findings"][0]) == ["current", "latest", "name"]
+    assert python["count"] == 3 and sorted(python["findings"][0]) == [
+        "current",
+        "latest",
+        "name",
+        "newest",
+        "newest_age_days",
+    ]
     docker = [
         row for row in run.surface("Docker Images")["findings"] if row["current"] == "3.14.9-slim"
     ]
@@ -1979,6 +2200,21 @@ def test_one_release_newer_on_every_surface_produces_a_complete_drift_report_wit
         "2.0.2710.0_1.0.501.0",
         "bump the tag; compare the release's chart templates",
     )
+    bedrock = run.surface("Bedrock Default Model")
+    legacy = [row for row in bedrock["findings"] if row["lifecycle"]]
+    assert (bedrock["urgency"], [row["key"] for row in legacy]) == (
+        "act soon",
+        [f"context.bedrock.{leaf}" for leaf in lib.BEDROCK_MODEL_KEYS]
+        + ["context.vector_store.embedding_model_id"],
+    )
+    assert legacy[0] == {
+        "key": "context.bedrock.mission_default_model_id",
+        "current": "global.anthropic.claude-opus-5",
+        "latest": "",
+        "lifecycle": "LEGACY since 2026-07-08; public extended access, at higher prices, from"
+        " 2026-10-08; end of life 2027-01-08",
+        "action": "move the default to an ACTIVE model before 2027-01-08",
+    }
     assert len([record for record in findings["surfaces"] if record["count"] > 0]) >= 18
     # What is embedded is the document itself.
     embedded = embedded_findings(run.report)
@@ -2096,7 +2332,8 @@ def test_an_unreachable_network_marks_every_lookup_incomplete_instead_of_inventi
         checkout,
         FAKE_NETWORK="down", FAKE_PIP="list-fails", FAKE_AWS_ADDON="invalid", FAKE_AWS_K8S="fail",
         FAKE_AWS_AURORA="invalid", FAKE_AWS_VALKEY="invalid", FAKE_REGION_LIST="fail", FAKE_AWS_EMR="empty",
-        FAKE_AWS_BEDROCK="empty", FAKE_AWS_PCS="empty", FAKE_HELM="oci-fails", FAKE_ACCELERATOR="error",
+        FAKE_AWS_BEDROCK="empty", FAKE_BEDROCK_LIFECYCLE="fail", FAKE_AWS_PCS="empty", FAKE_HELM="oci-fails",
+        FAKE_ACCELERATOR="error",
     )  # fmt: skip
     assert run.status == 0
     assert_lines(
@@ -2113,12 +2350,13 @@ def test_an_unreachable_network_marks_every_lookup_incomplete_instead_of_inventi
         "INCOMPLETE: Helm OCI lookup failed for oci://registry.k8s.io/kueue/charts/kueue.",
         "HyperPod chart lookup failed (aws/sagemaker-hyperpod-cli helm_chart on raw.githubusercontent.com).",
         "HyperPod health agent:    (skipped)",
-        "EKS add-on lookup failed or returned an invalid version for eks-pod-identity-agent.",
+        "EKS add-on lookup failed or returned an invalid version for eks-pod-identity-agent in us-east-1.",
         "EKS Kubernetes version lookup failed: An error occurred (AccessDeniedException)",
         "Aurora PostgreSQL engine lookup failed or returned an invalid version for major 17.",
         "ElastiCache Valkey engine lookup failed or returned no valid version.",
         "EMR release-label lookup failed or returned an empty response.",
         "Bedrock model lookup failed or returned no active release in the model family of context.bedrock.mission_default_model_id.",
+        "INCOMPLETE: Bedrock model lifecycle lookup failed for anthropic.claude-opus-5 (context.bedrock.mission_default_model_id).",
         "Could not read the supported Slurm versions from the AWS PCS User Guide (network, or the page layout changed).",
         "PCS lifecycle script listing failed or returned no objects (s3://aws-pcs-repo-us-east-1/aws-pcs-node-lifecycle-scripts/).",
         "INCOMPLETE: Node.js release-schedule lookup failed or returned no active LTS major.",
@@ -2525,7 +2763,7 @@ EMPTY_TREE_LINES = (
     "Could not read the EMR Serverless release-label pin from gco/stacks/constants.py.",
     "Could not read PCS_SUPPORTED_SLURM_VERSIONS and the managed slurm_version default from gco/pcs_config.py.",
     "Could not read the PCS lifecycle script pins from gco/stacks/pcs_cluster.py.",
-    "Could not read the DaemonSet instance-type lists from lambda/kubectl-applier-simple/manifests/51-hyperpod-health-monitoring-agent.yaml.",
+    "Could not read the agent DaemonSets from lambda/kubectl-applier-simple/manifests/51-hyperpod-health-monitoring-agent.yaml.",
     "PCS Slurm versions:       (skipped)",
     "HyperPod health agent:    (skipped)",
     "Could not read context.bedrock.mission_default_model_id from cdk.json.",
@@ -2572,10 +2810,10 @@ def test_a_chart_entry_the_parser_cannot_complete_and_an_addon_lookup_that_fails
     assert_lines(
         run.output,
         "INCOMPLETE: Helm chart parser emitted an incomplete record from lambda/helm-installer/charts.yaml.",
-        "EKS add-on lookup failed or returned an invalid version for eks-pod-identity-agent.",
+        "EKS add-on lookup failed or returned an invalid version for eks-pod-identity-agent in us-east-1.",
         # The EKS version section's per-minor kube-proxy lookup is its own
         # call and degrades as an incomplete lookup rather than a verdict.
-        "INCOMPLETE: kube-proxy add-on lookup for EKS 1.36 failed or returned an invalid version.",
+        "INCOMPLETE: kube-proxy add-on lookup for EKS 1.36 in us-east-1 failed or returned an invalid version.",
     )
     # The add-on section stops at its first bad answer.
     addon_calls = [call for call in run.calls if call.startswith("aws eks describe-addon-versions")]
@@ -2875,22 +3113,24 @@ def test_the_pcs_checks_report_eol_retired_and_new_slurm_versions_new_script_maj
     )
 
 
-def test_the_hyperpod_agent_check_reports_retired_types_and_a_moved_account_and_degrades_by_name(
+def test_the_hyperpod_agent_check_reports_reclassified_types_and_a_moved_account_and_degrades_by_name(
     world: World, checkout: Path, scan: Callable[..., ScanRun], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Upstream dropped the head of each list: a removal per DaemonSet, and
-    # the readme's tag is not compared (the chart default is).
-    run = scan(checkout, FAKE_HMA="retire")
+    # Upstream moved the head of each list to the other DaemonSet: a type
+    # whose family the catalog gives the other accelerator, in each list; the
+    # readme's tag is not compared (the chart default is).
+    run = scan(checkout, FAKE_HMA="reclassified")
     assert_lines(
         run.output,
-        "  - health-monitoring-agent instance types: 2 -> 1 (remove ml.p5.48xlarge)",
-        "  - health-monitoring-agent-non-nvidia instance types: 2 -> 1 (remove ml.trn1.32xlarge)",
+        "  - ml.trn1.48xlarge (health-monitoring-agent): family trn1 is neuron in gco/config/accelerator_catalog.json",
+        "  - ml.p5.48xlarge (health-monitoring-agent-non-nvidia): family p5 is nvidia in gco/config/accelerator_catalog.json",
         "HyperPod health agent:    2",
     )
     assert "HEALTH_MONITORING_AGENT_TAG:" not in run.output
     assert (
-        "| health-monitoring-agent-non-nvidia nodeAffinity (51-hyperpod-health-monitoring-agent.yaml) |"
-        " 2 instance types | 1 instance types | remove ml.trn1.32xlarge |"
+        "| ml.p5.48xlarge (family p5) | nvidia | neuron (health-monitoring-agent-non-nvidia) | check the "
+        "family against EC2 (scripts/accelerator_catalog.py check-online) and correct "
+        "gco/config/accelerator_catalog.json or report upstream's list |"
     ) in run.report
     # A Region whose ECR account moved is an update, not an add and a remove.
     run = scan(checkout, FAKE_HMA="account-moved")
@@ -2938,17 +3178,26 @@ def test_the_hyperpod_agent_check_reports_retired_types_and_a_moved_account_and_
         "- **HyperPod Health Monitoring Agent:** HyperPod chart lookup failed",
         "| HyperPod Health Monitoring Agent | skipped | — |",
     )
-    # Reordering a list is not drift: the lists compare as sets.
+    # A catalog family upstream lists no type of is not drift: GCO knows it first.
     edit(
-        checkout
-        / "lambda/kubectl-applier-simple/manifests/51-hyperpod-health-monitoring-agent.yaml",
-        (
-            "                      - ml.p5.48xlarge\n                      - ml.g5.xlarge\n",
-            "                      - ml.g5.xlarge\n                      - ml.p5.48xlarge\n",
-        ),
+        checkout / "gco/config/accelerator_catalog.json",
+        ('  "inf2":', '  "p7-rubin": {"accelerator": "nvidia"},\n  "inf2":'),
     )
     assert "HyperPod health agent:    0" in scan(checkout).output
+    # The catalog unreadable: a skip by file name, before any lookup.
+    (checkout / "gco/config/accelerator_catalog.json").write_text("{", encoding="utf-8")
+    run = scan(checkout)
+    assert_lines(
+        run.output,
+        "Could not read the accelerator families from gco/config/accelerator_catalog.json.",
+        "HyperPod health agent:    (skipped)",
+    )
+    assert not run.called(r"curl https://raw\.githubusercontent\.com/aws/sagemaker-hyperpod-cli/")
     # The config pins gone: a skip by file name.
+    write(
+        checkout / "gco/config/accelerator_catalog.json",
+        CONSISTENT_CHECKOUT["gco/config/accelerator_catalog.json"],
+    )
     (checkout / "gco/hyperpod_config.py").unlink()
     build_catalog(world, checkout, monkeypatch)
     run = scan(checkout)
@@ -3055,21 +3304,27 @@ def test_the_hyperpod_eks_minor_check_names_the_minor_a_hyperpod_region_runs_and
     assert run.called(MINOR_BUILDS.format(name="vpc-cni")) and run.called(
         MINOR_BUILDS.format(name="coredns")
     )
-    assert run.called(r".*addonVersions\[\]\.addonVersion") == 2
+    assert run.called(
+        r"aws eks describe-addon-versions --addon-name (vpc-cni|coredns) --kubernetes-version 1\.36"
+    ) == 2 * len(driver.EKS_ADDON_REGIONS)
     assert "is not published for EKS" not in run.output
     # A pin that minor does not publish would fail CreateAddon there.
     run = scan(checkout, FAKE_HYPERPOD_AMI="trailing", FAKE_ADDON_MINOR="unpublished")
     assert_lines(
         run.output,
-        "  - vpc-cni@1.36: v1.23.0-eksbuild.1 is not published for EKS 1.36, the newest minor HyperPod supports; that minor's newest is v2.23.0-eksbuild.1",
-        "  - coredns@1.36: v1.14.0-eksbuild.1 is not published for EKS 1.36, the newest minor HyperPod supports; that minor's newest is v2.14.0-eksbuild.1",
+        "  - vpc-cni@1.36: v1.23.0-eksbuild.1 is not published for EKS 1.36, the newest minor HyperPod supports, in any checked Region;"
+        " the newest build every checked Region publishes for that minor is v2.23.0-eksbuild.1",
+        "  - coredns@1.36: v1.14.0-eksbuild.1 is not published for EKS 1.36, the newest minor HyperPod supports, in any checked Region;"
+        " the newest build every checked Region publishes for that minor is v2.14.0-eksbuild.1",
         "EKS Kubernetes version:   2",
     )
     assert "kube-proxy@" not in run.output and "INCOMPLETE:" not in run.output
     assert_lines(
         run.report,
-        "| `vpc-cni@1.36` | v1.23.0-eksbuild.1 | not published for EKS 1.36 (the newest minor HyperPod supports); that minor's newest is v2.23.0-eksbuild.1 | 2026-09-15 |",
-        "| `coredns@1.36` | v1.14.0-eksbuild.1 | not published for EKS 1.36 (the newest minor HyperPod supports); that minor's newest is v2.14.0-eksbuild.1 | 2026-09-15 |",
+        "| `vpc-cni@1.36` | v1.23.0-eksbuild.1 | not published for EKS 1.36 (the newest minor HyperPod supports) in any checked Region;"
+        " the newest build every checked Region publishes for it is v2.23.0-eksbuild.1 | 2026-09-15 |",
+        "| `coredns@1.36` | v1.14.0-eksbuild.1 | not published for EKS 1.36 (the newest minor HyperPod supports) in any checked Region;"
+        " the newest build every checked Region publishes for it is v2.14.0-eksbuild.1 | 2026-09-15 |",
         "A `vpc-cni@<minor>` or `coredns@<minor>` row is a single pin",
     )
     eks = run.surface("EKS Kubernetes Version")["findings"]
@@ -3080,12 +3335,17 @@ def test_the_hyperpod_eks_minor_check_names_the_minor_a_hyperpod_region_runs_and
     run = scan(checkout, FAKE_HYPERPOD_AMI="trailing", FAKE_ADDON_MINOR="fail")
     for name in ("vpc-cni", "coredns"):
         assert (
-            f"INCOMPLETE: {name} add-on lookup for EKS 1.36 (the newest minor HyperPod supports) failed or returned no versions."
+            f"INCOMPLETE: {name} add-on lookup for EKS 1.36 (the newest minor HyperPod supports) in us-east-1 failed or returned no versions."
         ) in run.output
     assert "is not published for EKS" not in run.output
     assert run.outputs["scan_complete"] == "false"
     # HyperPod at cdk.json's minor: the add-on check covers its pins.
-    assert scan(checkout).called(r".*addonVersions\[\]\.addonVersion") == 0
+    assert (
+        scan(checkout).called(
+            r"aws eks describe-addon-versions --addon-name (vpc-cni|coredns) --kubernetes-version 1\.36"
+        )
+        == 0
+    )
     # Two minors short, where the tree pins no kube-proxy build.
     run = scan(checkout, FAKE_HYPERPOD_AMI="unpinned")
     assert_lines(
@@ -3546,7 +3806,8 @@ def test_an_eks_add_on_line_without_a_name_is_skipped(
         for call in world.calls.read_text(encoding="utf-8").splitlines()
         if "describe-addon-versions" in call
     ]
-    assert len(lookups) == 1 and "--addon-name metrics-server" in lookups[0]
+    assert len(lookups) == len(driver.EKS_ADDON_REGIONS)
+    assert all("--addon-name metrics-server" in call for call in lookups)
 
 
 def test_eks_kubernetes_degrades_on_a_blank_answer_and_an_unknown_kube_proxy_build(
@@ -3592,6 +3853,81 @@ def test_an_emr_pin_holding_a_blank_line_reads_the_rest(
     )
 
 
+@pytest.mark.parametrize(
+    ("mode", "lifecycle", "action"),
+    [
+        (
+            "retired",
+            "end of life: Bedrock no longer serves it",
+            "move the default to an ACTIVE model now",
+        ),
+        ("undated", "LEGACY (Bedrock gives no dates)", "move the default to an ACTIVE model"),
+    ],
+)
+def test_a_default_whose_model_bedrock_retired_or_lists_as_legacy_is_an_act_soon_row(
+    checkout: Path,
+    section: Callable[[Path], Any],
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    lifecycle: str,
+    action: str,
+) -> None:
+    monkeypatch.setenv("FAKE_BEDROCK_LIFECYCLE", mode)
+    scan_ = section(checkout)
+    scan_.bedrock_models()
+    surface = scan_.surfaces["Bedrock Default Model"]
+    keys = [("bedrock", leaf) for leaf in lib.BEDROCK_MODEL_KEYS] + [
+        ("vector_store", "embedding_model_id")
+    ]
+    assert surface.urgency == "act soon"
+    assert surface.results.rows() == [
+        f"context.{block}.{leaf}|{lib.extract_default_bedrock_model('cdk.json', leaf, block)}||{lifecycle}|{action}"
+        for block, leaf in keys
+    ]
+    assert not scan_.reasons
+
+
+def test_a_lifecycle_answer_without_a_status_is_incomplete_and_each_model_is_read_once(
+    world: World, checkout: Path, section: Callable[[Path], Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_BEDROCK_LIFECYCLE", "reshaped")
+    scan_ = section(checkout)
+    scan_.bedrock_models()
+    assert scan_.surfaces["Bedrock Default Model"].count == 0
+    assert scan_.unique_reasons() == sorted(
+        f"Bedrock model lifecycle lookup failed for {model} (context.{key})."
+        for model, key in (
+            ("anthropic.claude-opus-5", "bedrock.mission_default_model_id"),
+            ("anthropic.claude-opus-5", "bedrock.capacity_advisor_default_model_id"),
+            ("anthropic.claude-opus-5", "bedrock.claude_code_default_model_id"),
+            ("openai.gpt-5.6-sol", "bedrock.codex_default_model_id"),
+            ("moonshotai.kimi-k3", "bedrock.opencode_default_model_id"),
+            ("amazon.titan-embed-text-v2:0", "bedrock.embedding_model_id"),
+            ("amazon.titan-embed-text-v2:0", "vector_store.embedding_model_id"),
+        )
+    )
+    # Foundation model ids, never the profile ids Bedrock answers "Model not found." for.
+    reads = [call.split() for call in world.calls.read_text(encoding="utf-8").splitlines()]
+    assert [call[4] for call in reads if call[1:3] == ["bedrock", "get-foundation-model"]] == [
+        "anthropic.claude-opus-5",
+        "openai.gpt-5.6-sol",
+        "moonshotai.kimi-k3",
+        "amazon.titan-embed-text-v2:0",
+    ]
+
+
+def test_the_lifecycle_cells_name_each_date_bedrock_gives() -> None:
+    cells = driver.Scan.lifecycle_cells
+    assert cells(lib.ModelLifecycle("LEGACY", "2026-09-30", "", "2027-03-30")) == (
+        "LEGACY since 2026-09-30; end of life 2027-03-30",
+        "move the default to an ACTIVE model before 2027-03-30",
+    )
+    assert cells(lib.ModelLifecycle("LEGACY", extended_access="2026-10-08")) == (
+        "LEGACY; public extended access, at higher prices, from 2026-10-08",
+        "move the default to an ACTIVE model",
+    )
+
+
 def test_pcs_slurm_versions_with_an_unannounced_eol_and_a_listed_version_no_pattern_can_match(
     tmp_path: Path,
     section: Callable[[Path], Any],
@@ -3632,9 +3968,53 @@ def test_region_drift_reads_blank_lists_as_no_drift() -> None:
         "HyperPod Health Monitoring Agent", driver.ROUTINE, "pin|current|upstream|action"
     )
     driver.Scan._region_drift(surface, "gco/hyperpod_config.py", "", "")
-    driver.Scan._instance_type_drift(surface, "health-monitoring-agent", "a\nb", "b\na")
     driver.Scan._daemonset_drift(surface, ["a", "b"], ["b", "a"])
+    driver.Scan._accelerator_drift(surface, "catalog.json", {"g5": "nvidia"}, {})
     assert surface.count == 0
+
+
+def test_accelerator_drift_names_each_upstream_type_the_catalog_misses_or_reclassifies(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    surface = driver.Surface(
+        "HyperPod Health Monitoring Agent", driver.ROUTINE, "pin|current|upstream|action"
+    )
+    driver.Scan._accelerator_drift(
+        surface,
+        "catalog.json",
+        {"g5": "nvidia", "p6-b200": "nvidia", "trn1": "neuron"},
+        {
+            "health-monitoring-agent": [
+                "ml.g5.xlarge",
+                "ml.p6-b200.48xlarge",
+                "ml.g8.xlarge",
+                "ml.g8.2xlarge",
+                "ml.trn1.32xlarge",
+            ],
+            "health-monitoring-agent-non-nvidia": ["ml.trn1.2xlarge", "ml.inf3.xlarge"],
+        },
+    )
+    # One row per type, in upstream's order; the types the catalog agrees
+    # with give none.
+    check = (
+        "check the family against EC2 (scripts/accelerator_catalog.py check-online) and "
+        "correct catalog.json or report upstream's list"
+    )
+    assert surface.results.rows() == [
+        "ml.g8.xlarge (family g8)|missing (labelled none)|nvidia (health-monitoring-agent)|"
+        "add the family to catalog.json",
+        "ml.g8.2xlarge (family g8)|missing (labelled none)|nvidia (health-monitoring-agent)|"
+        "add the family to catalog.json",
+        f"ml.trn1.32xlarge (family trn1)|neuron|nvidia (health-monitoring-agent)|{check}",
+        "ml.inf3.xlarge (family inf3)|missing (labelled none)|neuron "
+        "(health-monitoring-agent-non-nvidia)|add the family to catalog.json",
+    ]
+    out = capsys.readouterr().out
+    assert "  - ml.g8.xlarge (health-monitoring-agent): family g8 missing from catalog.json" in out
+    assert (
+        "  - ml.trn1.32xlarge (health-monitoring-agent): family trn1 is neuron in catalog.json"
+        in out
+    )
 
 
 def test_daemonset_drift_names_the_daemonsets_to_add_and_to_remove(
@@ -3707,3 +4087,607 @@ def test_a_lockfile_check_that_crashes_is_an_incomplete_lookup_with_its_tracebac
     err = capfd.readouterr().err
     assert "RuntimeError: lockfile parser bug" in err
     assert "INCOMPLETE: Lockfile freshness validation failed; inspect its error above." in err
+
+
+# ── deliberate holds ────────────────────────────────────────────────────────
+
+
+def hold_entry(surface: str, subject: str, version: str, review_by: str = "2999-01-01") -> str:
+    """One entry of a hold registry, as the YAML file lists it."""
+    return (
+        f"  - surface: {surface}\n    subject: {subject}\n    version: {json.dumps(version)}\n"
+        "    reason: Held for the test.\n    clears_when: Take it when the test says so.\n"
+        "    docs: docs/MAINTENANCE.md#holding-a-dependency-back\n"
+        f"    review_by: {review_by}\n"
+    )
+
+
+def write_holds(root: Path, *entries: str) -> Path:
+    return write(root / ".github/config/dependency-holds.yaml", "holds:\n" + "".join(entries))
+
+
+def test_held_rows_leave_the_drift_count_and_expired_stale_and_broken_holds_are_findings(
+    checkout: Path, scan: Callable[..., ScanRun]
+) -> None:
+    write_holds(
+        checkout,
+        hold_entry("Python Packages", "boto3", "2"),
+        hold_entry("CDK Enum Constants", "LAMBDA_PYTHON_RUNTIME", "PYTHON_4"),
+        hold_entry("Bedrock Default Model", "context.bedrock.mission_default_model_id", "global.anthropic.claude-opus-6"),
+        # The newest tag is held, the patch in its line is not: the row stays.
+        hold_entry("Docker Images", "docker.io/library/python", "4.14"),
+        hold_entry("Helm Charts", "keda", "3", review_by="2020-01-01"),
+        hold_entry("EMR Serverless", "emr-serverless", "emr-9"),
+        hold_entry("Version Consistency", "anything", "1"),
+        hold_entry("Pre-commit Hooks", "https://github.com/astral-sh/ruff-pre-commit", "v1").replace(
+            "    review_by: 2999-01-01\n", ""
+        ),
+    )  # fmt: skip
+    run = scan(checkout, FAKE_DRIFT="1")
+    assert run.status == 0
+    assert_lines(
+        run.output,
+        "  Python Packages: boto3 1.40.0 -> 2.40.0 is held (2)",
+        "  CDK Enum Constants: LAMBDA_PYTHON_RUNTIME PYTHON_4_14 is held (PYTHON_4)",
+        "  Docker Images: docker.io/library/python 4.14.9-slim, 3.14.10-slim is held (4.14)",
+        "Python packages outdated: 2 (1 held)",
+        "CDK enum constants:       1 (1 held)",
+        "Held updates:             3",
+        "  - Helm Charts: the hold of keda 3 expired on 2020-01-01",
+        "  - EMR Serverless: the hold of emr-serverless emr-9 matches no row of the scan",
+        "  - Version Consistency: the hold of anything 1 names no surface whose rows offer a version",
+        "  - .github/config/dependency-holds.yaml: entry 8 review_by must be an ISO date (YYYY-MM-DD)",
+        "Dependency holds:         4",
+    )
+    assert (run.outputs["has_drift"], run.outputs["scan_complete"]) == ("true", "true")
+    assert_lines(
+        run.report,
+        "| [Python Packages](#python-packages) | 2 update(s), 1 held | routine |",
+        "| [CDK Enum Constants](#cdk-enum-constants) | 1 update(s), 1 held | routine |",
+        "| [Dependency Holds](#dependency-holds) | 4 update(s) | routine |",
+        "## Held Updates",
+        "| Surface | Subject | Current | Held version | Reason | Review by |",
+        "| Python Packages | `boto3` | 1.40.0 | 2 (offered: 2.40.0) | Held for the test. Take it when the test says so."
+        " See [docs/MAINTENANCE.md#holding-a-dependency-back](../blob/main/docs/MAINTENANCE.md#holding-a-dependency-back). | 2999-01-01 |",
+        "| CDK Enum Constants | `LAMBDA_PYTHON_RUNTIME` | PYTHON_3_14 | PYTHON_4 (offered: PYTHON_4_14) |",
+        "- Docker Images `docker.io/library/python`: 4.14 is held, but the row also offers 3.14.10-slim,"
+        " which no hold covers, so it stays in its section above.",
+        "## Dependency Holds",
+        "| Helm Charts | keda | 3 | 2020-01-01 | review date passed",
+        "| EMR Serverless | emr-serverless | emr-9 | 2999-01-01 | matches no row of the scan |",
+        "|  |  |  |  | .github/config/dependency-holds.yaml: entry 8 review_by must be an ISO date (YYYY-MM-DD) |",
+        # The held runtime enum still tells the Python Release section that Lambda is ready.
+        "already exposes `Runtime.PYTHON_4_14`",
+    )
+    # An expired hold applies to nothing: its row is drift again.
+    assert "  - keda (keda): 2.20.2 -> 3.20.2" in run.output
+    assert "| keda | keda | 2.20.2 | 3.20.2 |" in run.report
+    python = run.surface("Python Packages")
+    assert python["count"] == 2 and "boto3" not in [row["name"] for row in python["findings"]]
+    assert python["held"] == [
+        {
+            "name": "boto3",
+            "current": "1.40.0",
+            "latest": "2.40.0",
+            "newest": "",
+            "newest_age_days": "",
+            "hold": {
+                "version": "2",
+                "reason": "Held for the test.",
+                "clears_when": "Take it when the test says so.",
+                "review_by": "2999-01-01",
+                "docs": "docs/MAINTENANCE.md#holding-a-dependency-back",
+                "source": "registry",
+            },
+        }
+    ]
+    (python_image,) = [
+        row
+        for row in run.surface("Docker Images")["findings"]
+        if row["image"] == "docker.io/library/python" and row["latest"] == "4.14.9-slim"
+    ]
+    assert python_image["hold"]["version"] == "4.14"
+    assert run.surface("Docker Images")["held"] == []
+    bedrock = run.surface("Bedrock Default Model")
+    assert [row["key"] for row in bedrock["held"]] == ["context.bedrock.mission_default_model_id"]
+    holds = run.surface("Dependency Holds")
+    assert (holds["count"], holds["urgency"]) == (4, "routine")
+    findings = holds["findings"]
+    assert [row["subject"] for row in findings] == ["", "keda", "emr-serverless", "anything"]
+    assert findings[1]["finding"].startswith("review date passed ")
+    assert findings[1]["action"].startswith("re-check it, then take the bump or extend review_by")
+    assert all("held" in record for record in run.findings["surfaces"])
+    # A hold that only notes a row leaves the held table out; a surface
+    # whose every row is held reads as held in the summary table, and a hold
+    # without a docs link has no link in its reason.
+    write_holds(checkout, hold_entry("Docker Images", "docker.io/library/python", "4.14"))
+    run = scan(checkout, FAKE_DRIFT="1")
+    assert "## Held Updates" in run.report and "| Surface | Subject | Current |" not in run.report
+    assert "4.14 is held, but the row also offers 3.14.10-slim" in run.report
+    write_holds(
+        checkout,
+        hold_entry("Python Release", "python", "4.14").replace(
+            "    docs: docs/MAINTENANCE.md#holding-a-dependency-back\n", ""
+        ),
+    )
+    run = scan(checkout, FAKE_DRIFT="1")
+    assert_lines(
+        run.report,
+        "| Python Release | 1 held | — |",
+        "| Python Release | `python` | 3.14 | 4.14 (offered: 4.14) | Held for the test. Take it when the test says so. | 2999-01-01 |",
+    )
+    assert "## Python Release" not in run.report
+
+
+def test_a_scan_that_finds_only_held_rows_is_clean_and_names_the_holds_in_the_job_summary(
+    checkout: Path, scan: Callable[..., ScanRun]
+) -> None:
+    write_holds(checkout, hold_entry("Runner Images", "ubuntu-latest", "ubuntu-24.04"))
+    run = scan(checkout, FAKE_RUNNER_IMAGES="drift")
+    assert run.status == 0
+    assert_lines(
+        run.output,
+        "  Runner Images: ubuntu-latest ubuntu-24.04 is held (ubuntu-24.04)",
+        "Runner images:            0 (1 held)",
+        "Held updates:             1",
+        "Dependency holds:         0",
+        "All dependencies are up to date, apart from 1 held update(s).",
+    )
+    # The rolling issue closes on this run: has_drift alone keys it.
+    assert (run.outputs["has_drift"], run.outputs["scan_complete"]) == ("false", "true")
+    assert "report_path" not in run.outputs
+    assert_lines(
+        run.step_summary,
+        "All dependencies are up to date, apart from 1 held update(s).",
+        "## Held Updates",
+        "| Runner Images | `ubuntu-latest` | ubuntu-22.04 | ubuntu-24.04 (offered: ubuntu-24.04) |",
+    )
+    assert run.surface("Runner Images")["held"][0]["label"] == "ubuntu-latest"
+    # A hold is judged stale only on a complete scan: a skipped section can
+    # be why it matched nothing.
+    write_holds(
+        checkout,
+        hold_entry("Runner Images", "ubuntu-latest", "ubuntu-24.04"),
+        hold_entry("Bedrock Default Model", "context.bedrock.mission_default_model_id", "x"),
+    )
+    run = scan(checkout, FAKE_AWS="none")
+    assert "Dependency holds:         0" in run.output
+    assert "matches no row" not in run.output
+    assert run.outputs["scan_complete"] == "false"
+
+
+def test_the_hold_steps_degrade_for_a_partial_scan_and_entries_pip_cannot_describe(
+    world: World, checkout: Path, section: Callable[[Path], Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_holds(
+        checkout,
+        hold_entry("Python Packages", "b", "2"),
+        hold_entry("Docker Images", "busybox", "9"),
+    )
+    scan_ = section(checkout)
+    # No section ran: there is nothing to hold, and nothing to judge stale.
+    scan_.apply_holds()
+    scan_.dependency_holds()
+    assert scan_.surfaces["Dependency Holds"].count == 0
+    # pip's entries in another shape pass through as they came, a held one
+    # aside: with PyPI's page unreadable, the hold still covers pip's newest.
+    monkeypatch.setenv("FAKE_DEPRECATED", "fail")
+    surface = scan_.surface(
+        "Python Packages", driver.ROUTINE, "name|current|latest|newest|newest_age_days"
+    )
+    kept = scan_._cooled_python(
+        surface, [None, "text", {"name": "b", "version": "1", "latest_version": "2.1"}]
+    )
+    assert kept == [None, "text"]
+    assert [line for line, _ in surface.held] == ["b|1|2.1||"]
+
+
+def test_every_holdable_surface_offers_a_version_and_no_other_surface_does(
+    checkout: Path, scan: Callable[..., ScanRun], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, str] = {}
+    real = driver.Scan.surface
+
+    def recording(self: Any, title: str, urgency: str, keys: str) -> Any:
+        seen[title] = keys
+        return real(self, title, urgency, keys)
+
+    monkeypatch.setattr(driver.Scan, "surface", recording)
+    scan(checkout)
+    assert set(driver.HOLDABLE_SURFACES) <= set(driver.REPORT_ORDER)
+    for title in driver.REPORT_ORDER:
+        offers = any(column in driver.OFFER_COLUMNS for column in seen[title].split("|"))
+        assert offers == (title in driver.HOLDABLE_SURFACES), title
+
+
+# ── Aurora proposals the toolchain accepts ──────────────────────────────────
+
+
+def test_an_aurora_minor_the_pinned_toolchain_rejects_is_held_with_what_blocks_it(
+    checkout: Path, scan: Callable[..., ScanRun]
+) -> None:
+    # RDS lists the pin, its patch and the next major; cfn-lint 1.61.0 lacks
+    # the major, which v1.61.1 (the oldest newer release) lists.
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_CFN_LINT="lagging")
+    blocker = "cfn-lint 1.61.0 (CFN_LINT_VERSION) does not list 18.10; v1.61.1 is the first cfn-lint release that does."
+    assert_lines(
+        run.output,
+        "  - aurora-postgresql: 17.10 -> 17.11",
+        f"  Aurora PostgreSQL Engine: aurora-postgresql 18.10 is held by the toolchain: {blocker}",
+        "Aurora PostgreSQL:        1 (1 held)",
+    )
+    assert "INCOMPLETE:" not in run.output and run.outputs["scan_complete"] == "true"
+    assert run.called(
+        r"curl https://api\.github\.com/repos/aws-cloudformation/cfn-lint/releases\?per_page=5$"
+    )
+    assert run.called(
+        r"curl https://raw\.githubusercontent\.com/aws-cloudformation/cfn-lint/v1\.61\.1/src/cfnlint/data/schemas/"
+        r"extensions/aws_rds_dbcluster/engine_version\.json$"
+    )
+    assert not run.called(
+        r"curl https://raw\.githubusercontent\.com/aws-cloudformation/cfn-lint/v2\.61\.0/"
+    )
+    assert_lines(
+        run.report,
+        "| [Aurora PostgreSQL Engine](#aurora-postgresql-engine) | 1 update(s), 1 held | routine |",
+        "| aurora-postgresql | 17.10 | 17.11 | cfn-lint 1.61.0 and aws-cdk-lib 2.279.0 accept it |",
+        f"| Aurora PostgreSQL Engine | `aurora-postgresql` | 17.10 | 18.10 (offered: 18.10) | {blocker} Take it once"
+        " cfn-lint at CFN_LINT_VERSION and the locked aws-cdk-lib both list it: move CFN_LINT_VERSION to 1.61.1"
+        " with the bump. | re-checked on every run |",
+    )
+    aurora = run.surface("Aurora PostgreSQL Engine")
+    assert aurora["count"] == 1 and aurora["findings"][0]["latest"] == "17.11"
+    (held,) = aurora["held"]
+    assert (held["latest"], held["hold"]["source"], held["hold"]["review_by"]) == (
+        "18.10",
+        "toolchain",
+        None,
+    )
+    # Neither toolchain lists anything newer: nothing to propose, one row held.
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_CFN_LINT="unlisted", FAKE_CDK_LIB="lagging")
+    assert_lines(
+        run.output,
+        "cfn-lint 1.61.0 (CFN_LINT_VERSION) does not list 18.10; no cfn-lint release lists it yet; aws-cdk-lib"
+        " 2.279.0, the locked release, rejects it at synth (CloudFormation-Validate::E9006).",
+        "Aurora PostgreSQL:        0 (1 held)",
+    )
+    assert "  - aurora-postgresql:" not in run.output
+    assert "| Aurora PostgreSQL Engine | 1 held | — |" in run.report
+    assert (
+        "both list it: move CFN_LINT_VERSION to the first cfn-lint release that lists it; take the first"
+        " aws-cdk-lib release whose template validation lists it."
+    ) in run.report
+    # The lock pins aws-cdk-lib, and the release python3 has is that one.
+    lock = checkout / "requirements-lock.txt"
+    original = lock.read_text(encoding="utf-8")
+    lock.write_text(original + "aws-cdk-lib==2.279.0\n", encoding="utf-8")
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_CDK_LIB="lagging")
+    assert "aws-cdk-lib 2.279.0, the locked release, rejects it at synth" in run.output
+    assert "cfn-lint 1.61.0 (CFN_LINT_VERSION) does not list" not in run.output
+    lock.write_text(original + "aws-cdk-lib==2.280.0\n", encoding="utf-8")
+    run = scan(checkout, FAKE_DRIFT="1")
+    assert_lines(
+        run.output,
+        "INCOMPLETE: python3 has aws-cdk-lib 2.279.0, but requirements-lock.txt pins 2.280.0, so its template"
+        " validation's engine versions cannot be read.",
+        "  - aurora-postgresql: 17.10 -> 18.10 (not checked against the toolchain)",
+    )
+    lock.write_text(original, encoding="utf-8")
+
+
+def test_an_aurora_check_that_cannot_read_a_toolchain_list_is_incomplete_and_says_so_on_the_row(
+    checkout: Path, scan: Callable[..., ScanRun]
+) -> None:
+    unchecked = "  - aurora-postgresql: 17.10 -> 18.10 (not checked against the toolchain)"
+    for switches, reason in (
+        (
+            {"FAKE_CFN_LINT": "fail"},
+            "Could not read the Aurora PostgreSQL engine versions cfn-lint 1.61.0 accepts"
+            " (src/cfnlint/data/schemas/extensions/aws_rds_dbcluster/engine_version.json).",
+        ),
+        (
+            {"FAKE_CDK_LIB": "absent"},
+            "aws-cdk-lib is not installed for python3, so the engine versions its template validation accepts cannot be read.",
+        ),
+        (
+            {"FAKE_CDK_LIB": "unreadable"},
+            "Could not read the Aurora PostgreSQL engine versions the template validation of aws-cdk-lib 2.279.0 accepts.",
+        ),
+    ):
+        run = scan(checkout, FAKE_DRIFT="1", **switches)
+        assert_lines(run.output, f"INCOMPLETE: {reason}", unchecked)
+        assert run.outputs["scan_complete"] == "false"
+        assert (
+            "| aurora-postgresql | 17.10 | 18.10 | not checked against cfn-lint and aws-cdk-lib: a list could not be read"
+            " (see the incomplete lookups) |"
+        ) in run.report
+    # The release list or a newer release's file cannot be read: the hold
+    # stands, without the release to move to.
+    for switches, reason in (
+        (
+            {"FAKE_CFN_LINT": "lagging", "FAKE_GITHUB": "ratelimit"},
+            "cfn-lint release list lookup failed (aws-cloudformation/cfn-lint) (GitHub API: rate limit exceeded on the"
+            " anonymous 60 req/h bucket, set GITHUB_TOKEN).",
+        ),
+        (
+            {"FAKE_CFN_LINT": "fail-newer"},
+            "Could not read the Aurora PostgreSQL engine versions cfn-lint v1.61.1 accepts"
+            " (src/cfnlint/data/schemas/extensions/aws_rds_dbcluster/engine_version.json).",
+        ),
+    ):
+        run = scan(checkout, FAKE_DRIFT="1", **switches)
+        assert_lines(
+            run.output,
+            f"INCOMPLETE: {reason}",
+            "is held by the toolchain: cfn-lint 1.61.0 (CFN_LINT_VERSION) does not list 18.10.",
+        )
+    # A pin RDS no longer lists is drift without a toolchain check.
+    run = scan(checkout, FAKE_AWS_AURORA="older")
+    assert "  - aurora-postgresql: 17.10 -> 17.0 (RDS no longer lists the pin)" in run.output
+    assert (
+        "| aurora-postgresql | 17.10 | 17.0 | RDS no longer lists the pin; 17.0 is the newest 17.x minor it lists |"
+        in run.report
+    )
+    assert not run.called(r"curl https://raw\.githubusercontent\.com/aws-cloudformation/")
+
+
+def test_a_registry_hold_of_a_version_the_toolchain_holds_is_not_stale_and_a_missing_cfn_lint_pin_is_incomplete(
+    checkout: Path, scan: Callable[..., ScanRun]
+) -> None:
+    write_holds(checkout, hold_entry("Aurora PostgreSQL Engine", "aurora-postgresql", "18"))
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_CFN_LINT="lagging")
+    assert "Dependency holds:         0" in run.output
+    assert [row["latest"] for row in run.surface("Aurora PostgreSQL Engine")["held"]] == ["18.10"]
+    edit(checkout / ".github/workflows/lint.yml", ('  CFN_LINT_VERSION: "1.61.0"\n', ""))
+    run = scan(checkout, FAKE_DRIFT="1")
+    assert_lines(
+        run.output,
+        "INCOMPLETE: Could not read the Aurora PostgreSQL engine versions cfn-lint (CFN_LINT_VERSION) accepts",
+        "  - aurora-postgresql: 17.10 -> 18.10 (not checked against the toolchain)",
+    )
+
+
+# ── EKS add-on builds every checked Region publishes ────────────────────────
+
+
+def test_an_add_on_build_only_some_regions_publish_is_noted_and_never_proposed(
+    checkout: Path, scan: Callable[..., ScanRun]
+) -> None:
+    # us-east-1 has a newer patch of every pin: nothing to move to yet.
+    run = scan(checkout, FAKE_ADDON_LAG="newer")
+    assert_lines(
+        run.output,
+        "  metrics-server: v0.9.0-eksbuild.7 stays; v0.9.0-eksbuild.8 is published in us-east-1 only",
+        "EKS add-ons outdated:     0",
+        "EKS Kubernetes version:   0",
+    )
+    assert run.outputs["has_drift"] == "false"
+    # With a release every Region lists, that one is proposed and the newer
+    # us-east-1 build is the row's note.
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_ADDON_LAG="newer")
+    assert_lines(
+        run.output,
+        "  - metrics-server: v0.9.0-eksbuild.7 -> v1.9.0-eksbuild.7 (v1.9.0-eksbuild.8 is published in us-east-1 only)",
+        "  - kube-proxy@1.36: v1.36.0-eksbuild.1 -> v2.36.0-eksbuild.1 (v2.36.0-eksbuild.2 is published in us-east-1 only)",
+    )
+    assert_lines(
+        run.report,
+        "| metrics-server | v0.9.0-eksbuild.7 | v1.9.0-eksbuild.7 | v1.9.0-eksbuild.8 is published in us-east-1 only |",
+        "checked Region (us-east-1, us-east-2, us-west-2, eu-west-1, ap-northeast-1)",
+    )
+    (metrics,) = [
+        row for row in run.surface("EKS Add-ons")["findings"] if row["addon"] == "metrics-server"
+    ]
+    assert metrics["note"] == "v1.9.0-eksbuild.8 is published in us-east-1 only"
+    (kube_proxy,) = run.surface("EKS Kubernetes Version")["findings"][1:2]
+    assert kube_proxy["note"] == "v2.36.0-eksbuild.2 is published in us-east-1 only"
+
+
+def test_a_pin_some_regions_do_not_publish_moves_to_a_build_they_all_do(
+    checkout: Path, scan: Callable[..., ScanRun]
+) -> None:
+    # The pins were taken from us-east-1, which alone lists them: CreateAddon
+    # would fail in the other Regions.
+    run = scan(checkout, FAKE_ADDON_LAG="pin")
+    lacking = "us-east-2, us-west-2, eu-west-1, ap-northeast-1"
+    assert_lines(
+        run.output,
+        f"  - metrics-server: v0.9.0-eksbuild.7 -> v0.9.0-eksbuild.0 (the pin is not published in {lacking})",
+        f"  - kube-proxy@1.36: v1.36.0-eksbuild.1 -> v1.36.0-eksbuild.0 (the pin is not published in {lacking})",
+    )
+    assert run.outputs["has_drift"] == "true"
+    # The HyperPod minor's single pins: published in us-east-1 alone.
+    run = scan(checkout, FAKE_HYPERPOD_AMI="trailing", FAKE_ADDON_LAG="pin")
+    assert (
+        f"  - vpc-cni@1.36: v1.23.0-eksbuild.1 is not published for EKS 1.36, the newest minor HyperPod supports, in {lacking};"
+        " the newest build every checked Region publishes for that minor is v1.23.0-eksbuild.0"
+    ) in run.output
+    # The minor HyperPod runs has no kube-proxy pin: the build to add is one
+    # every Region lists, with a newer one only us-east-1 has noted.
+    run = scan(checkout, FAKE_HYPERPOD_AMI="unpinned", FAKE_ADDON_LAG="newer")
+    assert (
+        "| `kube-proxy@1.35` | missing (the newest minor HyperPod supports) | v1.35.0-eksbuild.1 | 2026-05-15 |"
+        " v1.35.0-eksbuild.2 is published in us-east-1 only |"
+    ) in run.report
+
+
+def test_a_region_that_cannot_be_read_stops_the_add_on_check_and_names_the_region(
+    checkout: Path, scan: Callable[..., ScanRun]
+) -> None:
+    run = scan(checkout, FAKE_ADDON_REGION="eu-west-1")
+    assert_lines(
+        run.output,
+        "EKS add-on lookup failed or returned an invalid version for eks-pod-identity-agent in eu-west-1.",
+        "EKS add-ons outdated:     (skipped)",
+        "INCOMPLETE: kube-proxy add-on lookup for EKS 1.36 in eu-west-1 failed or returned an invalid version.",
+    )
+    assert run.outputs["scan_complete"] == "false"
+    # The Regions after the failing one are not asked.
+    assert not run.called(
+        r"aws eks describe-addon-versions --addon-name eks-pod-identity-agent .* --region ap-northeast-1$"
+    )
+
+
+# ── cooldown-aware Python and npm proposals ─────────────────────────────────
+
+
+def test_releases_younger_than_the_cooldown_are_cooling_down_and_older_ones_are_proposed(
+    checkout: Path, scan: Callable[..., ScanRun]
+) -> None:
+    # Every newer release is a day old: nothing is proposed this month.
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_COOLDOWN="young")
+    assert_lines(
+        run.output,
+        "  Python Packages: boto3 1.40.0 -> 2.40.0 is cooling down (1 day(s) old)",
+        "  npm Packages: aws-cdk . 2.1140.0 -> 3.1140.0 is cooling down (1 day(s) old)",
+        "Python packages outdated: 0 (3 cooling down)",
+        "npm packages outdated:    0 (1 cooling down)",
+        "No npm pin to bump this month (1 cooling down).",
+        "Cooling down:             4",
+    )
+    assert "  - boto3:" not in run.output
+    assert_lines(
+        run.report,
+        "| Python Packages | 3 cooling down | — |",
+        "| npm Packages | 1 cooling down | — |",
+        "## Cooling Down",
+        "| Python Packages | `boto3` | 1.40.0 | 2.40.0 | 1 |",
+        "| npm Packages | `aws-cdk` (`.`) | 2.1140.0 | 3.1140.0 | 1 |",
+    )
+    python = run.surface("Python Packages")
+    assert (python["count"], python["findings"]) == (0, [])
+    assert python["cooling_down"][0] == {
+        "name": "boto3",
+        "current": "1.40.0",
+        "latest": "",
+        "newest": "2.40.0",
+        "newest_age_days": "1",
+    }
+    assert run.surface("npm Packages")["cooling_down"][0]["package"] == "aws-cdk"
+    assert "cooling_down" not in run.surface("Docker Images")
+    # An older release past the cooldown is proposed, the young one named beside it.
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_COOLDOWN="mixed")
+    assert_lines(
+        run.output,
+        "  - boto3: 1.40.0 -> 1.40.1 (newest 2.40.0 is 1 day(s) old)",
+        "  - .: aws-cdk 2.1140.0 -> 2.1140.1 (newest 3.1140.0 is 1 day(s) old)",
+        "Python packages outdated: 3",
+    )
+    assert_lines(
+        run.report,
+        "| boto3 | 1.40.0 | 1.40.1 | 2.40.0 (1 day(s) old) | [PyPI](https://pypi.org/project/boto3/) |",
+        "| `.` | aws-cdk | 2.1140.0 | 2.1140.1 | 3.1140.0 (1 day(s) old) | [npm](https://www.npmjs.com/package/aws-cdk) |",
+    )
+    (boto3,) = [row for row in run.surface("Python Packages")["findings"] if row["name"] == "boto3"]
+    assert (boto3["latest"], boto3["newest"], boto3["newest_age_days"]) == ("1.40.1", "2.40.0", "1")
+    # A cooldown of no days proposes the newest release; a value that is not
+    # a number of days reads as the default.
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_COOLDOWN="young", DEPS_SCAN_COOLDOWN_DAYS="0")
+    assert (
+        "  - boto3: 1.40.0 -> 2.40.0" in run.output and "Cooling down:             0" in run.output
+    )
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_COOLDOWN="young", DEPS_SCAN_COOLDOWN_DAYS="a week")
+    assert "Cooling down:             4" in run.output
+
+
+def test_a_scan_left_with_releases_cooling_down_is_clean_and_names_them_in_the_job_summary(
+    world: World, checkout: Path, scan: Callable[..., ScanRun]
+) -> None:
+    tool(
+        world,
+        "pip",
+        "import sys\n"
+        "if sys.argv[1:2] == ['list']:\n"
+        '    print(\'[{"name": "boto3", "version": "1.40.0", "latest_version": "2.40.0"}]\')\n',
+    )
+    run = scan(checkout, FAKE_COOLDOWN="young")
+    assert "All dependencies are up to date, apart from 1 release(s) cooling down." in run.output
+    assert (run.outputs["has_drift"], run.outputs["scan_complete"]) == ("false", "true")
+    assert_lines(
+        run.step_summary,
+        "All dependencies are up to date, apart from 1 release(s) cooling down.",
+        "## Cooling Down",
+        "| Python Packages | `boto3` | 1.40.0 | 2.40.0 | 1 |",
+    )
+
+
+def test_a_release_time_lookup_that_fails_is_incomplete_and_the_newest_release_is_proposed_unchecked(
+    checkout: Path, scan: Callable[..., ScanRun]
+) -> None:
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_COOLDOWN="undated")
+    assert_lines(
+        run.output,
+        "INCOMPLETE: Python Packages: the registry gives no release time for boto3 2.40.0.",
+        "INCOMPLETE: npm Packages: the registry gives no release time for aws-cdk 3.1140.0.",
+        "  - boto3: 1.40.0 -> 2.40.0",
+    )
+    assert run.outputs["scan_complete"] == "false"
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_COOLDOWN="fail", FAKE_DEPRECATED="fail")
+    assert_lines(
+        run.output,
+        "INCOMPLETE: PyPI release-time lookup failed for boto3 (pypi.org/simple/boto3/).",
+        "INCOMPLETE: npm release-time lookup failed for aws-cdk (registry.npmjs.org).",
+        "  - .: aws-cdk 2.1140.0 -> 3.1140.0",
+    )
+    # A registry that lists nothing newer than the pin contradicts pip.
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_DEPRECATED="quarantined")
+    assert (
+        "INCOMPLETE: Python Packages: the registry lists no release newer than boto3 1.40.0 up to 2.40.0."
+        in run.output
+    )
+
+
+def test_a_hold_on_a_release_the_cooldown_would_propose_passes_it_over_for_an_older_one(
+    checkout: Path, scan: Callable[..., ScanRun]
+) -> None:
+    write_holds(
+        checkout,
+        hold_entry("Python Packages", "boto3", "1.40.1"),
+        hold_entry("npm Packages", "aws-cdk", "2.1140.1"),
+        hold_entry("Python Packages", "ruff", "0.16"),
+    )
+    # boto3 1.40.1 (old) is held and 2.40.0 is young: cooling down, the hold
+    # in use. ruff's 0.16.6 is held, 1.16.5 young.
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_COOLDOWN="mixed")
+    assert_lines(
+        run.output,
+        "  Python Packages: boto3 1.40.0 -> 2.40.0 is cooling down (1 day(s) old)",
+        "  npm Packages: aws-cdk . 2.1140.0 -> 3.1140.0 is cooling down (1 day(s) old)",
+        "Dependency holds:         0",
+    )
+    # With the newest release old, it is proposed past the hold, which is noted.
+    write_holds(
+        checkout,
+        hold_entry("Python Packages", "boto3", "2"),
+        hold_entry("npm Packages", "aws-cdk", "3"),
+    )
+    run = scan(checkout, FAKE_DRIFT="1", FAKE_COOLDOWN="mixed-old")
+    assert_lines(
+        run.output,
+        "  - boto3: 1.40.0 -> 1.40.1",
+        "  - .: aws-cdk 2.1140.0 -> 2.1140.1",
+    )
+    assert_lines(
+        run.report,
+        "- Python Packages `boto3`: 2 is held, but the row also offers 1.40.1, which no hold covers,",
+        "- npm Packages `aws-cdk`: 3 is held, but the row also offers 2.1140.1, which no hold covers,",
+    )
+    (boto3,) = [row for row in run.surface("Python Packages")["findings"] if row["name"] == "boto3"]
+    assert boto3["hold"]["version"] == "2"
+    # Every newer release held: the row is held, not drift.
+    run = scan(checkout, FAKE_DRIFT="1")
+    assert_lines(
+        run.output,
+        "  Python Packages: boto3 1.40.0 -> 2.40.0 is held (2)",
+        "  npm Packages: aws-cdk . 2.1140.0 -> 3.1140.0 is held (3)",
+        "npm packages outdated:    0 (1 held)",
+    )
+    assert run.surface("npm Packages")["held"][0]["package"] == "aws-cdk"
+
+
+def test_the_cooldown_default_is_dependabots() -> None:
+    import yaml
+
+    config = yaml.safe_load((REPO_ROOT / ".github/dependabot.yml").read_text(encoding="utf-8"))
+    days = {entry["cooldown"]["default-days"] for entry in config["updates"]}
+    assert days == {int(driver.COOLDOWN_DAYS_DEFAULT)}

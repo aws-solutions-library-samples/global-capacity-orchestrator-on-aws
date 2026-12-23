@@ -79,7 +79,7 @@
 # checkov:skip=CKV_DOCKER_3:Contributors bind-mount their own checkout and AWS
 # credentials and run host-side gco/cdk/kubectl commands inside this image, so it
 # has to run as the invoking host user. It is never deployed.
-FROM python:3.14.10-slim
+FROM python:3.14.11-slim
 
 # Multi-arch build args. BuildKit auto-populates TARGETARCH with the build
 # platform's Go-style arch name (`amd64` / `arm64`). We additionally derive
@@ -138,9 +138,9 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 #      https://nodejs.org/dist/<NODE_VERSION>/SHASUMS256.txt
 #      for node-<NODE_VERSION>-linux-{x64,arm64}.tar.gz.
 # Node's tarballs use x64/arm64 arch tags; amd64 maps to x64 below.
-ARG NODE_VERSION=v26.14.0
-ARG NODE_SHA256_AMD64=a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f34341c
-ARG NODE_SHA256_ARM64=206121672327663b8b41d73a3a72bd412f4e5d336aad55cbdb3abe4af06787c7
+ARG NODE_VERSION=v26.15.1
+ARG NODE_SHA256_AMD64=1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd
+ARG NODE_SHA256_ARM64=445cbe20f8dd106dabd470c81bcb0f7758684dac81dc2b68dffcb8af6de927b5
 RUN case "${TARGETARCH}" in \
         amd64)  NODE_ARCH="x64";   NODE_SHA256="${NODE_SHA256_AMD64}" ;; \
         arm64)  NODE_ARCH="arm64"; NODE_SHA256="${NODE_SHA256_ARM64}" ;; \
@@ -173,7 +173,7 @@ RUN npm install -g "npm@${NPM_VERSION}" \
 # (``aws-cdk``) and the CDK library (``aws-cdk-lib``) are versioned
 # independently — do not assume the two version strings match. Bump the
 # CLI in lockstep with `npm view aws-cdk version` when rebuilding.
-ARG CDK_VERSION=2.1149.0
+ARG CDK_VERSION=2.1151.0
 RUN npm install -g "aws-cdk@${CDK_VERSION}" \
     && cdk --version
 
@@ -212,10 +212,10 @@ RUN case "${TARGETARCH}" in \
 # 4672 475C, published in the AWS CLI install guide. To bump: download both
 # zips and their .sig files, `gpg --verify` each, then copy each zip's
 # SHA-256 here. Overriding AWSCLI_VERSION alone fails closed.
-ARG AWSCLI_VERSION=2.42.7
+ARG AWSCLI_VERSION=2.44.6
 RUN case "${TARGETARCH}" in \
-        amd64) AWSCLI_SHA256="cee18910517b04198a454cc23c52c17181974f90f22a04b02b7d01d7935227ec" ;; \
-        arm64) AWSCLI_SHA256="6258377c4517a9c8faee3df3402f3b7573288576be32676cebf84faa6720dc73" ;; \
+        amd64) AWSCLI_SHA256="b708499fae77c88d3ba061ca06ac1b0391f2a743b5f23f1f727a78dff33b5b42" ;; \
+        arm64) AWSCLI_SHA256="3bcfe314760883f68a7791f9bdb1db6adc6f389f7f3c7fb5c2f0320e383983e6" ;; \
         *)     echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
     esac \
     && GNU_ARCH=$(cat /tmp/gnu_arch) \
@@ -230,13 +230,16 @@ RUN case "${TARGETARCH}" in \
 # Install the AWS Session Manager plugin. `gco cluster tunnel --via-ssm`,
 # `gco monitoring open --via-ssm` and the other private-endpoint tunnels run
 # `aws ssm start-session`, which hands the session to this binary; without it
-# every tunnel fails before it starts. Pinned with per-arch SHA-256s taken from
-# the published .deb packages (aws/session-manager-plugin release notes:
+# every tunnel fails before it starts. Pinned with per-arch SHA-256s recorded
+# after each .deb's PGP signature (session-manager-plugin.deb.sig) verified
+# against the Session Manager plugin Linux signer key, fingerprint
+# 7959 6371 24CE 093A D501 D47A 2C4D 4AFF 6F67 57EE, published in the Systems
+# Manager user guide (release notes:
 # https://github.com/aws/session-manager-plugin/releases). Bump the version and
 # both checksums together.
-ARG SESSION_MANAGER_PLUGIN_VERSION=1.2.896.0
-ARG SESSION_MANAGER_PLUGIN_SHA256_AMD64=53f51fcc67314a4bf85888a38a3967cd41f8d0f28a60a9469a63acf935ba713e
-ARG SESSION_MANAGER_PLUGIN_SHA256_ARM64=914eeca87b18b55356c58be197080f73742b3ca60d3823f0a45670dc9056aa9c
+ARG SESSION_MANAGER_PLUGIN_VERSION=1.2.936.0
+ARG SESSION_MANAGER_PLUGIN_SHA256_AMD64=f042771a760edf8397c05bcd163179b60016ef2c374cab8df3d9da91e5da6200
+ARG SESSION_MANAGER_PLUGIN_SHA256_ARM64=487b4480f4f15855f2fe92c83688e727adabd8eba13b89b7e919318cb3c6ca35
 RUN case "${TARGETARCH}" in \
         amd64)  SMP_ARCH="ubuntu_64bit"; SMP_SHA256="${SESSION_MANAGER_PLUGIN_SHA256_AMD64}" ;; \
         arm64)  SMP_ARCH="ubuntu_arm64"; SMP_SHA256="${SESSION_MANAGER_PLUGIN_SHA256_ARM64}" ;; \
@@ -330,9 +333,9 @@ RUN case "${TARGETARCH}" in \
 # binary tool above: pinned direct vendor download + checksum. Bump procedure
 # (keep the three ARGs in lockstep, hashes from the per-artifact *.sha256
 # files on https://github.com/astral-sh/uv/releases):
-ARG UV_VERSION=0.13.10
-ARG UV_SHA256_AMD64=bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
-ARG UV_SHA256_ARM64=14590f644805a6234ffe071154340669e38137f38e60aa9629690119704107d2
+ARG UV_VERSION=0.14.0
+ARG UV_SHA256_AMD64=5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+ARG UV_SHA256_ARM64=8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef
 RUN case "${TARGETARCH}" in \
         amd64)  UV_TARGET="x86_64-unknown-linux-gnu";  UV_SHA256="${UV_SHA256_AMD64}" ;; \
         arm64)  UV_TARGET="aarch64-unknown-linux-gnu"; UV_SHA256="${UV_SHA256_ARM64}" ;; \
@@ -374,9 +377,10 @@ WORKDIR /workspace
 # Upgrade pip itself to an exact release. Contributors install with it, and
 # the base image's pip 26.2.2 vendors msgpack 1.1.2 and urllib3 2.7.0, which
 # the container scan reports (CVE-2026-114613, GHSA-6v7p-g79w-8964,
-# CVE-2026-97687, CVE-2026-97689); pip 26.3 vendors msgpack 1.2.4 and urllib3
-# 2.8.0. The deps scan reports a newer pip on PyPI as drift.
-ARG PIP_VERSION=26.3
+# CVE-2026-97687, CVE-2026-97689); pip 26.3.1 vendors msgpack 1.2.4 and
+# urllib3 2.8.0, as 26.3 did. The deps scan reports a newer pip on PyPI as
+# drift.
+ARG PIP_VERSION=26.3.1
 RUN pip install --no-cache-dir --retries 10 --timeout 120 "pip==${PIP_VERSION}"
 # Copy project metadata first for better caching
 COPY pyproject.toml requirements-lock.txt ./

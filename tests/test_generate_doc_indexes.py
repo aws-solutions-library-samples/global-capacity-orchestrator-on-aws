@@ -1,7 +1,8 @@
 """`scripts/generate_doc_indexes.py`, which renders the test index in
 `tests/README.md` from the module docstrings and `tests/categories.toml`, the
 `@test` counts in `tests/BATS/README.md`, the MCP tool counts the docs quote,
-and the file tables of the package READMEs, in `--check` and `--write` mode.
+the file tables of the package READMEs and the upgrade guides' contents
+lists, in `--check` and `--write` mode.
 
 Every target runs against a synthetic checkout under ``tmp_path``: category
 parsing and every validation error, name-over-pattern assignment and its
@@ -10,7 +11,9 @@ repeated name, an empty category), first-paragraph extraction and pipe
 escaping, the generated block's replacement, BATS row and total rewriting, the
 MCP count sentences and the Files-table counts against a faked enumeration
 subprocess, a package README's file table (the subdirectory and module rows,
-rebased links, and every reason a table cannot be built), and the command
+rebased links, and every reason a table cannot be built), the upgrade
+guides' contents lists (every guide rendered, a guide without the markers
+named), the script run as a file from a checkout's root, and the command
 line's check and write modes, exit codes and messages. The real checkout's
 indexes are checked by ``tests/test_docs_coverage.py`` and
 ``tests/test_mcp_tool_count_docs.py``.
@@ -19,6 +22,7 @@ indexes are checked by ``tests/test_docs_coverage.py`` and
 from __future__ import annotations
 
 import json
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -28,6 +32,7 @@ from typing import Any
 import pytest
 
 from scripts import generate_doc_indexes as gdi
+from scripts import upgrade_notes
 
 
 def _write(path: Path, text: str) -> Path:
@@ -708,6 +713,77 @@ def test_every_indexed_readme_is_a_readme_listed_once() -> None:
     assert len(set(gdi.FILE_INDEX_READMES)) == len(gdi.FILE_INDEX_READMES)
     assert all(name.endswith("/README.md") for name in gdi.FILE_INDEX_READMES)
     assert list(gdi.FILE_INDEX_READMES) == sorted(gdi.FILE_INDEX_READMES)
+
+
+# ─── upgrade-notes ───────────────────────────────────────────────────────────
+
+
+def _guide(contents: str) -> str:
+    return "\n".join(
+        [
+            "# Guide",
+            "",
+            "## Table of Contents",
+            "",
+            upgrade_notes.CONTENTS_BEGIN,
+            *contents.splitlines(),
+            upgrade_notes.CONTENTS_END,
+            "",
+            "## Release notes for running deployments",
+            "",
+            "### v1.0.0",
+            "",
+        ]
+    )
+
+
+def test_upgrade_guides_renders_each_guide_with_its_contents_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gdi, "UPGRADE_GUIDES", ("docs/A.md", "docs/B.md"))
+    _write(tmp_path / "docs" / "A.md", _guide("- stale"))
+    _write(tmp_path / "docs" / "B.md", _guide(""))
+    current = _guide(
+        "\n- [Release notes for running deployments](#release-notes-for-running-deployments)"
+        "\n  - [v1.0.0](#v100)\n\n"
+    )
+
+    assert gdi.upgrade_guides(tmp_path) == [
+        gdi.Rendered("docs/A.md", current),
+        gdi.Rendered("docs/B.md", current),
+    ]
+
+
+def test_upgrade_guides_names_every_guide_it_cannot_render(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gdi, "UPGRADE_GUIDES", ("docs/A.md", "docs/B.md"))
+    _write(tmp_path / "docs" / "A.md", "# No markers\n")
+    _write(tmp_path / "docs" / "B.md", _guide(""))
+
+    with pytest.raises(gdi.DocIndexError) as raised:
+        gdi.upgrade_guides(tmp_path)
+
+    assert str(raised.value).startswith("docs/A.md: the guide must hold one contents block")
+    assert "docs/B.md" not in str(raised.value)
+
+
+def test_the_upgrade_guides_are_the_shipped_guides() -> None:
+    assert all((gdi.REPO_ROOT / guide).is_file() for guide in gdi.UPGRADE_GUIDES)
+    assert gdi.UPGRADE_GUIDES[0] == "docs/UPGRADING.md"
+
+
+def test_the_script_run_from_the_checkout_imports_this_checkouts_notes_module(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``python scripts/generate_doc_indexes.py`` puts the checkout's root first on sys.path."""
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    script = gdi.REPO_ROOT / "scripts" / "generate_doc_indexes.py"
+
+    namespace = runpy.run_path(str(script), run_name="generate_doc_indexes_as_a_script")
+
+    assert sys.path[0] == str(gdi.REPO_ROOT)
+    assert namespace["upgrade_notes"] is upgrade_notes
 
 
 # ─── command line ────────────────────────────────────────────────────────────

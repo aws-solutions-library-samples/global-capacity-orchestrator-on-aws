@@ -463,22 +463,24 @@ def test_load_balancer_policy_returns_fresh_partition_specific_documents() -> No
     assert "arn:aws-us-gov:" in json.dumps(first)
 
 
-def test_load_balancer_policy_is_the_upstream_v3_7_0_file() -> None:
-    """The pinned body is byte-for-byte upstream's v3.7.0 docs/install/iam_policy.json.
+def test_load_balancer_policy_is_the_upstream_v3_8_0_file() -> None:
+    """The pinned body is byte-for-byte upstream's v3.8.0 docs/install/iam_policy.json.
 
-    v3.7.0's file adds ec2:ValidateSecurityGroupQuotasForInterface, which ELB
+    v3.7.0's file added ec2:ValidateSecurityGroupQuotasForInterface, which ELB
     calls with the controller's credentials during CreateLoadBalancer
-    (kubernetes-sigs/aws-load-balancer-controller#4953); v3.4.2's file, pinned
-    before, lacked it.
+    (kubernetes-sigs/aws-load-balancer-controller#4953). v3.8.0's adds
+    secretsmanager:CreateSecret on arn:aws:secretsmanager:*:*:secret:elasticloadbalancing-nlb*,
+    the secret a Network Load Balancer creates for QUIC connection ID encryption
+    (kubernetes-sigs/aws-load-balancer-controller#5006).
     """
     import hashlib
 
     from gco.stacks import aws_load_balancer_controller_policy as policy
 
-    body = policy._AWS_LOAD_BALANCER_CONTROLLER_POLICY_V3_7_0.removeprefix("\n")
+    body = policy._AWS_LOAD_BALANCER_CONTROLLER_POLICY_V3_8_0.removeprefix("\n")
     assert (
         hashlib.sha256(body.encode()).hexdigest()
-        == "0d028fc8a4e35db73618098b3f6b9bdd2941425fde8c0e054c4f89fc6d667bb8"
+        == "9b0312b44e72f940570984b72d4f28b964dc8526cbb5ddd58033a5e8541a6b3d"
     )
     actions = {
         action
@@ -488,6 +490,34 @@ def test_load_balancer_policy_is_the_upstream_v3_7_0_file() -> None:
         )
     }
     assert "ec2:ValidateSecurityGroupQuotasForInterface" in actions
+    # The pasted file keeps upstream's CreateSecret statement; the document
+    # GCO grants leaves it out (UNUSED_UPSTREAM_STATEMENTS).
+    assert "secretsmanager:CreateSecret" in body
+    assert not any(action.startswith("secretsmanager:") for action in actions)
+
+
+def test_load_balancer_policy_leaves_out_exactly_the_unused_upstream_statements() -> None:
+    """Only the NLB QUIC secret statement is dropped, in every partition."""
+    import json
+
+    from gco.stacks import aws_load_balancer_controller_policy as policy
+
+    for partition in ("aws", "aws-cn", "aws-us-gov"):
+        upstream = json.loads(
+            policy._AWS_LOAD_BALANCER_CONTROLLER_POLICY_V3_8_0.replace(
+                "arn:aws:", f"arn:{partition}:"
+            )
+        )["Statement"]
+        granted = policy.aws_load_balancer_controller_policy_document(partition)["Statement"]
+        dropped = [statement for statement in upstream if statement not in granted]
+        assert dropped == [
+            {
+                "Effect": "Allow",
+                "Action": ["secretsmanager:CreateSecret"],
+                "Resource": f"arn:{partition}:secretsmanager:*:*:secret:elasticloadbalancing-nlb*",
+            }
+        ]
+        assert len(granted) == len(upstream) - 1
 
 
 # ---------------------------------------------------------------------------

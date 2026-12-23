@@ -53,8 +53,8 @@ from gco.services.inference_monitor_tls import (
 # and immutable manifest-list digest together: both amd64 and arm64 inference
 # nodes resolve through this single verified index.
 AWS_CLI_IMAGE = (
-    "public.ecr.aws/aws-cli/aws-cli:2.42.7@"
-    "sha256:ada60c30ec4b9883051944b5bdc75a4cf3f7efd848b5e106a70bb4bdef373aa0"
+    "public.ecr.aws/aws-cli/aws-cli:2.44.6@"
+    "sha256:e07188145126632ca45119edb68b75d58d1892d208eb5700b3ac669c1f0b5991"
 )
 
 # The inference namespace's EFS volume (the PVC 20-storage-efs.yaml creates)

@@ -6,8 +6,9 @@
 # kernels: on v0.5.21, microsoft/Phi-3.5-mini-instruct (head dimension 96)
 # fails during CUDA graph capture in both the FlashInfer backend and the JIT
 # KV-cache kernel. A model like that needs
-#   --attention-backend triton --disable-cuda-graph
-# (as --extra-args on a managed endpoint, or in the args below).
+#   --attention-backend triton --disable-decode-cuda-graph --disable-prefill-cuda-graph
+# (as --extra-args on a managed endpoint, or in the args below). SGLang 1.0
+# removed --disable-cuda-graph, and a removed flag stops the server at startup.
 #
 # Prerequisites:
 #   - GPU node with compute capability 8.0 or newer (A10G on g5 and later);
@@ -21,14 +22,14 @@
 # renderer supply the official launcher (python3 -m sglang.launch_server)
 # bound to 0.0.0.0:--port with --model-path taken from -e MODEL=...:
 #   gco inference deploy sglang-qwen \
-#     -i lmsysorg/sglang:v0.5.23 \
+#     -i lmsysorg/sglang:v1.0.1 \
 #     --framework sglang --port 30000 \
 #     --gpu-count 1 --replicas 1 \
 #     -e MODEL=Qwen/Qwen2.5-1.5B-Instruct
 #
 # Usage with autoscaling:
 #   gco inference deploy sglang-qwen \
-#     -i lmsysorg/sglang:v0.5.23 \
+#     -i lmsysorg/sglang:v1.0.1 \
 #     --framework sglang --port 30000 \
 #     --gpu-count 1 --replicas 2 \
 #     --min-replicas 1 --max-replicas 8 \
@@ -85,7 +86,7 @@ spec:
     spec:
       containers:
       - name: sglang
-        image: lmsysorg/sglang:v0.5.23
+        image: lmsysorg/sglang:v1.0.1
         securityContext:
           allowPrivilegeEscalation: false
         ports:

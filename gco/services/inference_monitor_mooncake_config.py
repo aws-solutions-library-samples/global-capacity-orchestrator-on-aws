@@ -100,9 +100,9 @@ KV_TRANSFER_CONFIG_FLAG = "--kv-transfer-config"
 def mooncake_store_cache_prefix(endpoint_name: str) -> str:
     """Return the ``cache_prefix`` an endpoint's ``MooncakeStoreConnector`` gets.
 
-    vLLM v0.34.0 builds every Mooncake store key from this prefix, the last
+    vLLM v0.35.0 builds every Mooncake store key from this prefix, the last
     path component of the model name, the TP/PCP/DCP/PP layout and the block
-    hash (``store/layout.py`` ``PoolKey.build_prefix``), and documents the
+    hash (``mooncake_store/layout.py`` ``PoolKey.build_prefix``), and documents the
     prefix as what keeps deployments that share one master apart. GCO runs one
     master per Region for every store endpoint there, so without a prefix two
     endpoints whose models end in the same name would load each other's KV.

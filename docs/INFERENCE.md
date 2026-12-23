@@ -206,7 +206,7 @@ fields omitted, so a Kubernetes client upgrade that adds model fields does not
 change it either; the stamps v8.22.x and v8.23.0 wrote (their digest followed
 the client's model schema) are recognized and left in place, so upgrading from
 either rolls no pod whose sidecar is unchanged.
-See [UPGRADING.md](UPGRADING.md#in-cluster-tls-and-tracing).
+See [UPGRADING_ARCHIVE.md](UPGRADING_ARCHIVE.md#in-cluster-tls-and-tracing).
 
 ### Self-Healing
 
@@ -327,7 +327,7 @@ Removing a Region from an endpoint keeps its weights in that Region until the en
 ```bash
 # Deploy vLLM serving a model (downloads from Hugging Face at startup)
 gco inference deploy my-llm \
-  -i vllm/vllm-openai:v0.34.0 \
+  -i vllm/vllm-openai:v0.35.0 \
   --gpu-count 1 \
   -e MODEL=Qwen/Qwen2.5-1.5B-Instruct
 ```
@@ -358,7 +358,7 @@ gco models upload ./llama3-weights/ --name llama3-8b
 
 # Deploy with model sync from S3
 gco inference deploy my-llm \
-  -i vllm/vllm-openai:v0.34.0 \
+  -i vllm/vllm-openai:v0.35.0 \
   --gpu-count 1 \
   --model-source $(gco models uri llama3-8b) \
   -e MODEL=/models/my-llm
@@ -452,8 +452,8 @@ GCO works with any containerized inference server. These frameworks have example
 
 | Framework | Image Example | Default Port | Health Path | Use Case |
 |-----------|--------------|-------------|-------------|----------|
-| [vLLM](https://docs.vllm.ai/en/latest/) ([example](../examples/inference-vllm.yaml)) | `vllm/vllm-openai:v0.34.0` | 8000 | `/health` | OpenAI-compatible LLM serving |
-| [SGLang](https://docs.sglang.ai/) ([example](../examples/inference-sglang.yaml)) | `lmsysorg/sglang:v0.5.23` | 30000 | `/health` | High-throughput LLM serving with RadixAttention |
+| [vLLM](https://docs.vllm.ai/en/latest/) ([example](../examples/inference-vllm.yaml)) | `vllm/vllm-openai:v0.35.0` | 8000 | `/health` | OpenAI-compatible LLM serving |
+| [SGLang](https://docs.sglang.ai/) ([example](../examples/inference-sglang.yaml)) | `lmsysorg/sglang:v1.0.1` | 30000 | `/health` | High-throughput LLM serving with RadixAttention |
 | [Triton](https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/index.html) ([example](../examples/inference-triton.yaml)) | `nvcr.io/nvidia/tritonserver:26.11-py3` | 8000 | `/v2/health/ready` | Multi-framework model serving |
 
 `gco inference deploy --framework` accepts `vllm` and `sglang`. These two are
@@ -488,7 +488,7 @@ has to be redeployed with `--framework sglang` or `vllm`.
 
 ```bash
 gco inference deploy vllm-qwen \
-  -i vllm/vllm-openai:v0.34.0 \
+  -i vllm/vllm-openai:v0.35.0 \
   --gpu-count 1 \
   -e MODEL=Qwen/Qwen2.5-1.5B-Instruct \
   --extra-args=--max-model-len --extra-args 4096
@@ -514,7 +514,7 @@ vLLM v0.33.0 added a second route over the same read strategies, `POST /v1/decis
 Since v0.34.0, `/v1/systemone` refuses a request that supplies its own chat template unless the server runs with `--trust-request-chat-template`.
 
 vLLM serves the endpoint only for architectures with a registered read
-strategy (in v0.34.0: `LiquidAI/d1-3B`, `Cloudflare/clef-omni`, ClefFlash,
+strategy (in v0.35.0: `LiquidAI/d1-3B`, `Cloudflare/clef-omni`, ClefFlash,
 D3, DiffusionGemma, Gemma 4, and the Qwen3 / Qwen3.5 families), and generation models need
 `--logprobs-mode raw_logprobs` or `processed_logprobs`. Without either, the
 server starts normally but `/v1/systemone` answers that the model does not
@@ -524,7 +524,7 @@ GPU:
 
 ```bash
 gco inference deploy d1-decisions \
-  -i vllm/vllm-openai:v0.34.0 \
+  -i vllm/vllm-openai:v0.35.0 \
   --gpu-count 1 \
   -e MODEL=LiquidAI/d1-3B \
   --extra-args=--logprobs-mode --extra-args raw_logprobs \
@@ -627,7 +627,7 @@ Probabilities are normalized over the supplied options, and `confidence` is the 
 
 ```bash
 gco inference deploy sglang-qwen \
-  -i lmsysorg/sglang:v0.5.23 \
+  -i lmsysorg/sglang:v1.0.1 \
   --framework sglang \
   --port 30000 \
   --gpu-count 1 \
@@ -676,8 +676,9 @@ Not every model runs on SGLang's default kernels either. On v0.5.21,
 capture, in the JIT KV-cache kernel with an illegal memory access and in the
 FlashInfer backend with `Unsupported head_dim: 96`, on A10G and L40S alike.
 Serve such a model with `--extra-args=--attention-backend --extra-args triton
---extra-args=--disable-cuda-graph`; the examples use Qwen2.5-1.5B-Instruct,
-which runs on the defaults.
+--extra-args=--disable-decode-cuda-graph --extra-args=--disable-prefill-cuda-graph`;
+the examples use Qwen2.5-1.5B-Instruct, which runs on the defaults.
+SGLang 1.0 removed the flags it deprecated in 0.5, `--disable-cuda-graph` among them, and a removed flag stops the server at startup with the name of its replacement.
 
 ### Triton Example
 
@@ -733,7 +734,8 @@ When `--mooncake-mode disaggregated` is set:
   The default `rdma` intent is rendered to vLLM's EFA-specific point-to-point connector protocol and schedules the role pods on [EFA](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/efa.html); `--mooncake-protocol tcp` selects the non-EFA fallback
 - `--mooncake-device-name` optionally binds Mooncake to a specific provider-visible interface; omission leaves device selection to Mooncake/libfabric auto-detection
 - The `--image` flag is optional; when omitted, the upstream `vllm/vllm-openai` image (which bundles the Mooncake transfer engine) is used by default.
-  The PD proxy defaults to that same image — override it with `--mooncake-proxy-image`
+  The PD proxy defaults to that same image — override it with `--mooncake-proxy-image`.
+  The proxy needs `httpx2` in its image, which `vllm/vllm-openai` images include from v0.30.0 on; on an image without it the proxy stops at start with a message naming the package
 - `--prefill-replicas` and `--decode-replicas` set the initial replica count for each role (both default to 1)
 - The shared authenticated `/inference/{name}/...` route forwards allowlisted
   serving requests to the proxy's ClusterIP Service. No endpoint-specific
@@ -880,7 +882,7 @@ Because the Mooncake connectors read `mooncake.json` once at start-up, the monit
 
 `--mooncake-cold-tier`, `configure-store --cold-tier`/`--no-cold-tier`, `configure-store --offload` and `gco inference populate-kv` are deprecated and will be removed in the next major release.
 They still parse, print a warning on stderr and record their setting in the spec (`store.cold_tier_enabled`, `store.offload`), so scripts and stored specs keep working, but none of them changes what the pods do.
-The Mooncake store in the default vLLM image (vLLM v0.34.0 with Mooncake 0.3.14) runs inside each role pod, and vLLM sets it up without offload and reads no S3 setting from `mooncake.json`; Mooncake also loads only objects it wrote itself, whose metadata its master holds, so an uploaded object is never a cache entry.
+The Mooncake store in the default vLLM image (vLLM v0.35.0 with Mooncake 0.3.14) runs inside each role pod, and vLLM sets it up without offload and reads no S3 setting from `mooncake.json`; Mooncake also loads only objects it wrote itself, whose metadata its master holds, so an uploaded object is never a cache entry.
 The monitor renders neither setting, and a Region whose endpoint still has `store.cold_tier_enabled: true` reports `store.cold_tier.enabled: false` with the reason (see [Endpoint States](#endpoint-states)).
 `--cold-tier` still turns the store on, as `--enable-store` does.
 
@@ -964,14 +966,14 @@ GPU-based scaling is handled through KEDA instead (see below), since GPU utiliza
 ```bash
 # Deploy with autoscaling enabled
 gco inference deploy my-llm \
-  -i vllm/vllm-openai:v0.34.0 \
+  -i vllm/vllm-openai:v0.35.0 \
   --replicas 2 --gpu-count 1 \
   --min-replicas 1 --max-replicas 8 \
   --autoscale-metric cpu:70 --autoscale-metric memory:80
 
 # Scale on GPU utilization (routed through KEDA + CloudWatch)
 gco inference deploy my-llm \
-  -i vllm/vllm-openai:v0.34.0 \
+  -i vllm/vllm-openai:v0.35.0 \
   --replicas 2 --gpu-count 1 \
   --min-replicas 1 --max-replicas 8 \
   --autoscale-metric gpu:60
@@ -1006,7 +1008,7 @@ KEDA is a mandatory cluster component, and the KEDA operator's IAM role is grant
 
 ```bash
 # Triggers a rolling update in all target regions
-gco inference update-image my-llm -i vllm/vllm-openai:v0.34.0
+gco inference update-image my-llm -i vllm/vllm-openai:v0.35.0
 ```
 
 ### Stop and Start
@@ -1065,10 +1067,10 @@ The primary deployment continues serving most traffic while the canary receives 
 
 ```bash
 # Start a canary: 10% traffic to the candidate image; 90% stays on the current primary
-gco inference canary my-llm -i vllm/vllm-openai:v0.34.0 --weight 10
+gco inference canary my-llm -i vllm/vllm-openai:v0.35.0 --weight 10
 
 # Increase canary traffic to 25%
-gco inference canary my-llm -i vllm/vllm-openai:v0.34.0 --weight 25
+gco inference canary my-llm -i vllm/vllm-openai:v0.35.0 --weight 25
 
 # Happy with the canary? Promote it to primary (100% traffic)
 gco inference promote my-llm -y
@@ -1094,16 +1096,16 @@ Use spot instances to reduce inference serving costs. Spot GPU instances can be 
 
 ```bash
 # Unpinned (the default): Spot when available, On-Demand otherwise
-gco inference deploy my-llm -i vllm/vllm-openai:v0.34.0 --gpu-count 1
+gco inference deploy my-llm -i vllm/vllm-openai:v0.35.0 --gpu-count 1
 
 # Pin to spot (no fallback)
-gco inference deploy my-llm -i vllm/vllm-openai:v0.34.0 --gpu-count 1 --capacity-type spot
+gco inference deploy my-llm -i vllm/vllm-openai:v0.35.0 --gpu-count 1 --capacity-type spot
 
 # Pin to on-demand (guaranteed availability)
-gco inference deploy my-llm -i vllm/vllm-openai:v0.34.0 --gpu-count 1 --capacity-type on-demand
+gco inference deploy my-llm -i vllm/vllm-openai:v0.35.0 --gpu-count 1 --capacity-type on-demand
 
 # Pin to the Region's SageMaker HyperPod nodes (cdk.json hyperpod)
-gco inference deploy my-llm -i vllm/vllm-openai:v0.34.0 --gpu-count 1 --capacity-type hyperpod
+gco inference deploy my-llm -i vllm/vllm-openai:v0.35.0 --gpu-count 1 --capacity-type hyperpod
 ```
 
 `--capacity-type` is a hard pin: the inference monitor turns `spot` / `on-demand` into a `karpenter.sh/capacity-type` node selector on the endpoint's Deployment, and `hyperpod` into a `gco.aws/capacity-provider=hyperpod` selector plus the toleration for the taint every [SageMaker HyperPod](HYPERPOD.md) node carries; the pods schedule only on nodes of that type.
@@ -1355,11 +1357,11 @@ In other partitions, callers choose an IAM-authenticated regional API directly a
 ```bash
 # Deploy to all Regions (recommended — ensures consistent availability)
 gco inference deploy my-llm \
-  -i vllm/vllm-openai:v0.34.0
+  -i vllm/vllm-openai:v0.35.0
 
 # Deploy to specific regions (use with caution — see note below)
 gco inference deploy my-llm \
-  -i vllm/vllm-openai:v0.34.0 \
+  -i vllm/vllm-openai:v0.35.0 \
   -r us-east-1 -r eu-west-1
 ```
 
@@ -1448,7 +1450,7 @@ gco inference status my-llm
   Endpoint: my-llm
   ------------------------------------------------------------
   State:     running
-  Image:     vllm/vllm-openai:v0.34.0
+  Image:     vllm/vllm-openai:v0.35.0
   Replicas:  2
   GPUs:      1
   Port:      8000
@@ -1526,7 +1528,7 @@ gco models upload ./llama3-weights/ --name llama3-8b
 
 # 3. Deploy the endpoint
 gco inference deploy vllm-llama3 \
-  -i vllm/vllm-openai:v0.34.0 \
+  -i vllm/vllm-openai:v0.35.0 \
   --gpu-count 1 \
   --model-source $(gco models uri llama3-8b) \
   -e MODEL=/models/vllm-llama3 \
@@ -1543,7 +1545,7 @@ gco inference invoke vllm-llama3 \
 gco inference scale vllm-llama3 --replicas 3
 
 # 7. Update to a new version
-gco inference update-image vllm-llama3 -i vllm/vllm-openai:v0.34.0
+gco inference update-image vllm-llama3 -i vllm/vllm-openai:v0.35.0
 
 # 8. Clean up
 gco inference delete vllm-llama3 -y

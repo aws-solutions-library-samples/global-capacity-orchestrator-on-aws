@@ -694,7 +694,7 @@ def _record_ecr_repository_creation(
 
 def _checkpoint_new_ecr_repositories(ctx: RunContext) -> list[dict[str, Any]]:
     """Reconcile only repositories backed by persisted create acknowledgements."""
-    records = ctx.checkpoint.state.get("created_ecr_repositories", [])
+    records: list[dict[str, Any]] = ctx.checkpoint.state.get("created_ecr_repositories", [])
     if not records:
         return []
     current = collect_ecr_inventory(

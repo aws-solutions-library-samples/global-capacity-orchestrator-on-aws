@@ -47,6 +47,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from gco.config_blocks import BlockChecks, deep_merge
+from gco.hyperpod_accelerators import ACCELERATOR_LABEL, accelerator_class
 from gco.k8s_quantity import parse_quantity
 from gco.resource_governance import kueue_efa_quota
 
@@ -63,7 +64,8 @@ HYPERPOD_OVERRIDES_CONTEXT_KEY = "hyperpod_overrides"
 #: ``CAPACITY_PROVIDER_LABEL`` is the placement key: the Kueue ResourceFlavor's
 #: ``nodeLabels``, the inference ``--capacity-type hyperpod`` nodeSelector and
 #: the jobs API's placement report all read it. Karpenter nodes carry
-#: ``karpenter.sh/capacity-type`` instead, so the two never overlap.
+#: ``karpenter.sh/capacity-type`` instead, so the two never overlap. The
+#: third label, ``gco.aws/accelerator``, is :mod:`gco.hyperpod_accelerators`'.
 CAPACITY_PROVIDER_LABEL = "gco.aws/capacity-provider"
 CAPACITY_PROVIDER_HYPERPOD = "hyperpod"
 INSTANCE_GROUP_LABEL = "gco.aws/hyperpod-instance-group"
@@ -92,7 +94,7 @@ JOB_AUTO_RESTART_NAME = "job-auto-restart"
 #: (account differs by Region; the tag is one pin). Source: the "Supported
 #: Regions and their ECR URIs" table in aws/sagemaker-hyperpod-cli's
 #: helm_chart/readme.md. A Region missing here cannot enable HyperPod.
-HEALTH_MONITORING_AGENT_TAG = "1.0.2710.0_1.0.501.0"
+HEALTH_MONITORING_AGENT_TAG = "1.0.3557.0_1.0.529.0"
 HEALTH_MONITORING_AGENT_ACCOUNTS: Mapping[str, str] = {
     "us-east-1": "767398015722",
     "us-west-2": "905418368575",
@@ -411,11 +413,18 @@ def health_monitoring_agent_image(region: str) -> str:
     )
 
 
-def node_labels(group_name: str) -> dict[str, str]:
-    """The labels an instance group's nodes carry."""
+def node_labels(group_name: str, instance_type: str) -> dict[str, str]:
+    """The labels an instance group's nodes carry.
+
+    ``gco.aws/accelerator`` is ``nvidia``, ``neuron`` or ``none`` by the family
+    of the group's instance type in the accelerator catalog
+    (:func:`gco.hyperpod_accelerators.accelerator_class`); the
+    health-monitoring agent DaemonSets select on it.
+    """
     return {
         CAPACITY_PROVIDER_LABEL: CAPACITY_PROVIDER_HYPERPOD,
         INSTANCE_GROUP_LABEL: group_name,
+        ACCELERATOR_LABEL: accelerator_class(instance_type),
     }
 
 

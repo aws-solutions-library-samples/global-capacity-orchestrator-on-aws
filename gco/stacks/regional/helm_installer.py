@@ -60,6 +60,10 @@ _UNINSTALL_TIMEOUT_MINUTES: dict[str, int] = {
     # every slinky.slurm.net resource before `helm uninstall` so the
     # controller is still there to clear the finalizers.
     SLURM_CLUSTER_CHART_NAME: 4,
+    # 10 + 1 x 10 + 1 x 55 + 75 = 150 s (release namespace only). The
+    # Prometheus Operator holds a status-cleanup finalizer on GCO's
+    # Prometheus and Alertmanager, so they go while it still runs.
+    "kube-prometheus-stack": 3,
 }
 
 

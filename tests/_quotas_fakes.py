@@ -201,8 +201,8 @@ class FakeQuotaAws:
 
 
 #: The models cdk.json's ``context.bedrock`` sets, and their quotas' names.
-OPUS = "global.anthropic.claude-opus-5-5"
-OPUS_QUOTA = "Global cross-region model inference tokens per minute for Anthropic Claude Opus 5.5"
+OPUS = "global.anthropic.claude-opus-5-6"
+OPUS_QUOTA = "Global cross-region model inference tokens per minute for Anthropic Claude Opus 5.6"
 GPT = "global.openai.gpt-6.2-sol"
 GPT_QUOTA = "Global cross-region model inference tokens per minute for GPT-6.2 Sol"
 KIMI = "global.moonshotai.kimi-k3"
@@ -232,7 +232,7 @@ def add_bedrock_quotas(aws: FakeQuotaAws, region: str) -> None:
     """The cdk.json models' quotas in ``region``: Kimi K3 at AWS's default only, Titan fixed."""
     aws.models.update(
         {
-            "anthropic.claude-opus-5-5": ("Anthropic", "Claude Opus 5.5"),
+            "anthropic.claude-opus-5-6": ("Anthropic", "Claude Opus 5.6"),
             "openai.gpt-6.2-sol": ("OpenAI", "GPT-6.2 Sol"),
             "moonshotai.kimi-k3": ("Moonshot AI", "Kimi K3"),
             TITAN: ("Amazon", "Titan Text Embeddings V2"),

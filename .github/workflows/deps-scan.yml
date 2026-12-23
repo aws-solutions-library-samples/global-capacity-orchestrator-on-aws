@@ -8,7 +8,10 @@
 # Checks for outdated versions of:
 #   - Python packages pinned in pyproject.toml, including the exact-pinned
 #     [build-system] build backend (resolved by pip inside build isolation,
-#     so it is invisible to pip list --outdated)
+#     so it is invisible to pip list --outdated), and the direct pins of every
+#     repository-owned npm graph; each proposes the newest release at least
+#     DEPS_SCAN_COOLDOWN_DAYS (7, Dependabot's cooldown) old, and a pin whose
+#     newer releases are all younger is reported as cooling down, not drift
 #   - Docker images referenced from .github/workflows/*, K8s manifests, examples,
 #     and Helm chart values in lambda/helm-installer/charts.yaml
 #   - Helm chart versions from charts.yaml
@@ -17,9 +20,12 @@
 #     release, every package each owned package-lock.json installs against
 #     npm's deprecation messages, and every charts.yaml chart against the
 #     deprecated flag of its newest version (public endpoints, no AWS creds)
-#   - EKS add-on versions from gco/stacks/regional_stack.py (requires AWS creds
-#     via OIDC; falls back gracefully when no creds are configured)
-#   - Aurora PostgreSQL engine versions (AWS creds via OIDC)
+#   - EKS add-on versions from gco/stacks/regional_stack.py, each against the
+#     newest build every checked Region publishes (requires AWS creds via OIDC;
+#     falls back gracefully when no creds are configured)
+#   - Aurora PostgreSQL engine versions (AWS creds via OIDC), proposing only a
+#     minor that cfn-lint at CFN_LINT_VERSION and the locked aws-cdk-lib's
+#     template validation accept; a newer one RDS alone lists is held
 #   - ElastiCache Valkey major engine version (AWS creds via OIDC)
 #   - Dashboard Region coordinates: cli/dashboard/regions.py REGION_COORDINATES
 #     against the public Region list in SSM, both ways (AWS creds via OIDC)
@@ -30,8 +36,9 @@
 #     opencode_default_model_id, embedding_model_id)
 #     plus context.vector_store.embedding_model_id, each compared against the
 #     newest same-family release — inference profiles for the generation
-#     keys, EMBEDDING foundation models for the embedding keys (AWS creds
-#     via OIDC)
+#     keys, EMBEDDING foundation models for the embedding keys — and each
+#     against its foundation model's Bedrock lifecycle: LEGACY, with its
+#     dates, or past its end of life is act soon (AWS creds via OIDC)
 #   - AWS PCS Slurm versions: PCS_SUPPORTED_SLURM_VERSIONS and the managed
 #     default in gco/pcs_config.py against the supported/EOL tables of the PCS
 #     User Guide (public page, no AWS creds)
@@ -65,11 +72,15 @@
 #     lockfile/Dependabot entry, and duplicated *_VERSION workflow env)
 #   - Base-image security epochs, suppression expiries, and lockfile freshness
 #     (all offline hygiene checks)
+#   - Deliberate holds from .github/config/dependency-holds.yaml: a row a hold
+#     covers is reported as held, not as drift; an expired, stale or malformed
+#     hold is a finding (offline)
 #
 # If any are outdated, opens (or refreshes) a single rolling GitHub issue with
 # the details and mirrors the report into the workflow run's job summary. Once
 # a complete scan is clean (no skipped checks), comments on and closes that
-# issue. Uses the built-in GITHUB_TOKEN throughout — as a bearer token on the
+# issue; held rows are not drift, so a scan that finds only held rows closes
+# it too (the steps below key on has_drift and scan_complete alone). Uses the built-in GITHUB_TOKEN throughout — as a bearer token on the
 # scan's own api.github.com release/tag lookups, to stay off the shared
 # anonymous rate-limit bucket, and for the issue writes. No long-lived PAT
 # needed.
@@ -381,7 +392,8 @@ jobs:
 
           if [ -n "$existing" ]; then
             message="Resolved by the scheduled deps-scan on ${today}: "
-            message+="no dependency drift was detected. Closing this rolling issue; "
+            message+="no dependency drift was detected (held updates do not count; "
+            message+="see the run's job summary). Closing this rolling issue; "
             message+="a future scan will open a new issue if drift returns."
             gh issue comment "$existing" --body "$message"
             gh issue close "$existing"

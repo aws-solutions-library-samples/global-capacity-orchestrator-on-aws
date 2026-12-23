@@ -44,7 +44,7 @@ spec:
         fsGroup: 1000
       containers:
       - name: trainer
-        image: python:3.14.10-slim
+        image: python:3.14.11-slim
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true

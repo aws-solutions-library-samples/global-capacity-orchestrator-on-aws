@@ -184,13 +184,13 @@ def test_lockfile_resolver_pip_is_one_the_locked_pip_tools_accepts() -> None:
         ),
         (
             ".github/workflows/integration-tests.yml",
-            "v0.9.1",
-            "3c7f57cdbee0f57fb0259a150e8f6d6cb4f29d72d1aa5dce8803151dd6d4c2a1",
+            "v0.9.2",
+            "2c8b89d78dadd8e0b73c8d00a684d5e5e067f622616ef0f6af9b0278638cf504",
         ),
         (
             "lambda/helm-installer/Dockerfile",
-            "v4.3.2",
-            "d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983",
+            "v4.3.3",
+            "6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656",
         ),
         (
             "lambda/helm-installer/Dockerfile",
@@ -251,8 +251,8 @@ def test_downloaded_release_assets_have_committed_checksums(
         (
             ".github/workflows/integration-tests.yml",
             "Install Metrics Server for HPA reconciliation",
-            'METRICS_SERVER_VERSION: "v0.9.1"',
-            'METRICS_SERVER_SHA256: "3c7f57cdbee0f57fb0259a150e8f6d6cb4f29d72d1aa5dce8803151dd6d4c2a1"',
+            'METRICS_SERVER_VERSION: "v0.9.2"',
+            'METRICS_SERVER_SHA256: "2c8b89d78dadd8e0b73c8d00a684d5e5e067f622616ef0f6af9b0278638cf504"',
             "metrics-server/releases/download/${METRICS_SERVER_VERSION}/components.yaml",
             'echo "${METRICS_SERVER_SHA256}  ${metrics_manifest}" | sha256sum -c -',
         ),
@@ -1015,7 +1015,10 @@ def test_kind_cluster_e2e_dry_runs_the_inference_deployments_the_monitor_renders
     assert "monitor._build_inference_deployment_object(" in run
     assert '"framework": "vllm"' in run
     assert run.count('"framework": "sglang"') == 2
-    assert '"--attention-backend", "triton", "--disable-cuda-graph"' in run
+    assert (
+        '"--attention-backend", "triton", "--disable-decode-cuda-graph", '
+        '"--disable-prefill-cuda-graph"'
+    ) in run
     assert '"node_selector": {' in run
     assert 'assert container["command"] == ["python3", "-m", "sglang.launch_server"]' in run
     # Every model pod carries the endpoint-tls-proxy sidecar: containers are
@@ -2247,6 +2250,7 @@ def test_release_stage_one_commits_every_version_bump_output() -> None:
         "gco_mcp/README.md",
         "docs/ANALYTICS.md",
         "docs/UPGRADING.md",
+        "docs/UPGRADING_ARCHIVE.md",
     }
     assert step.index("git add ") < step.index("git diff --exit-code") < step.index("git commit ")
 
@@ -2653,9 +2657,9 @@ def test_container_tool_checksums_are_non_overridable_trust_anchors() -> None:
 
     assert "ARG HELM_SHA256" not in installer_dockerfile
     assert "ARG KUBECTL_SHA256" not in installer_dockerfile
-    assert "helm-v4.3.2-linux-amd64.tar.gz" in helm_section
+    assert "helm-v4.3.3-linux-amd64.tar.gz" in helm_section
     assert (
-        "d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983  /tmp/helm.tar.gz"
+        "6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656  /tmp/helm.tar.gz"
     ) in helm_section
     assert "release/v1.37.4/bin/linux/amd64/kubectl" in kubectl_section
     assert (
@@ -2718,14 +2722,14 @@ def test_dev_container_downloads_fail_closed_and_are_checksummed() -> None:
     for anchor in (
         'amd64) KUBECTL_SHA256="dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8"',
         'arm64) KUBECTL_SHA256="266da77a984d697e61062c7e37ddfee81b95804913ea7e564a9188a04784d871"',
-        'amd64) AWSCLI_SHA256="cee18910517b04198a454cc23c52c17181974f90f22a04b02b7d01d7935227ec"',
-        'arm64) AWSCLI_SHA256="6258377c4517a9c8faee3df3402f3b7573288576be32676cebf84faa6720dc73"',
+        'amd64) AWSCLI_SHA256="b708499fae77c88d3ba061ca06ac1b0391f2a743b5f23f1f727a78dff33b5b42"',
+        'arm64) AWSCLI_SHA256="3bcfe314760883f68a7791f9bdb1db6adc6f389f7f3c7fb5c2f0320e383983e6"',
         'amd64) DOCKER_SHA256="6813af07af22b513006ef8c5a06ce9de8e19342274fdd300999ebd11ef5501d9"',
         'arm64) DOCKER_SHA256="99b00c61e432feedd1c723fb95c9d8b639e7d46948d527346764f467611d205f"',
     ):
         assert anchor in dockerfile, anchor
     assert "ARG KUBECTL_VERSION=v1.37.4" in dockerfile
-    assert "ARG AWSCLI_VERSION=2.42.7" in dockerfile
+    assert "ARG AWSCLI_VERSION=2.44.6" in dockerfile
     assert "ARG DOCKER_VERSION=29.10.2" in dockerfile
 
     # One kubectl release, one amd64 binary: the installer Lambda pins the same.

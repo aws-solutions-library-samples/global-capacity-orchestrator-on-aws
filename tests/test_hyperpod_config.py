@@ -314,11 +314,13 @@ class TestDerivedViews:
             hp.health_monitoring_agent_image("ca-central-1")
 
     def test_node_labels_taints_and_toleration_agree(self) -> None:
-        labels = hp.node_labels("gpu")
+        labels = hp.node_labels("gpu", "ml.g5.8xlarge")
         assert labels == {
             "gco.aws/capacity-provider": "hyperpod",
             "gco.aws/hyperpod-instance-group": "gpu",
+            "gco.aws/accelerator": "nvidia",
         }
+        assert hp.node_labels("cpu", "ml.m5.xlarge")["gco.aws/accelerator"] == "none"
         (taint,) = hp.node_taints()
         toleration = hp.hyperpod_toleration()
         assert taint == {"key": "gco.aws/hyperpod", "value": "true", "effect": "NoSchedule"}

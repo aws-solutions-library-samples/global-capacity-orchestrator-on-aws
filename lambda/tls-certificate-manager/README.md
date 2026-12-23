@@ -104,7 +104,7 @@ The HMAC request envelope is separate from TLS. TLS supplies transport confident
 Every key the manager generates is ECDSA P-384: a new root, a root staged by a rollover, and the leaf of a Region that has none.
 A certificate is signed with the digest that goes with its signer's curve (SHA-384 under a P-384 root, SHA-256 under a P-256 one), which is how TLS 1.3 pairs them.
 
-ACM and cert-manager cannot issue or import post-quantum certificates, so the signatures stay classical.
+ACM cannot import post-quantum certificates, and cert-manager issues ML-DSA keys only behind its alpha `MLDSAPrivateKeys` feature gate, which GCO leaves off, so the signatures stay classical.
 The key exchange on this path is post-quantum; see [ARCHITECTURE.md → Transport encryption](../../docs/ARCHITECTURE.md#transport-encryption).
 
 A deployment that began on a release that issued P-256 keys keeps working, and converges like this:

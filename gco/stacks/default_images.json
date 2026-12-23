@@ -3,12 +3,12 @@
   "images": {
     "vllm": {
       "repository": "vllm/vllm-openai",
-      "tag": "v0.34.0",
+      "tag": "v0.35.0",
       "description": "vLLM's OpenAI-compatible server: the vLLM inference example and dashboard preset, and the default image of disaggregated and Mooncake store deployments and of the per-Region Mooncake master, which run the Mooncake transfer engine this image bundles."
     },
     "sglang": {
       "repository": "lmsysorg/sglang",
-      "tag": "v0.5.23",
+      "tag": "v1.0.1",
       "description": "SGLang: the SGLang inference example and dashboard preset."
     },
     "triton": {
@@ -18,7 +18,7 @@
     },
     "python": {
       "repository": "python",
-      "tag": "3.14.10-slim",
+      "tag": "3.14.11-slim",
       "description": "The Python base of the example Jobs and of the job manifests in the docs."
     },
     "busybox": {
@@ -28,7 +28,7 @@
     },
     "cuda": {
       "repository": "nvidia/cuda",
-      "tag": "13.5.0-base-ubuntu24.04",
+      "tag": "13.5.1-base-ubuntu24.04",
       "description": "The CUDA base of the GPU example Jobs and of the client examples' GPU Job."
     },
     "neuron-monitor": {
@@ -43,7 +43,7 @@
     },
     "ray": {
       "repository": "rayproject/ray",
-      "tag": "2.60.1",
+      "tag": "2.61.0",
       "description": "Ray: the head and worker image of the RayCluster example and of the KubeRay docs, whose spec.rayVersion names the same release."
     },
     "mariadb": {

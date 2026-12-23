@@ -411,8 +411,8 @@ SLURM_DEFAULTS: dict[str, Any] = {
 #: The Slinky sidecars default to ``alpine:latest`` upstream; GCO pins them.
 #: ``tests/test_helm_charts_validation.py`` holds every charts.yaml image tag
 #: to these two constants.
-SLURM_IMAGE_TAG = "26.11.0-ubuntu26.04"
-SLURM_SIDECAR_IMAGE = {"repository": "public.ecr.aws/docker/library/alpine", "tag": "3.24.4"}
+SLURM_IMAGE_TAG = "26.11.1-ubuntu26.04"
+SLURM_SIDECAR_IMAGE = {"repository": "public.ecr.aws/docker/library/alpine", "tag": "3.25.1"}
 
 #: The slurmrestd OpenAPI plugin version every GCO surface addresses
 #: (``/slurm/<version>/...``): the API client, the example job, the live

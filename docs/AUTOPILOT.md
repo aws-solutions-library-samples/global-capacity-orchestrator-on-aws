@@ -186,7 +186,7 @@ Claude model precedence is:
 2. `GCO_AUTOPILOT_MODEL`
 3. `context.bedrock.claude_code_default_model_id`
 
-The shipped default is the global Claude Opus 5.5 inference profile. A non-Claude
+The shipped default is the global Claude Opus 5.6 inference profile. A non-Claude
 ID is allowed with a warning because Claude Code is tuned for Claude models.
 `--small-fast-model` and `GCO_AUTOPILOT_SMALL_FAST_MODEL` optionally select a
 background model for Claude Code (and map onto OpenCode's `small_model`, below).
@@ -302,7 +302,7 @@ when GCO's reviewed npm pin changes, not by mutating the launched installation.
 
 Every launch regenerates `~/.gco/autopilot/codex/config.toml` and sets
 `CODEX_HOME=~/.gco/autopilot/codex`, so personal `~/.codex` state is neither
-read nor modified. Codex 0.172.0 normally layers a trusted workspace's
+read nor modified. Codex 0.179.0 normally layers a trusted workspace's
 `.codex/config.toml` above that user file, so Autopilot also:
 
 - identifies Codex's Git project root (including linked worktrees);
@@ -310,6 +310,12 @@ read nor modified. Codex 0.172.0 normally layers a trusted workspace's
   config/hooks without persisting a trust decision; and
 - repeats the selected model, provider, reasoning (when canonical), Region,
   Responses wire API, and update policy at session precedence.
+
+Autopilot passes every session-precedence setting except the model as a `-c`
+override. Codex 0.175.0 deprecated `-c` and limited it to a frozen list of
+legacy keys. Every key Autopilot passes is on that list, so the overrides still
+apply; Codex 0.179.0 names them in one deprecation warning when an interactive
+session opens.
 
 The generated TOML still contains:
 
@@ -320,7 +326,7 @@ The generated TOML still contains:
 - the same GCO and companion MCP server registry as Claude.
 
 Organization-managed Codex policy remains authoritative by design. Codex
-0.172.0 has no Claude-equivalent strict replacement switch for system/managed
+0.179.0 has no Claude-equivalent strict replacement switch for system/managed
 MCP layers; Autopilot's guarantee is isolation from personal and project
 configuration, not bypassing administrator policy.
 

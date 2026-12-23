@@ -7,15 +7,17 @@ the top-level ``VERSION`` file and keeps ``gco/_version.py``,
 generated one-click MCP install table in sync, and dates the upgrade notes
 written for the release (``Since the release after vX.Y.Z.`` becomes
 ``Since v<new version>.`` on the first line of a note in docs/UPGRADING.md's
-"Release notes for running deployments", and nowhere else): reading the
+"Release notes for running deployments", and nowhere else), moves them into
+the new release's group, and on a major release moves the earlier majors'
+groups to docs/UPGRADING_ARCHIVE.md: reading the
 current version, patch/minor/major bumps with correct field resets, dry-run
 mode that prints but doesn't write, invalid-input error paths, and the main()
 CLI dispatcher including case-insensitive bump arguments and a ``git add``
 that names every file the bump changed. Uses a tmp_path-backed fixture that
 patches the module's ``PROJECT_ROOT``, ``VERSION_FILE``, ``VERSION_PY``,
 ``CLI_INIT_FILE``, ``MCP_README_FILE``, ``ANALYTICS_DOC_FILE``,
-``ROOT_README_FILE`` and ``UPGRADING_FILE`` constants so the real repo files
-are never touched.
+``ROOT_README_FILE``, ``UPGRADING_FILE`` and ``UPGRADING_ARCHIVE_FILE``
+constants so the real repo files are never touched.
 """
 
 import base64
@@ -36,12 +38,33 @@ import bump_version
 
 REAL_UPGRADING = Path(__file__).resolve().parent.parent / "docs" / "UPGRADING.md"
 
+CONTENTS_BEGIN = bump_version.upgrade_notes.CONTENTS_BEGIN
+CONTENTS_END = bump_version.upgrade_notes.CONTENTS_END
+
 #: An UPGRADING.md with every shape the dating must tell apart: the phrase as a
 #: note's first line inside the section (dated), as a released note's line or in
-#: a sentence (kept), in a code block, and under headings outside the section.
+#: a sentence (kept), in a code block, and under headings outside the section;
+#: the two notes waiting under "Unreleased" move into the group of the release
+#: that ships them, and the contents list follows.
 UPGRADING_SAMPLE = "\n".join(
     [
         "# Upgrading",
+        "",
+        "## Table of Contents",
+        "",
+        CONTENTS_BEGIN,
+        "",
+        "- [Before the section](#before-the-section)",
+        "  - [A heading before the section](#a-heading-before-the-section)",
+        "- [Release notes for running deployments](#release-notes-for-running-deployments)",
+        "  - [Unreleased](#unreleased)",
+        "  - [v1.2.0](#v120)",
+        "- [After the section](#after-the-section)",
+        "  - [Not a note](#not-a-note)",
+        "",
+        CONTENTS_END,
+        "",
+        "## Before the section",
         "",
         "### A heading before the section",
         "",
@@ -51,23 +74,27 @@ UPGRADING_SAMPLE = "\n".join(
         "",
         "Each note opens with the release it first shipped in.",
         "",
-        "### Shipped earlier",
+        "### Unreleased",
         "",
-        "Since v1.2.0.",
-        "",
-        "From the release after v1.1.0, this sentence names a release and stays.",
-        "",
-        "### Written for this release",
+        "#### Written for this release",
         "",
         "Since the release after v1.2.3.",
         "",
         "```text",
-        "### a code comment, not a heading",
+        "#### a code comment, not a heading",
         "Since the release after v1.2.3.",
         "```",
         "",
-        "### Written before the last release was cut",
+        "#### Written before the last release was cut",
         "Since the release after v1.1.0.",
+        "",
+        "### v1.2.0",
+        "",
+        "#### Shipped earlier",
+        "",
+        "Since v1.2.0.",
+        "",
+        "From the release after v1.1.0, this sentence names a release and stays.",
         "",
         "## After the section",
         "",
@@ -79,12 +106,65 @@ UPGRADING_SAMPLE = "\n".join(
 )
 
 
+#: The archive the sample's earlier majors move to on a major release.
+ARCHIVE_SAMPLE = "\n".join(
+    [
+        "# Upgrading: earlier major releases",
+        "",
+        "## Table of Contents",
+        "",
+        CONTENTS_BEGIN,
+        "",
+        "- [Release notes for running deployments](#release-notes-for-running-deployments)",
+        "  - [v0.9.0](#v090)",
+        "",
+        CONTENTS_END,
+        "",
+        "## Release notes for running deployments",
+        "",
+        "### v0.9.0",
+        "",
+        "#### Oldest",
+        "",
+        "Since v0.9.0.",
+        "",
+    ]
+)
+#: The sample's v1.2.0 group, which a bump to 2.0.0 or later archives.
+V120_GROUP = (
+    "### v1.2.0\n\n#### Shipped earlier\n\nSince v1.2.0.\n\n"
+    "From the release after v1.1.0, this sentence names a release and stays.\n\n"
+)
+
+
+def _without_v120(text: str) -> str:
+    """``text``, a dated sample, after a major release moved its v1.2.0 group to the archive."""
+    assert text.count(V120_GROUP) == 1
+    return text.replace(V120_GROUP, "").replace("  - [v1.2.0](#v120)\n", "")
+
+
+def _archive_with_v120() -> str:
+    """``ARCHIVE_SAMPLE`` once a major release moved the sample's v1.2.0 group into it."""
+    return ARCHIVE_SAMPLE.replace("### v0.9.0\n", V120_GROUP + "### v0.9.0\n").replace(
+        "  - [v0.9.0](#v090)", "  - [v1.2.0](#v120)\n  - [v0.9.0](#v090)"
+    )
+
+
 def _dated(text: str, version: str) -> str:
-    """``UPGRADING_SAMPLE`` as the bump to ``version`` must leave it."""
+    """``UPGRADING_SAMPLE`` as the bump to ``version`` must leave it, with no release tags.
+
+    Both notes under "Unreleased" open ``Since v<version>.`` and form that
+    release's group, which takes the place of "Unreleased" in the section and
+    in the contents list.
+    """
     lines = text.split("\n")
-    for index in (18, 26):
+    for index in (30, 38):
         assert lines[index].startswith("Since the release after v"), lines[index]
         lines[index] = f"Since v{version}."
+    assert lines[26] == "### Unreleased"
+    lines[26] = f"### v{version}"
+    assert lines[9] == "  - [Unreleased](#unreleased)"
+    lines[9] = f"  - [v{version}](#v{version.replace('.', '')})"
     return "\n".join(lines)
 
 
@@ -131,6 +211,8 @@ def version_files(tmp_path):
     )
     upgrading = tmp_path / "docs" / "UPGRADING.md"
     upgrading.write_text(UPGRADING_SAMPLE, encoding="utf-8")
+    upgrading_archive = tmp_path / "docs" / "UPGRADING_ARCHIVE.md"
+    upgrading_archive.write_text(ARCHIVE_SAMPLE, encoding="utf-8")
 
     with (
         patch.object(bump_version, "PROJECT_ROOT", tmp_path),
@@ -141,6 +223,7 @@ def version_files(tmp_path):
         patch.object(bump_version, "ANALYTICS_DOC_FILE", analytics_doc),
         patch.object(bump_version, "ROOT_README_FILE", root_readme),
         patch.object(bump_version, "UPGRADING_FILE", upgrading),
+        patch.object(bump_version, "UPGRADING_ARCHIVE_FILE", upgrading_archive),
         patch.object(bump_version, "released_versions", return_value=[]),
     ):
         yield tmp_path, version_file, version_py, cli_init
@@ -353,42 +436,48 @@ class TestUpdateRootReadmeInstallTable:
 
 
 class TestUpdateUpgradeNotes:
-    """A release names itself in the notes written for it, not "the release after" the last one."""
+    """A release names itself in the notes written for it, and they form its group."""
 
-    def test_dates_only_the_first_line_of_each_unreleased_note(self, version_files, capsys):
+    def test_dates_the_unreleased_notes_and_moves_them_into_the_new_group(
+        self, version_files, capsys
+    ):
         root, _, _, _ = version_files
         guide = root / "docs" / "UPGRADING.md"
 
-        bump_version.update_upgrade_notes("2.0.0")
+        bump_version.update_upgrade_notes("1.3.0")
 
-        assert guide.read_text(encoding="utf-8") == _dated(UPGRADING_SAMPLE, "2.0.0")
+        assert guide.read_text(encoding="utf-8") == _dated(UPGRADING_SAMPLE, "1.3.0")
         out = capsys.readouterr().out
-        assert 'Updated docs/UPGRADING.md (2 upgrade notes now open "Since v2.0.0.")' in out
+        assert 'Updated docs/UPGRADING.md (2 upgrade notes now open "Since v1.3.0.")' in out
 
     def test_one_note_is_counted_in_the_singular(self, version_files, capsys):
         root, _, _, _ = version_files
         guide = root / "docs" / "UPGRADING.md"
         guide.write_text(
-            "## Release notes for running deployments\n\n### Note\n\n"
-            "Since the release after v1.2.3.\n",
+            "## Release notes for running deployments\n\n### Unreleased\n\n#### Note\n\n"
+            "Since the release after v1.2.3.\n\n"
+            f"## Table of Contents\n\n{CONTENTS_BEGIN}\n{CONTENTS_END}\n",
             encoding="utf-8",
         )
 
         bump_version.update_upgrade_notes("1.3.0")
 
-        assert guide.read_text(encoding="utf-8").endswith("### Note\n\nSince v1.3.0.\n")
+        assert guide.read_text(encoding="utf-8").startswith(
+            "## Release notes for running deployments\n\n### v1.3.0\n\n#### Note\n\n"
+            "Since v1.3.0.\n\n"
+        )
         assert '(1 upgrade note now open "Since v1.3.0.")' in capsys.readouterr().out
 
     def test_dry_run_counts_the_notes_and_writes_nothing(self, version_files, capsys):
         root, _, _, _ = version_files
         guide = root / "docs" / "UPGRADING.md"
 
-        bump_version.update_upgrade_notes("2.0.0", dry_run=True)
+        bump_version.update_upgrade_notes("1.3.0", dry_run=True)
 
         assert guide.read_text(encoding="utf-8") == UPGRADING_SAMPLE
         out = capsys.readouterr().out
         assert (
-            '[dry-run] Would update docs/UPGRADING.md (2 upgrade notes to open "Since v2.0.0.")'
+            '[dry-run] Would update docs/UPGRADING.md (2 upgrade notes to open "Since v1.3.0.")'
             in out
         )
 
@@ -400,22 +489,127 @@ class TestUpdateUpgradeNotes:
         guide.write_text(released, encoding="utf-8")
         before = guide.stat().st_mtime_ns
 
-        bump_version.update_upgrade_notes("2.0.0", dry_run=dry_run)
+        bump_version.update_upgrade_notes("1.3.0", dry_run=dry_run)
 
         assert guide.read_text(encoding="utf-8") == released
         assert guide.stat().st_mtime_ns == before
         out = capsys.readouterr().out
         assert 'docs/UPGRADING.md: no upgrade note opens "Since the release after vX.Y.Z."' in out
 
+    @pytest.mark.parametrize(
+        ("dry_run", "summary"),
+        [
+            (False, "✓ Updated docs/UPGRADING.md (release groups and contents list refreshed)"),
+            (
+                True,
+                "[dry-run] Would update docs/UPGRADING.md "
+                "(release groups and contents list to refresh)",
+            ),
+        ],
+    )
+    def test_a_misplaced_note_and_a_stale_contents_list_are_put_right(
+        self, version_files, capsys, dry_run, summary
+    ):
+        """With nothing to date, the bump still leaves the guide in its release-group shape."""
+        root, _, _, _ = version_files
+        guide = root / "docs" / "UPGRADING.md"
+        released = _dated(UPGRADING_SAMPLE, "1.2.3")
+        # "Shipped earlier" lost its group heading, so it sits under v1.2.3, and
+        # the contents list names a group the guide no longer has.
+        misplaced = released.replace("### v1.2.0\n\n", "", 1)
+        guide.write_text(misplaced, encoding="utf-8")
+
+        bump_version.update_upgrade_notes("1.3.0", dry_run=dry_run)
+
+        assert summary in capsys.readouterr().out
+        assert guide.read_text(encoding="utf-8") == (misplaced if dry_run else released)
+
+    def test_a_major_release_moves_the_earlier_majors_to_the_archive(self, version_files, capsys):
+        root, _, _, _ = version_files
+
+        bump_version.update_upgrade_notes("2.0.0")
+
+        docs = root / "docs"
+        assert (docs / "UPGRADING.md").read_text(encoding="utf-8") == _without_v120(
+            _dated(UPGRADING_SAMPLE, "2.0.0")
+        )
+        assert (docs / "UPGRADING_ARCHIVE.md").read_text(encoding="utf-8") == _archive_with_v120()
+        out = capsys.readouterr().out
+        assert (
+            '✓ Updated docs/UPGRADING.md (2 upgrade notes now open "Since v2.0.0."; '
+            "1 release group moved to docs/UPGRADING_ARCHIVE.md)"
+        ) in out
+        assert (
+            "✓ Updated docs/UPGRADING_ARCHIVE.md (1 release group from docs/UPGRADING.md: v1.2.0)"
+        ) in out
+
+    def test_a_major_release_dry_run_names_the_groups_and_writes_nothing(
+        self, version_files, capsys
+    ):
+        root, _, _, _ = version_files
+        guide = root / "docs" / "UPGRADING.md"
+        guide.write_text(_dated(UPGRADING_SAMPLE, "1.2.3"), encoding="utf-8")
+
+        bump_version.update_upgrade_notes("2.0.0", dry_run=True)
+
+        out = capsys.readouterr().out
+        assert (
+            "[dry-run] Would update docs/UPGRADING.md "
+            "(2 release groups to move to docs/UPGRADING_ARCHIVE.md)"
+        ) in out
+        assert (
+            "[dry-run] Would update docs/UPGRADING_ARCHIVE.md "
+            "(2 release groups from docs/UPGRADING.md: v1.2.3, v1.2.0)"
+        ) in out
+        assert guide.read_text(encoding="utf-8") == _dated(UPGRADING_SAMPLE, "1.2.3")
+        archive = root / "docs" / "UPGRADING_ARCHIVE.md"
+        assert archive.read_text(encoding="utf-8") == ARCHIVE_SAMPLE
+
+    def test_a_major_release_with_no_earlier_major_leaves_both_guides(self, version_files, capsys):
+        root, _, _, _ = version_files
+        guide = root / "docs" / "UPGRADING.md"
+        current = _without_v120(_dated(UPGRADING_SAMPLE, "2.0.0"))
+        guide.write_text(current, encoding="utf-8")
+
+        bump_version.update_upgrade_notes("2.0.0")
+
+        assert guide.read_text(encoding="utf-8") == current
+        archive = root / "docs" / "UPGRADING_ARCHIVE.md"
+        assert archive.read_text(encoding="utf-8") == ARCHIVE_SAMPLE
+        assert "UPGRADING_ARCHIVE" not in capsys.readouterr().out
+
+    def test_an_archive_without_the_section_fails_a_major_release(self, version_files):
+        root, _, _, _ = version_files
+        (root / "docs" / "UPGRADING_ARCHIVE.md").write_text("# Archive\n", encoding="utf-8")
+
+        with pytest.raises(ValueError, match="cannot be archived") as raised:
+            bump_version.update_upgrade_notes("2.0.0")
+
+        assert str(raised.value) == (
+            "docs/UPGRADING.md and docs/UPGRADING_ARCHIVE.md: no '## Release notes for running "
+            "deployments' line; the earlier majors' notes cannot be archived."
+        )
+        assert (root / "docs" / "UPGRADING.md").read_text(encoding="utf-8") == UPGRADING_SAMPLE
+
+    def test_a_guide_without_its_contents_markers_fails_the_bump(self, version_files):
+        root, _, _, _ = version_files
+        guide = root / "docs" / "UPGRADING.md"
+        guide.write_text(UPGRADING_SAMPLE.replace(CONTENTS_END, ""), encoding="utf-8")
+
+        with pytest.raises(ValueError, match="one contents block") as raised:
+            bump_version.update_upgrade_notes("1.3.0")
+
+        assert str(raised.value).endswith("; its upgrade notes cannot be dated.")
+
     def test_line_endings_are_kept(self, version_files):
         root, _, _, _ = version_files
         guide = root / "docs" / "UPGRADING.md"
         guide.write_bytes(UPGRADING_SAMPLE.replace("\n", "\r\n").encode("utf-8"))
 
-        bump_version.update_upgrade_notes("2.0.0")
+        bump_version.update_upgrade_notes("1.3.0")
 
         assert guide.read_bytes() == (
-            _dated(UPGRADING_SAMPLE, "2.0.0").replace("\n", "\r\n").encode("utf-8")
+            _dated(UPGRADING_SAMPLE, "1.3.0").replace("\n", "\r\n").encode("utf-8")
         )
 
     def test_a_guide_without_the_section_fails_the_bump(self, version_files):
@@ -456,15 +650,38 @@ class TestUpdateUpgradeNotes:
         notes = bump_version.release_notes(dated)
         assert all(bump_version.SINCE_LINE.fullmatch(first) for _heading, first in notes)
         assert not any(first.startswith("Since the release after") for _heading, first in notes)
-        # The phrase inside a sentence is prose, not a note's first line.
-        assert "From\n  the release after v8.13.0, `invoke` also names" in text
-        assert "From\n  the release after v8.13.0, `invoke` also names" in dated
+        # The phrase inside a sentence is prose, not a note's first line
+        # (UPGRADING_SAMPLE has one): only first lines changed.
+        assert all(after.startswith("Since v") for _before, after in changed)
+
+    def test_the_real_guide_regroups_into_the_release_being_cut(self):
+        """The Unreleased notes become the new release's group, first, in their order."""
+        upgrade_notes = bump_version.upgrade_notes
+        text = REAL_UPGRADING.read_text(encoding="utf-8")
+        before = upgrade_notes.parse(text).groups
+        waiting = [
+            note.heading
+            for group in before
+            if group.title == upgrade_notes.UNRELEASED
+            for note in group.notes
+        ]
+
+        dated, _counts = bump_version.date_unreleased_upgrade_notes(text, "99.0.0")
+        after = upgrade_notes.parse(upgrade_notes.with_contents(upgrade_notes.regroup(dated)))
+
+        released = [group for group in before if group.title != upgrade_notes.UNRELEASED]
+        if waiting:
+            assert after.groups[0].title == "v99.0.0"
+            assert [note.heading for note in after.groups[0].notes] == waiting
+            assert after.groups[1:] == released
+        else:
+            assert after.groups == released
 
 
 class TestReleaseTags:
     """Which release a "Since the release after vX.Y.Z." note shipped in, from the release tags."""
 
-    def test_a_note_merged_while_its_release_was_cut_gets_that_release(self, version_files):
+    def test_a_note_merged_while_its_release_was_cut_joins_that_release(self, version_files):
         root, _, _, _ = version_files
         guide = root / "docs" / "UPGRADING.md"
 
@@ -473,11 +690,14 @@ class TestReleaseTags:
         ):
             bump_version.update_upgrade_notes("1.3.0")
 
-        lines = guide.read_text(encoding="utf-8").split("\n")
+        groups = bump_version.upgrade_notes.parse(guide.read_text(encoding="utf-8")).groups
+        notes = {group.title: [note.heading for note in group.notes] for group in groups}
         # "after v1.2.3": no later tag, so the release being cut.
-        assert lines[18] == "Since v1.3.0."
+        assert notes["v1.3.0"] == ["Written for this release"]
         # "after v1.1.0": v1.2.0 was cut after it and shipped the note.
-        assert lines[26] == "Since v1.2.0."
+        assert notes["v1.2.0"] == ["Shipped earlier", "Written before the last release was cut"]
+        assert [group.title for group in groups] == ["v1.3.0", "v1.2.0"]
+        assert groups[1].notes[1].first_line == "Since v1.2.0."
 
     def test_the_summary_names_every_release_it_dated_notes_to(self, version_files, capsys):
         with patch.object(bump_version, "released_versions", return_value=["1.1.0", "1.2.0"]):
@@ -493,10 +713,12 @@ class TestReleaseTags:
         self, version_files, capsys
     ):
         root, _, _, _ = version_files
-        (root / "docs" / "UPGRADING.md").write_text(
-            "## Release notes for running deployments\n\n"
-            "### One\n\nSince the release after v1.0.0.\n\n"
-            "### Two\n\nSince the release after v1.1.0.\n",
+        guide = root / "docs" / "UPGRADING.md"
+        guide.write_text(
+            f"## Table of Contents\n\n{CONTENTS_BEGIN}\n{CONTENTS_END}\n\n"
+            "## Release notes for running deployments\n\n### Unreleased\n\n"
+            "#### One\n\nSince the release after v1.0.0.\n\n"
+            "#### Two\n\nSince the release after v1.1.0.\n",
             encoding="utf-8",
         )
 
@@ -509,6 +731,8 @@ class TestReleaseTags:
         assert (
             'Updated docs/UPGRADING.md (1 upgrade note now open "Since v1.2.0.", 1 "Since v1.1.0.")'
         ) in out
+        groups = bump_version.upgrade_notes.parse(guide.read_text(encoding="utf-8")).groups
+        assert [group.title for group in groups] == ["v1.2.0", "v1.1.0"]
 
     @pytest.mark.parametrize(
         ("named", "released", "shipped"),
@@ -576,7 +800,9 @@ class TestSetVersion:
         analytics_doc = (root / "docs" / "ANALYTICS.md").read_text(encoding="utf-8")
         assert "GCO_REF=v5.0.0" in analytics_doc
         upgrading = (root / "docs" / "UPGRADING.md").read_text(encoding="utf-8")
-        assert upgrading == _dated(UPGRADING_SAMPLE, "5.0.0")
+        assert upgrading == _without_v120(_dated(UPGRADING_SAMPLE, "5.0.0"))
+        archive = (root / "docs" / "UPGRADING_ARCHIVE.md").read_text(encoding="utf-8")
+        assert archive == _archive_with_v120()
 
     def test_dry_run_updates_nothing(self, version_files, capsys):
         root, version_file, version_py, cli_init = version_files
@@ -584,6 +810,7 @@ class TestSetVersion:
         analytics_doc = root / "docs" / "ANALYTICS.md"
         root_readme = root / "README.md"
         upgrading = root / "docs" / "UPGRADING.md"
+        archive = root / "docs" / "UPGRADING_ARCHIVE.md"
         orig_version = version_file.read_text()
         orig_py = version_py.read_text()
         orig_cli = cli_init.read_text()
@@ -598,9 +825,10 @@ class TestSetVersion:
         assert analytics_doc.read_text(encoding="utf-8") == orig_analytics
         assert root_readme.read_text(encoding="utf-8") == orig_root
         assert upgrading.read_text(encoding="utf-8") == UPGRADING_SAMPLE
-        assert "[dry-run] Would update docs/UPGRADING.md (2 upgrade notes" in (
-            capsys.readouterr().out
-        )
+        assert archive.read_text(encoding="utf-8") == ARCHIVE_SAMPLE
+        out = capsys.readouterr().out
+        assert "[dry-run] Would update docs/UPGRADING.md (2 upgrade notes" in out
+        assert "[dry-run] Would update docs/UPGRADING_ARCHIVE.md (1 release group" in out
 
 
 class TestMain:
@@ -615,12 +843,20 @@ class TestMain:
         assert "README.md  (MCP install buttons)" in out
         assert "docs/ANALYTICS.md  (Studio CLI install ref)" in out
         assert 'docs/UPGRADING.md  (upgrade notes\' "Since the release after" lines)' in out
+        assert (
+            "docs/UPGRADING_ARCHIVE.md  (earlier majors' upgrade notes, on a major release)" in out
+        )
 
-    def test_the_git_add_names_every_file_the_bump_changed(self, version_files, capsys):
-        """The manual release stages what the bump wrote, and nothing it did not."""
+    @pytest.mark.parametrize(
+        ("bump", "unchanged"), [("major", set()), ("minor", {"docs/UPGRADING_ARCHIVE.md"})]
+    )
+    def test_the_git_add_names_every_file_the_bump_changed(
+        self, version_files, capsys, bump, unchanged
+    ):
+        """The manual release stages what the bump wrote; only a major release writes the archive."""
         root, _, _, _ = version_files
         before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
-        with patch.object(sys, "argv", ["bump_version.py", "minor"]):
+        with patch.object(sys, "argv", ["bump_version.py", bump]):
             bump_version.main()
         changed = {
             path.relative_to(root).as_posix()
@@ -629,7 +865,8 @@ class TestMain:
         }
         (git_add,) = [line for line in capsys.readouterr().out.splitlines() if "git add " in line]
         staged = git_add.split("git add ", 1)[1].split()
-        assert set(staged) == changed
+        assert set(staged) - changed == unchanged
+        assert changed <= set(staged)
         assert "docs/UPGRADING.md" in staged
         assert staged == [
             path.relative_to(root).as_posix() for path, _ in bump_version.version_locations()
@@ -658,11 +895,13 @@ class TestMain:
         assert '__version__ = "1.3.0"' in version_py.read_text()
 
     def test_major_bump(self, version_files, capsys):
-        _, version_file, version_py, _ = version_files
+        root, version_file, version_py, _ = version_files
         with patch.object(sys, "argv", ["bump_version.py", "major"]):
             bump_version.main()
         assert version_file.read_text() == "2.0.0\n"
         assert '__version__ = "2.0.0"' in version_py.read_text()
+        archive = (root / "docs" / "UPGRADING_ARCHIVE.md").read_text(encoding="utf-8")
+        assert archive == _archive_with_v120()
 
     def test_dry_run_flag(self, version_files, capsys):
         _, version_file, version_py, _ = version_files
