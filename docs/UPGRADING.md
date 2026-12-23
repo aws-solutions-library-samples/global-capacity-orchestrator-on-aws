@@ -28,7 +28,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
 - [What the command does not do](#what-the-command-does-not-do)
 - [How the upgrade path is tested](#how-the-upgrade-path-is-tested)
 - [Release notes for running deployments](#release-notes-for-running-deployments)
-  - [Unreleased](#unreleased)
+  - [v9.14.0](#v9140)
   - [v9.13.0](#v9130)
   - [v9.12.1](#v9121)
   - [v9.12.0](#v9120)
@@ -423,11 +423,11 @@ A group can open with a Component updates table: one row for each routine bump o
 A component gets a note of its own when the operator must act, can lose data or cannot roll back, will see downtime, or when a behavior they rely on changes, such as a database migration, launch flags an image removes, or a changed IAM policy.
 [CONTRIBUTING.md → Release Notes for Running Deployments](../CONTRIBUTING.md#release-notes-for-running-deployments) says how to add a note.
 
-### Unreleased
+### v9.14.0
 
 #### Component updates
 
-Since the release after v9.13.0.
+Since v9.14.0.
 
 | Component | From | To | On the next deploy |
 |---|---|---|---|
@@ -448,7 +448,7 @@ Since the release after v9.13.0.
 
 #### SageMaker HyperPod health-monitoring agent 1.0.3557.0
 
-Since the release after v9.13.0.
+Since v9.14.0.
 With `hyperpod.enabled`, the health-monitoring agent moves from `1.0.2710.0_1.0.501.0` to `1.0.3557.0_1.0.529.0` (aws/sagemaker-hyperpod-cli [#490](https://github.com/aws/sagemaker-hyperpod-cli/pull/490)), and the next deploy rolls its DaemonSets in `aws-hyperpod` one node at a time.
 HyperPod nodes also get a new label, `gco.aws/accelerator`, and the agent DaemonSets select on it.
 
@@ -477,7 +477,7 @@ HyperPod nodes also get a new label, `gco.aws/accelerator`, and the agent Daemon
 
 #### The Bedrock defaults move to Claude Opus 5.6
 
-Since the release after v9.13.0.
+Since v9.14.0.
 `cdk.json` `context.bedrock.mission_default_model_id`, `capacity_advisor_default_model_id` and `claude_code_default_model_id` move from `global.anthropic.claude-opus-5-5` to `global.anthropic.claude-opus-5-6`.
 
 - **A deployment keeps the models its `cdk.json` names.**
@@ -489,7 +489,7 @@ Since the release after v9.13.0.
 
 #### AWS Load Balancer Controller 3.8.0
 
-Since the release after v9.13.0.
+Since v9.14.0.
 The `aws-load-balancer-controller` chart moves from 3.7.0 to 3.8.0, and the next deploy rolls the controller once onto `public.ecr.aws/eks/aws-load-balancer-controller:v3.8.0`.
 
 - **The controller's IAM policy does not change.**
@@ -508,7 +508,7 @@ The `aws-load-balancer-controller` chart moves from 3.7.0 to 3.8.0, and the next
 
 #### cert-manager 1.22
 
-Since the release after v9.13.0.
+Since v9.14.0.
 The `cert-manager` chart moves from v1.21.3 to v1.22.0, and its controller, webhook and cainjector roll once.
 
 - **GCO's certificates are not re-issued.**
@@ -528,7 +528,7 @@ The `cert-manager` chart moves from v1.21.3 to v1.22.0, and its controller, webh
 
 #### kube-prometheus-stack 96 and the Prometheus Operator v0.96.0 CRDs
 
-Since the release after v9.13.0.
+Since v9.14.0.
 With `cluster_observability.enabled` (the default), the `kube-prometheus-stack` chart moves from 94.3.0 to 96.9.3, and the next deploy upgrades the release in place in the `monitoring` namespace.
 
 - **The helm installer moves the Prometheus Operator CRDs to v0.96.0 first.**
@@ -552,7 +552,7 @@ With `cluster_observability.enabled` (the default), the `kube-prometheus-stack` 
 
 #### MLflow 3.19.0 and its database migration
 
-Since the release after v9.13.0.
+Since v9.14.0.
 With `cluster_observability.mlflow` on (the default), the MLflow chart and server move from 3.18.0 to 3.19.0 (`ghcr.io/mlflow/mlflow:v3.19.0-full`).
 The tracking server restarts once, with the chart's `Recreate` strategy, so the UI and the API are unavailable until the new pod is ready.
 
@@ -565,7 +565,7 @@ The tracking server restarts once, with the chart's `Recreate` strategy, so the 
 
 #### Slurm 26.11.1 on the Slinky cluster
 
-Since the release after v9.13.0.
+Since v9.14.0.
 With `helm.slurm` on, the next deploy moves the Slinky operator and `slurm` charts from 1.3.0 to 1.3.1 and every Slurm image from `26.11.0-ubuntu26.04` to `26.11.1-ubuntu26.04`, a maintenance release of the same 26.11 line.
 
 - **Back up as for any Slurm upgrade.**
@@ -579,7 +579,7 @@ With `helm.slurm` on, the next deploy moves the Slinky operator and `slurm` char
 
 #### Default inference images and the endpoint sidecars: vLLM v0.35.0 and SGLang 1.0
 
-Since the release after v9.13.0.
+Since v9.14.0.
 
 The default vLLM image moves from `vllm/vllm-openai:v0.34.0` to `v0.35.0`, and the default SGLang image from `lmsysorg/sglang:v0.5.23` to `v1.0.1`.
 The vLLM image is the one GCO picks when you do not: the Mooncake modes of `gco inference deploy` without `-i`, the per-Region Mooncake master, the dashboard preset and the example; the SGLang image is the SGLang dashboard preset's and example's.
@@ -607,7 +607,7 @@ An in-place `gco stacks deploy-all` changes running deployments in these ways:
 
 #### The Mooncake prefill-decode proxy needs httpx2 in its image
 
-Since the release after v9.13.0.
+Since v9.14.0.
 
 - **What changed.** The prefill-decode proxy of a `disaggregated` or `both` endpoint no longer falls back to `httpx` when its image has no `httpx2`, and GCO no longer depends on `httpx` at all.
   The proxy runs on the endpoint's image unless the endpoint was deployed with `--mooncake-proxy-image`.
@@ -620,7 +620,7 @@ Since the release after v9.13.0.
 
 #### `gco autopilot --engine opencode` starts again with Kimi K3
 
-Since the release after v9.13.0.
+Since v9.14.0.
 
 - **What happened.** On 2026-12-22 OpenCode's models.dev catalog marked the Bedrock Kimi K3 profiles deprecated, while Bedrock still served them.
   OpenCode drops a model its catalog marks deprecated, so every `gco autopilot --engine opencode` session on the shipped default, `global.moonshotai.kimi-k3`, failed at its first turn with `ProviderModelNotFoundError: Model not found`.
