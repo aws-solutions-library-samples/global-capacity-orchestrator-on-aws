@@ -181,12 +181,13 @@ Pushes to `main` and dispatched runs (the release PR's checks) get every categor
 
 | Category | `false` when | While `false` |
 |----------|--------------|---------------|
-| `code` | every changed path is documentation: Markdown outside `lambda/` (a Lambda directory's README ships in its bundle), or a picture under `images/` | Unit Tests skips the four `unit:cdk:*` jobs, `unit:cli:smoke:windows`, `unit:cli:autopilot` and `unit:cli:upgrade-compat`; Integration Tests skips every job except `integration:helm:charts-valid`, `integration:mcp:server` and `integration:pytest:cross-module`; Floci Tests skips both suites; Mooncake Image Contract and Grafana Dashboards skip their one job; Security skips `security:discover:images` and the per-image Trivy matrix |
+| `code` | every changed path is documentation: Markdown outside `lambda/` (a Lambda directory's README ships in its bundle), or a picture under `images/` | Unit Tests skips the four `unit:cdk:*` jobs, `unit:cli:smoke:windows` and `unit:cli:autopilot`; Integration Tests skips every job except `integration:helm:charts-valid`, `integration:mcp:server` and `integration:pytest:cross-module`; Floci Tests skips both suites; Mooncake Image Contract and Grafana Dashboards skip their one job; Security skips `security:discover:images` and the per-image Trivy matrix |
 | `deps` | none of `pyproject.toml`, `requirements-lock.txt`, `.github/workflows/unit-tests.yml` changed | `unit:lockfile:freshness` and `unit:fresh-install` skip |
 | `images` | no path that goes into an image, and none of the image scans' own configuration, changed | nothing skips; the Trivy scans report findings without failing |
 
 Jobs that read documentation never skip, whatever the category:
 pytest (READMEs and docs all over the tree), BATS (`test_runbooks.bats` runs the shell in `docs/RUNBOOKS.md`), `integration:helm:charts-valid` (lockstep checks against `docs/API.md` and `docs/DISTRIBUTED_TRAINING.md`), `integration:mcp:server` (the `docs://` resources), `integration:pytest:cross-module` (`README.md`), the linters, the wiki build and every secret scanner.
+So does `unit:cli:upgrade-compat`, whose release-notes step reads `docs/UPGRADING.md`.
 A documentation-only pull request therefore still runs about a hundred runner-minutes of checks; on the v9.4.0 timings it skips about 120 more.
 When it is unclear whether a path can affect a job, leave the job unfiltered.
 
@@ -469,7 +470,7 @@ The upgrade validation harness already runs the check with the base release's ow
 
 On the push that publishes a release, the newest tag can be the pushed commit itself, and the check then compares the release with itself; the release's pull request has already compared it with the release before it.
 
-The job is path-filtered on `code`: a documentation-only pull request cannot change a module the upgrade loads.
+The job is not path-filtered: a documentation-only pull request cannot change a module the upgrade loads, but it can change the release notes the job's next step reads.
 The rule it enforces, and how to fix a report, are in [CONTRIBUTING.md](../CONTRIBUTING.md#code-the-previous-release-loads-during-an-upgrade).
 
 ### Release notes name every deployed pin
@@ -501,11 +502,12 @@ A changed or added pin counts as named when each new value appears in the group 
 An image whose tag stayed and whose digest moved is named by the digest's first twelve hex digits (`sha256:0123456789ab`), a removed pin by its name, and the kube-proxy builds and the Valkey major only on a line that also says `kube-proxy` or `Valkey`.
 A row of the group's `#### Component updates` table names a routine bump; a note of its own names one the operator must act on.
 On a failure the step prints one line per pin, with its component, old and new value and file, and then, because it runs with `--suggest`, a Component updates row for each, whose last cell the author completes.
+A line of the group that still holds that cell's placeholder (`TODO: say what the next deploy does`) fails the step as well.
 Run the same command against a worktree of the newest release (`git worktree add --detach <dir> v<version>`) to see the rows before pushing.
 
 The check reads the release's tree leniently, where a value it lacks is a pin added since, and this tree strictly: a file that is there but yields no value fails the step with exit status 2, so a refactor that moves a pin moves the check with it.
 Status 2 also means this tree's `VERSION` is older than the release, a branch to update with `main` first, or that `VERSION` or the release notes cannot be read.
-Like the compatibility check, the step does not run on a documentation-only pull request; the push to `main` runs it.
+The step runs on documentation-only pull requests too, so a pull request that drops a pin from the notes fails itself rather than the next pull request after it.
 
 ## Composite actions
 

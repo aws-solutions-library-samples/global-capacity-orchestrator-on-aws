@@ -445,7 +445,7 @@ In practice:
 - When such a module calls a function the previous release keeps in memory, pass only arguments that release's signature accepts.
 
 `python -m scripts.upgrade_validation.compat` enforces the rule.
-The `unit:cli:upgrade-compat` job runs it against the newest release tag on every push and every pull request that changes code, and the upgrade validation harness runs it before it deploys anything.
+The `unit:cli:upgrade-compat` job runs it against the newest release tag on every push and every pull request, and the upgrade validation harness runs it before it deploys anything.
 To run it locally:
 
 ```bash

@@ -18,7 +18,8 @@ Categories, each written as ``<name>=true|false``:
     emulator suites) run only while it is ``true``. Jobs that read
     documentation are never filtered: pytest, BATS (``docs/RUNBOOKS.md``), the
     MCP server, the cross-module and Helm chart checks (``README.md``,
-    ``docs/API.md``), the linters and the secret scanners.
+    ``docs/API.md``), the upgrade-compatibility job's release-notes check
+    (``docs/UPGRADING.md``), the linters and the secret scanners.
 ``deps``
     ``true`` when ``pyproject.toml``, ``requirements-lock.txt`` or
     ``.github/workflows/unit-tests.yml`` changed, the only inputs of the

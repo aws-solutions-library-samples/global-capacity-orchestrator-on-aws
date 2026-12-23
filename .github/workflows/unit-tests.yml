@@ -634,10 +634,9 @@ jobs:
     name: "unit:cli:upgrade-compat"
     runs-on: ubuntu-26.04
     timeout-minutes: 10
-    needs: changes
-    if: >-
-      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
-      && needs.changes.outputs.code == 'true'
+    # Not path-filtered: the release-notes step reads docs/UPGRADING.md, so a
+    # documentation-only pull request can fail it.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     steps:
       - name: Keep temporary files on the work disk
         # /tmp is a quota-limited tmpfs on Ubuntu 26.04 runners; see .github/CI.md.
@@ -1540,6 +1539,5 @@ jobs:
             --allow-skipped unit-cdk-synth=changes.code=false \
             --allow-skipped unit-cli-autopilot=changes.code=false \
             --allow-skipped unit-cli-smoke-windows=changes.code=false \
-            --allow-skipped unit-cli-upgrade-compat=changes.code=false \
             --allow-skipped unit-fresh-install=changes.deps=false \
             --allow-skipped unit-lockfile-freshness=changes.deps=false

@@ -60,8 +60,13 @@ a line that also says ``kube-proxy`` or ``Valkey``. A pin is read the same way
 in both trees: a value the release's tree lacks is a pin added since, and a
 file this tree has but whose value cannot be read is an error.
 
-Exit status: 0 when every changed pin is named, 1 when one is not (each named
-on its own line with its old and new value and its file), 2 when a tree, its
+A row ``--suggest`` printed still names its pin, so the group must not keep
+the row's placeholder last cell either: a line of the group that still holds
+it fails the check until it says what the next deploy does.
+
+Exit status: 0 when every changed pin is named and no placeholder is left, 1
+when a pin is not named (each on its own line with its old and new value and
+its file) or a placeholder is (each line that holds it), 2 when a tree, its
 ``VERSION`` or the release notes cannot be read. ``--suggest`` also prints a
 ``#### Component updates`` row for each pin the notes miss, on stdout.
 """
@@ -468,6 +473,8 @@ class Report:
     changes: list[Change]
     #: The changes those groups do not name.
     missing: list[Change]
+    #: The lines of those groups that still hold a suggested row's placeholder.
+    unfinished: list[str]
 
 
 def check(old_tree: Path, new_tree: Path) -> Report:
@@ -488,7 +495,13 @@ def check(old_tree: Path, new_tree: Path) -> Report:
     with _inside(new_tree):
         new = read_pins(strict=True)
     found = changes(old, new)
-    return Report(released, groups, found, [change for change in found if not named(lines, change)])
+    return Report(
+        released,
+        groups,
+        found,
+        [change for change in found if not named(lines, change)],
+        [line.rstrip("\n") for line in lines if PLACEHOLDER in line],
+    )
 
 
 def _pins(count: int) -> str:
@@ -521,13 +534,40 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     since = f"changed since v{report.released}"
     groups = " and ".join(report.groups)
-    if not report.missing:
+    if not report.missing and not report.unfinished:
         print(
             f"{NOTES} names each of the {_pins(len(report.changes))} {since} ({groups})."
             if report.changes
             else f"No deployed pin {since}."
         )
         return 0
+    if report.unfinished:
+        _report_unfinished(report.unfinished, groups)
+    if report.missing:
+        _report_missing(report, since, groups, suggest=args.suggest)
+    return 1
+
+
+def _report_unfinished(lines: Sequence[str], groups: str) -> None:
+    """Name each line of the shipping groups that still holds a suggested row's placeholder."""
+    count = len(lines)
+    print(
+        f"::error::{NOTES} has {count} line{'' if count == 1 else 's'} in {groups} that still "
+        f"hold{'s' if count == 1 else ''} the placeholder of a --suggest row:",
+        file=sys.stderr,
+    )
+    for line in lines:
+        print(f"  {line}", file=sys.stderr)
+    print(
+        f"Replace each {PLACEHOLDER!r} with what the next deploy does: which pods roll and, "
+        "with a link to the upstream release notes, any change that reaches the operator's "
+        "own resources.",
+        file=sys.stderr,
+    )
+
+
+def _report_missing(report: Report, since: str, groups: str, *, suggest: bool) -> None:
+    """Name each changed pin the shipping groups miss; with ``suggest``, print its row."""
     headline = (
         f"{NOTES} does not name {len(report.missing)} of the "
         f"{_pins(len(report.changes))} {since} in {groups}:"
@@ -545,11 +585,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         "Running Deployments, says which.",
         file=sys.stderr,
     )
-    if args.suggest:
+    if suggest:
         print("Rows to complete for the #### Component updates table:", file=sys.stderr)
         for change in report.missing:
             print(change.row())
-    return 1
 
 
 if __name__ == "__main__":

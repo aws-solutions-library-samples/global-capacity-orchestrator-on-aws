@@ -490,7 +490,15 @@ def test_the_suggested_rows_name_every_pin_they_are_printed_for(
     ) in rows
     assert "| Slurm images (`SLURM_IMAGE_TAG`) | — | `26.11.0-ubuntu26.04` |" in out
     assert "| `nvcr.io/nvidia/k8s/dcgm-exporter` image | `4.10.0` | — |" in out
+    # Pasted as printed, the rows name every pin but still hold the placeholder.
     set_notes(tree, *rows)
+    status, out, err = run(release, tree, capsys, "--suggest")
+    assert (status, out) == (1, "")
+    assert err.splitlines()[0] == (
+        "::error::docs/UPGRADING.md has 9 lines in ### Unreleased that still hold the"
+        " placeholder of a --suggest row:"
+    )
+    set_notes(tree, *(row.replace(check.PLACEHOLDER, "Rolls once.") for row in rows))
     assert run(release, tree, capsys, "--suggest")[:2] == (
         0,
         (
@@ -498,6 +506,36 @@ def test_the_suggested_rows_name_every_pin_they_are_printed_for(
             " (### Unreleased).\n"
         ),
     )
+
+
+def test_a_placeholder_left_in_the_shipping_group_fails_beside_a_missed_pin(
+    release: Path, tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    edit(tree, "lambda/helm-installer/charts.yaml", "version: 2.21.1", "version: 2.21.2")
+    edit(tree, "gco/stacks/default_images.json", "v0.34.0", "v0.35.0")
+    unfinished = f"| `keda` chart | 2.21.1 | 2.21.2 | {check.PLACEHOLDER} |"
+    set_notes(tree, unfinished)
+    status, out, err = run(release, tree, capsys)
+    assert (status, out) == (1, "")
+    lines = err.splitlines()
+    assert lines[:2] == [
+        "::error::docs/UPGRADING.md has 1 line in ### Unreleased that still holds the"
+        " placeholder of a --suggest row:",
+        f"  {unfinished}",
+    ]
+    assert lines[2].startswith(f"Replace each {check.PLACEHOLDER!r} with what the next deploy")
+    assert lines[3] == (
+        "::error::docs/UPGRADING.md does not name 1 of the 2 deployed pins changed since"
+        " v9.13.0 in ### Unreleased:"
+    )
+    # A released group is past the check: only the group that ships this tree counts.
+    set_notes(
+        tree,
+        "| `keda` chart | 2.21.1 | 2.21.2 | KEDA rolls once. |",
+        "| `vllm/vllm-openai` image | v0.34.0 | v0.35.0 | Endpoints keep theirs. |",
+        shipped=unfinished,
+    )
+    assert run(release, tree, capsys)[0] == 0
 
 
 def test_on_the_release_pull_request_the_group_named_for_version_ships_the_tree(
