@@ -7,6 +7,7 @@ returning nothing rather than guessing when a tag or name is ambiguous.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection, Iterable
 from typing import Any
 from urllib.parse import urlparse
@@ -290,12 +291,71 @@ def _list_global_accelerators(
     return sorted(set(owned))
 
 
+#: FSx resource types whose Tagging API records are confirmed with FSx itself.
+#: The Resource Groups Tagging API index is eventually consistent and can keep
+#: a deleted resource's record for days: on 2026-12-22 it still listed two data
+#: repository associations of a file system deleted four days earlier, which
+#: FSx no longer returned, and the run's baseline counted them as leftovers.
+_FSX_ASSOCIATION_ARN = re.compile(
+    r"arn:[^:]+:fsx:[^:]*:[^:]*:association/[^/]+/(?P<id>dra-[0-9a-f]+)"
+)
+_FSX_FILE_SYSTEM_ARN = re.compile(r"arn:[^:]+:fsx:[^:]*:[^:]*:file-system/(?P<id>fs-[0-9a-f]+)")
+#: How many ids one FSx describe call takes.
+_FSX_DESCRIBE_BATCH = 50
+
+
+def _live_fsx_ids(session: Any, region: str, arns: Iterable[str]) -> set[str] | None:
+    """The FSx association and file-system ids among ``arns`` that FSx still returns.
+
+    ``None`` when no ARN names an FSx association or file system, so no FSx
+    client is made. Any other FSx error than "not found" is raised: an
+    inventory never treats an unreadable record as gone.
+    """
+    associations = sorted({m["id"] for a in arns if (m := _FSX_ASSOCIATION_ARN.fullmatch(a))})
+    file_systems = sorted({m["id"] for a in arns if (m := _FSX_FILE_SYSTEM_ARN.fullmatch(a))})
+    if not associations and not file_systems:
+        return None
+    client = session.client("fsx", region_name=region)
+    live: set[str] = set()
+    for start in range(0, len(associations), _FSX_DESCRIBE_BATCH):
+        request: dict[str, Any] = {
+            "AssociationIds": associations[start : start + _FSX_DESCRIBE_BATCH]
+        }
+        while True:
+            try:
+                response = client.describe_data_repository_associations(**request)
+            except ClientError as exc:
+                if exc.response.get("Error", {}).get("Code") != "DataRepositoryAssociationNotFound":
+                    raise
+                break
+            live.update(
+                str(item.get("AssociationId") or "") for item in response.get("Associations", [])
+            )
+            token = response.get("NextToken")
+            if not token:
+                break
+            request["NextToken"] = token
+    for file_system in file_systems:
+        try:
+            response = client.describe_file_systems(FileSystemIds=[file_system])
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") != "FileSystemNotFound":
+                raise
+            continue
+        live.update(str(item.get("FileSystemId") or "") for item in response.get("FileSystems", []))
+    return live
+
+
 def _list_project_tagged_resources(
     session: Any,
     region: str,
     project_name: str,
 ) -> list[dict[str, Any]]:
-    """List project-scoped resources exposed by the regional Tagging API."""
+    """List project-scoped resources exposed by the regional Tagging API.
+
+    An FSx data repository association or file system the Tagging API lists is
+    kept only while FSx still returns it (see :data:`_FSX_ASSOCIATION_ARN`).
+    """
     client = session.client("resourcegroupstaggingapi", region_name=region)
     resources: dict[str, dict[str, Any]] = {}
     for page in client.get_paginator("get_resources").paginate():
@@ -308,6 +368,12 @@ def _list_project_tagged_resources(
                 arn, project_name
             ):
                 resources[arn] = {"arn": arn, "tags": tags}
+    live = _live_fsx_ids(session, region, resources)
+    if live is not None:
+        for arn in list(resources):
+            match = _FSX_ASSOCIATION_ARN.fullmatch(arn) or _FSX_FILE_SYSTEM_ARN.fullmatch(arn)
+            if match and match["id"] not in live:
+                del resources[arn]
     return [resources[arn] for arn in sorted(resources)]
 
 

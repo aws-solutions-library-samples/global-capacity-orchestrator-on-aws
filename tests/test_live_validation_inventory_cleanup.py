@@ -564,6 +564,96 @@ class TestTaggedResourceAndClusterVolumeScanners:
             {"arn": tagged, "tags": {"gco:project": _PROJECT}},
         ]
 
+    @staticmethod
+    def _fsx_world(
+        records: list[str], *, associations: Any = None, file_systems: Any = None
+    ) -> tuple[MagicMock, MagicMock]:
+        """A Tagging API listing ``records`` (stack-tagged) and an FSx client."""
+        tagging = _paginated_client(
+            {
+                "get_resources": [
+                    {
+                        "ResourceTagMappingList": [
+                            {
+                                "ResourceARN": arn,
+                                "Tags": _tags(**{"aws:cloudformation:stack-name": f"{_PROJECT}-x"}),
+                            }
+                            for arn in records
+                        ]
+                    }
+                ]
+            }
+        )
+        fsx = MagicMock()
+        fsx.describe_data_repository_associations.side_effect = associations
+        fsx.describe_file_systems.side_effect = file_systems
+        session = MagicMock()
+        session.client.side_effect = lambda service, **_kw: {
+            "resourcegroupstaggingapi": tagging,
+            "fsx": fsx,
+        }[service]
+        return session, fsx
+
+    def test_fsx_records_the_tagging_api_still_lists_after_deletion_are_dropped(self) -> None:
+        """The Tagging API index lags FSx; only what FSx still returns counts."""
+        base = f"arn:aws:fsx:{_REGION}:{_ACCOUNT}"
+        live_dra = f"{base}:association/fs-0aaa/dra-0aaa"
+        gone_dra = f"{base}:association/fs-0bbb/dra-0bbb"
+        live_fs = f"{base}:file-system/fs-0aaa"
+        gone_fs = f"{base}:file-system/fs-0bbb"
+        other = f"arn:aws:sqs:{_REGION}:{_ACCOUNT}:{_PROJECT}-jobs"
+
+        def associations(**request: Any) -> dict[str, Any]:
+            if "NextToken" not in request:
+                assert request["AssociationIds"] == ["dra-0aaa", "dra-0bbb"]
+                return {"Associations": [], "NextToken": "page-2"}
+            return {"Associations": [{"AssociationId": "dra-0aaa"}]}
+
+        def file_systems(*, FileSystemIds: list[str]) -> dict[str, Any]:
+            if FileSystemIds == ["fs-0bbb"]:
+                raise ClientError({"Error": {"Code": "FileSystemNotFound"}}, "DescribeFileSystems")
+            return {"FileSystems": [{"FileSystemId": FileSystemIds[0]}]}
+
+        session, fsx = self._fsx_world(
+            [live_dra, gone_dra, live_fs, gone_fs, other],
+            associations=associations,
+            file_systems=file_systems,
+        )
+        resources = inventory_scanners._list_project_tagged_resources(session, _REGION, _PROJECT)
+        assert [resource["arn"] for resource in resources] == sorted([live_dra, live_fs, other])
+        assert fsx.describe_data_repository_associations.call_count == 2
+
+    def test_fsx_associations_are_described_in_batches_and_not_found_means_gone(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(inventory_scanners, "_FSX_DESCRIBE_BATCH", 1)
+        base = f"arn:aws:fsx:{_REGION}:{_ACCOUNT}:association/fs-0aaa"
+
+        def associations(*, AssociationIds: list[str]) -> dict[str, Any]:
+            if AssociationIds == ["dra-0bbb"]:
+                raise ClientError(
+                    {"Error": {"Code": "DataRepositoryAssociationNotFound"}},
+                    "DescribeDataRepositoryAssociations",
+                )
+            return {"Associations": [{"AssociationId": AssociationIds[0]}]}
+
+        session, fsx = self._fsx_world(
+            [f"{base}/dra-0aaa", f"{base}/dra-0bbb"], associations=associations
+        )
+        resources = inventory_scanners._list_project_tagged_resources(session, _REGION, _PROJECT)
+        assert [resource["arn"] for resource in resources] == [f"{base}/dra-0aaa"]
+        assert fsx.describe_data_repository_associations.call_count == 2
+        fsx.describe_file_systems.assert_not_called()
+
+    @pytest.mark.parametrize("record", ["association/fs-0aaa/dra-0aaa", "file-system/fs-0aaa"])
+    def test_an_fsx_error_other_than_not_found_fails_the_inventory(self, record: str) -> None:
+        denied = ClientError({"Error": {"Code": "AccessDeniedException"}}, "Describe")
+        session, _fsx = self._fsx_world(
+            [f"arn:aws:fsx:{_REGION}:{_ACCOUNT}:{record}"], associations=denied, file_systems=denied
+        )
+        with pytest.raises(ClientError, match="AccessDeniedException"):
+            inventory_scanners._list_project_tagged_resources(session, _REGION, _PROJECT)
+
     def test_cluster_volume_scanner_skips_unrelated_tags_and_empty_cluster_names(self) -> None:
         client = _paginated_client(
             {
