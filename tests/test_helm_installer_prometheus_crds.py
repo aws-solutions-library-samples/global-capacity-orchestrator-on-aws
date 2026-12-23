@@ -567,9 +567,16 @@ class TestInstallerOrdering:
         apply_crds.assert_not_called()
         run_kubectl.assert_not_called()
         uninstall.assert_called_once_with(KPS, "monitoring", "/tmp/kc")
-        # kube-prometheus-stack has no custom-resource cleanup: helm uninstall
-        # removes the release's own objects and never the CRDs.
-        assert KPS not in helm_handler.CHART_CUSTOM_RESOURCE_API_GROUPS
+        # The uninstall's custom-resource cleanup deletes only the operator's
+        # workloads, in the release namespace, and helm uninstall never removes
+        # the CRDs.
+        assert helm_handler.CHART_CUSTOM_RESOURCE_TYPES[KPS] == {
+            "prometheuses.monitoring.coreos.com",
+            "prometheusagents.monitoring.coreos.com",
+            "alertmanagers.monitoring.coreos.com",
+            "thanosrulers.monitoring.coreos.com",
+        }
+        assert KPS in helm_handler.CHART_CUSTOM_RESOURCES_IN_RELEASE_NAMESPACE
 
     def test_legacy_custom_resource_applies_crds_before_helm(self):
         order = []

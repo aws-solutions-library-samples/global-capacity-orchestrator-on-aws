@@ -66,11 +66,13 @@ Transient failures can be retried by retrying stack deletion after the underlyin
 
 ### Custom-resource cleanup before an uninstall
 
-KEDA, Kueue, Argo CD, Crossplane and the Slinky Slurm cluster (`CHART_CUSTOM_RESOURCE_API_GROUPS` in `handler.py`) have controllers that put finalizers on their custom resources.
+KEDA, Kueue, Argo CD, Crossplane, the Slinky Slurm cluster and kube-prometheus-stack (`CHART_CUSTOM_RESOURCE_API_GROUPS` in `handler.py`) have controllers that put finalizers on their custom resources.
 Before uninstalling one of them, on a stack delete or on a deploy with the chart disabled, the installer deletes every object of the chart's API groups and waits for the controller to clear the finalizers (if a delete stalls it strips them and retries once), so Helm never removes a controller whose objects still need it.
 The cleanup runs only when `helm status` finds GCO's release: a disabled chart goes through the uninstall on every deploy, and without GCO's release the objects of those groups belong to an installation GCO does not manage, so nothing is deleted.
 A `helm status` failure other than Helm's `release: not found` fails the uninstall.
 Argo CD's cleanup stays in its release namespace and skips cluster-scoped types, because GCO's Argo CD reconciles only that namespace and `argoproj.io` is also the group of Argo Workflows, Rollouts and Events.
+kube-prometheus-stack's cleanup stays in its release namespace too and deletes only the four kinds the Prometheus Operator holds its `monitoring.coreos.com/status-cleanup` finalizer on (Prometheus, PrometheusAgent, Alertmanager, ThanosRuler; `CHART_CUSTOM_RESOURCE_TYPES`).
+Helm deletes the operator's Deployment before the release's custom resources, and from Operator v0.96.0 a Prometheus or Alertmanager deleted after the operator stays Terminating.
 
 ## Packaging
 

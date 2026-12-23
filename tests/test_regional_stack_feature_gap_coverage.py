@@ -985,6 +985,7 @@ def test_teardown_waits_then_uninstalls_in_strict_reverse_order(feature_stack):
             "argocd": 240,
             "crossplane": 420,
             "slinky-slurm": 240,
+            "kube-prometheus-stack": 180,
         }.get(chart_name, 120)
         assert "Catch" not in state
         assert all("States.ALL" not in retry["ErrorEquals"] for retry in state.get("Retry", []))

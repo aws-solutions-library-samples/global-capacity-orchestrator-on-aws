@@ -137,6 +137,17 @@ CROSSPLANE_API_GROUPS = (
 #: release; the operator chart itself (slinky-slurm-operator) installs later
 #: in teardown order and needs nothing.
 SLINKY_API_GROUPS = ("slinky.slurm.net",)
+#: Prometheus Operator: from v0.96.0 its StatusForConfigurationResources gate
+#: is on by default, and the operator then holds a
+#: ``monitoring.coreos.com/status-cleanup`` finalizer on every Prometheus,
+#: PrometheusAgent, Alertmanager and ThanosRuler it reconciles, removing it
+#: only once it has cleared that workload from the status of the configuration
+#: resources (ServiceMonitors and the like) it selected. ``helm uninstall``
+#: deletes the operator's Deployment before the release's custom resources
+#: (Helm deletes custom kinds last), so the operator was gone half a second
+#: before its Prometheus and Alertmanager were deleted, both stayed
+#: Terminating, and the uninstall's wait timed out (PR #637 release run).
+PROMETHEUS_OPERATOR_API_GROUPS = ("monitoring.coreos.com",)
 #: The cleanup runs only while GCO's own release of the chart exists (see
 #: ``uninstall_chart``): when it does, GCO's controller is the one reconciling
 #: these groups. KEDA's and Kueue's uninstall, and that of the Slinky operator
@@ -149,6 +160,7 @@ CHART_CUSTOM_RESOURCE_API_GROUPS: dict[str, tuple[str, ...]] = {
     "argocd": ARGOCD_API_GROUPS,
     "crossplane": CROSSPLANE_API_GROUPS,
     "slinky-slurm": SLINKY_API_GROUPS,
+    "kube-prometheus-stack": PROMETHEUS_OPERATOR_API_GROUPS,
 }
 #: Charts whose cleanup stays inside the release namespace and leaves every
 #: cluster-scoped type alone. GCO runs Argo CD in namespaced mode
@@ -156,7 +168,27 @@ CHART_CUSTOM_RESOURCE_API_GROUPS: dict[str, tuple[str, ...]] = {
 #: Applications and AppProjects in its own namespace, its CRDs stay on
 #: uninstall, and ``argoproj.io`` is also the group of Argo Workflows,
 #: Rollouts and Events, whose objects elsewhere are not GCO's.
-CHART_CUSTOM_RESOURCES_IN_RELEASE_NAMESPACE: frozenset[str] = frozenset({"argocd"})
+#: kube-prometheus-stack's Prometheus and Alertmanager live in its release
+#: namespace, the Prometheus Operator's CRDs stay on uninstall (GCO applies
+#: them itself), and a workload in another namespace is not GCO's.
+CHART_CUSTOM_RESOURCES_IN_RELEASE_NAMESPACE: frozenset[str] = frozenset(
+    {"argocd", "kube-prometheus-stack"}
+)
+#: Charts whose cleanup deletes only these types (``plural.group``) of their
+#: API groups: the ones the controller holds a finalizer on. The Prometheus
+#: Operator's configuration resources (ServiceMonitors, PodMonitors,
+#: PrometheusRules, ScrapeConfigs) carry none, and GCO's own and an
+#: operator's share the release namespace with the chart's.
+CHART_CUSTOM_RESOURCE_TYPES: dict[str, frozenset[str]] = {
+    "kube-prometheus-stack": frozenset(
+        {
+            "prometheuses.monitoring.coreos.com",
+            "prometheusagents.monitoring.coreos.com",
+            "alertmanagers.monitoring.coreos.com",
+            "thanosrulers.monitoring.coreos.com",
+        }
+    ),
+}
 #: Resource types (``plural.group``) or whole API groups that a chart's
 #: cleanup deletes in a pass of their own, once every other type of the same
 #: scope is gone: one ``kubectl delete`` issues its deletes in order but
@@ -1433,7 +1465,9 @@ def _delete_chart_custom_resources(
     pass of their own after the rest. A chart in
     ``CHART_CUSTOM_RESOURCES_IN_RELEASE_NAMESPACE`` gets the namespaced pass
     in its release namespace alone (``namespace``, defaulting to the
-    chart's ``charts.yaml`` namespace) and no cluster-scoped pass.
+    chart's ``charts.yaml`` namespace) and no cluster-scoped pass, and a
+    chart in ``CHART_CUSTOM_RESOURCE_TYPES`` has only those of its
+    discovered types deleted.
     ``kubectl delete --wait`` does not return until controller-owned
     finalizers are gone, so Helm can safely remove the controller and CRDs
     afterwards (see ``_delete_custom_resource_pass`` for the stalled-wait
@@ -1480,9 +1514,12 @@ def _delete_chart_custom_resources(
             resources_by_scope[namespaced].extend(discovery.stdout.split())
 
     deleted_last = CHART_CUSTOM_RESOURCES_DELETED_LAST.get(chart_name, frozenset())
+    only_types = CHART_CUSTOM_RESOURCE_TYPES.get(chart_name)
     deleted_types = 0
     for namespaced in scopes:
         resources = list(dict.fromkeys(resources_by_scope[namespaced]))
+        if only_types is not None:
+            resources = [name for name in resources if name in only_types]
         last = [
             name
             for name in resources

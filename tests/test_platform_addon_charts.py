@@ -326,6 +326,7 @@ class TestStackDeleteBudgets:
             "argocd": 4,
             "crossplane": 7,
             "slinky-slurm": 4,
+            "kube-prometheus-stack": 3,
         }
 
     def test_every_cleanup_chart_has_an_extended_budget(self, helm_handler: Any) -> None:
@@ -371,6 +372,7 @@ class TestStackDeleteBudgets:
             "argocd": 205,
             "crossplane": 385,
             "slinky-slurm": 215,
+            "kube-prometheus-stack": 150,
         }
         assert self._worst_case_seconds(helm_handler, helm_handler.LBC_CHART_NAME) == 270
 

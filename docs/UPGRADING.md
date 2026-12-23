@@ -544,6 +544,11 @@ With `cluster_observability.enabled` (the default), the `kube-prometheus-stack` 
 - **The operator writes status on your monitors.**
   v0.96.0 turns `StatusForConfigurationResources` on: ServiceMonitors, PodMonitors, Probes, ScrapeConfigs and PrometheusRules now carry `status.bindings` with an `Accepted` condition per Prometheus, so a monitor the operator rejects shows `Accepted=False` there.
   Its rule validation also moves to Prometheus v3.16's PromQL parser, which accepts duration expressions and smoothed and anchored range selectors.
+- **The operator holds a finalizer on its workloads, so the helm installer deletes them before the chart.**
+  With the same gate the operator adds `monitoring.coreos.com/status-cleanup` to every Prometheus, PrometheusAgent, Alertmanager and ThanosRuler it reconciles, and only a running operator removes it.
+  Helm deletes the operator before the release's custom resources, which would leave GCO's Prometheus and Alertmanager Terminating and fail a stack delete's first attempt.
+  So before it uninstalls the chart, on a stack delete or on a deploy with `cluster_observability` off, the installer deletes the objects of those four kinds in the `monitoring` namespace and waits for the operator to release them.
+  Helm then removes the chart's ServiceMonitors and other monitors as before, and monitors that are not the chart's stay.
 
 #### MLflow 3.19.0 and its database migration
 
