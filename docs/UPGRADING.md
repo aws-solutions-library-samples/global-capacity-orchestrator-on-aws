@@ -428,7 +428,7 @@ A component gets a note of its own when the operator must act, can lose data or 
 
 #### Supportability collection has its own 77-type default
 
-Unreleased.
+Since the release after v9.14.0.
 
 `historical.supportability.instance_types` is now separate from the history
 poller's `historical.watch_instance_types`. The shipped supportability default
