@@ -1,12 +1,10 @@
 # capacity-supportability
 
-Optional scheduled collector for EC2 Capacity Manager On-Demand supportability
-scores. It is disabled unless both `historical.enabled` and
-`historical.supportability.enabled` are true in `cdk.json`.
+Optional scheduled collector for EC2 Capacity Manager On-Demand supportability scores.
+It is disabled unless both `historical.enabled` and `historical.supportability.enabled` are true in `cdk.json`.
 
-The collector is deliberately separate from `capacity-poller`: it has its own
-execution role, bundled SDK, hourly EventBridge rule, encrypted DLQ, and failure
-domain. Readers never call Capacity Manager.
+The collector is deliberately separate from `capacity-poller`: it has its own execution role, bundled SDK, hourly EventBridge rule, encrypted DLQ, and failure domain.
+Readers never call Capacity Manager.
 
 ## Table of Contents
 
@@ -20,38 +18,29 @@ domain. Readers never call Capacity Manager.
 
 ## What it collects
 
-For each configured amount and Region, the collector discovers standard
-available Availability Zone IDs and requests every entry in
-`historical.supportability.instance_types` in stable sorted batches. The
-shipped default is 77 types; this list is separate from the history poller's
-81-type `historical.watch_instance_types`:
+For each configured amount and Region, the collector discovers standard available Availability Zone IDs and requests every entry in `historical.supportability.instance_types` in stable sorted batches.
+The shipped default is 77 types; this list is separate from the history poller's 81-type `historical.watch_instance_types`:
 
-- market `on-demand`, unit `instances`, exact configured amounts (default
-  `[1, 4]`);
+- market `on-demand`, unit `instances`, exact configured amounts (default `[1, 4]`);
 - at most 10 AZ IDs, 50 instance types, and 100 type/AZ combinations per call;
-- no offerings-based pruning and no rotation. `unsupported` is stored as a
-  service statement; an unknown future enum value is preserved as
-  `unknown_service_value`; an omitted combination gets
-  `missing_from_response`;
-- no Spot Capacity Manager scores. Direct Spot Placement Score remains the
-  Spot signal. The response `AggregateScore` is not stored because it describes
-  the submitted batch, not a workload or Region.
+- no offerings-based pruning and no rotation.
+  `unsupported` is stored as a service statement; an unknown future enum value is preserved as `unknown_service_value`; an omitted combination gets `missing_from_response`;
+- no Spot Capacity Manager scores.
+  Direct Spot Placement Score remains the Spot signal.
+  The response `AggregateScore` is not stored because it describes the submitted batch, not a workload or Region.
 
-The response is point-in-time and amount-specific. A `low` score means less
-than the requested amount, not zero capacity or a launch failure. Scores do not
-reserve capacity and do not guarantee a launch.
+The response is point-in-time and amount-specific.
+A `low` score means less than the requested amount, not zero capacity or a launch failure.
+Scores do not reserve capacity and do not guarantee a launch.
 
 ## Access and sharing prerequisites
 
-Capacity Manager supportability requires the AWS account to be enabled for
-Capacity Manager and to have the required Unified Operations access. GCO does
-not call `EnableCapacityManager`; enable it yourself in the home Region. The
-collector records `OrganizationsAccess` but makes no organization-wide pool or
-quota claim.
+Capacity Manager supportability requires the AWS account to be enabled for Capacity Manager and to have the required Unified Operations access.
+GCO does not call `EnableCapacityManager`; enable it yourself in the home Region.
+The collector records `OrganizationsAccess` but makes no organization-wide pool or quota claim.
 
-AWS documentation says supportability results cannot be shared with third
-parties. The local CLI and the customer's own DynamoDB table are the intended
-surface.
+AWS documentation says supportability results cannot be shared with third parties.
+The local CLI and the customer's own DynamoDB table are the intended surface.
 
 Public documentation:
 
@@ -90,24 +79,15 @@ Public documentation:
 | `max_calls_per_hour` | Trailing-60-minute attempted-call ceiling, 1-100. Default 40. It is a ceiling, not a target, and the ledger cannot see console users, other tools, or other GCO deployments. |
 | `retention_days` | TTL for candidates and observations, 1-90. Default 7. Status has no TTL. |
 
-The 77-type default is the 81-type history watch list minus only these four
-Inf1 entries: `inf1.24xlarge`, `inf1.2xlarge`, `inf1.6xlarge`, and
-`inf1.xlarge`. `p3dn.24xlarge` remains in the default. The history poller
-continues to receive all 81 `historical.watch_instance_types`; changing that
-watch list does not change the supportability default. Supportability and the
-poller share only their Region selection.
-
-An existing supportability block without `instance_types` changes from the old
-shared 81-type watch list to this 77-type default on upgrade. The four Inf1
-types are absent from new complete snapshots and read as `not_collected`, not
-`low` or zero; their old candidate items age out under TTL. To keep all 81,
-add the complete opt-in below to `historical.supportability`.
+The 77-type default is the 81-type history watch list minus only these four Inf1 entries: `inf1.24xlarge`, `inf1.2xlarge`, `inf1.6xlarge`, and `inf1.xlarge`.
+`p3dn.24xlarge` remains in the default.
+The history poller continues to receive all 81 `historical.watch_instance_types`; changing that watch list does not change the supportability default.
+Supportability and the poller share only their Region selection.
 
 ### Full 81-type opt-in
 
-Add this `instance_types` array to the existing `historical.supportability`
-block. It is the same set as the shipped `historical.watch_instance_types`, so
-the omitted four Inf1 types are collected again:
+Add this `instance_types` array to the existing `historical.supportability` block.
+It is the same set as the shipped `historical.watch_instance_types`, so the omitted four Inf1 types are collected again:
 
 ```json
 "instance_types": [
@@ -195,34 +175,31 @@ the omitted four Inf1 types are collected again:
 ]
 ```
 
-Collection Regions reuse the poller's resolved
-`historical.enabled_regions or get_regions()`, then `additional_regions`. With
-the shipped `deployment_regions.regional = ["us-east-1"]` and empty historical
-Region lists, that is **us-east-1 only**. The global Region us-east-2 is the
-default home-Region endpoint but is not implicitly collected. Configure
-`enabled_regions` or `additional_regions` to collect elsewhere.
+Collection Regions reuse the poller's resolved `historical.enabled_regions or get_regions()`, then `additional_regions`.
+With the shipped `deployment_regions.regional = ["us-east-1"]` and empty historical Region lists, that is **us-east-1 only**.
+The global Region us-east-2 is the default home-Region endpoint but is not implicitly collected.
+Configure `enabled_regions` or `additional_regions` to collect elsewhere.
 
-The shipped `[1,4]` default is two advisory points, not coverage of every real
-job. Amount 1 is not represented as a normal multi-instance launch answer.
+The shipped `[1,4]` default is two advisory points, not coverage of every real job.
+Amount 1 is not represented as a normal multi-instance launch answer.
 
 ### Cadence and budget behavior
 
-The collector writes an attempted-call timestamp before every Capacity Manager
-call, including attributes. Every status write refreshes
-`max_calls_per_hour`, `calls_made` (this run) and `calls_last_hour` (read from the
-current ledger at the write): zero-call exits record zero, attributes-only exits
-record one, and recovery probes include their own attempts. It refuses a plan
-whose calls would exceed the trailing-hour cap before making any call,
-including attributes. There is no SDK,
-EventBridge target, or Lambda async retry. Each ledger entry carries the time of
-its own call, so attempts expire individually after one hour. A duplicate
-invocation sees the conditional active-run lock, exits without calls, and
-records only a separate `duplicate_delivery` item; it never rewrites the
-winner's status, complete-snapshot pointer, or dormancy. All
-`GetCapacityManagerSupportabilityScores` calls go to the home-Region endpoint;
-regional clients are used only for Region and AZ discovery.
+The collector writes an attempted-call timestamp before every Capacity Manager call, including attributes.
+Every status write refreshes `max_calls_per_hour`, `calls_made` (this run) and `calls_last_hour` (read from the current ledger at the write): zero-call exits record zero, attributes-only exits record one, and recovery probes include their own attempts.
+It refuses a plan whose calls would exceed the trailing-hour cap before making any call, including attributes.
+There is no SDK, EventBridge target, or Lambda async retry.
+Each ledger entry carries the time of its own call, so attempts expire individually after one hour.
+A duplicate invocation sees the conditional active-run lock, exits without calls, and records only a separate `duplicate_delivery` item; it never rewrites the winner's status, complete-snapshot pointer, or dormancy.
+All `GetCapacityManagerSupportabilityScores` calls go to the home-Region endpoint; regional clients are used only for Region and AZ discovery.
 
-At the 77-type default x 6 AZs = 462 pairs and 5 scoring calls per amount:
+The cap covers one run across every collection Region, and a plan that exceeds it makes no calls.
+Planned calls per run are `1 + Regions x amounts x ceil(types / min(50, floor(100 / AZs)))`, where `AZs` is the number of Availability Zones per Region (at most 10).
+With the default 77 types, amounts `[1,4]`, and six-AZ Regions, one Region plans 11 calls, three plan 31, and four plan 41.
+The default cap of 40 therefore refuses every run that covers four or more six-AZ Regions with `scope_exceeds_budget`.
+Raise `max_calls_per_hour` (at most 100, which fits nine such Regions once an hour), or collect fewer Regions, amounts, or types.
+
+For one Region, at the 77-type default x 6 AZs = 462 pairs and 5 scoring calls per amount:
 
 | Amounts | Calls per successful run | Hourly schedule | 30-minute schedule |
 |---|---:|---|---|
@@ -231,28 +208,24 @@ At the 77-type default x 6 AZs = 462 pairs and 5 scoring calls per amount:
 | `[1,2,4,8]` at cap 50 | 21 | Every run (21 prior + 21 planned = 42 <= 50) | Does not fit: 42 prior + 21 planned = 63 > 50 |
 | `[1,2,4,8]` at cap 40 | 21 | Refused while a prior successful run remains in the trailing hour | Success only after enough prior attempts age out |
 
-At cap 40, a successful four-amount run writes 21 ledger entries. The next
-run within the hour is refused with zero Capacity Manager calls. A later run
-can succeed once enough entries pass the 60-minute cutoff. This is the
-documented behavior of the unchanged trailing ledger; no extra
-interval/budget validation rule is added.
+At cap 40, a successful four-amount run writes 21 ledger entries.
+The next run within the hour is refused with zero Capacity Manager calls.
+A later run can succeed once enough entries pass the 60-minute cutoff.
+Configuration validation does not compare the poll interval with the cap.
 
-For a 30-minute four-amount schedule at cap 40, successful runs are about 90
-minutes apart. That leaves a 60-minute freshness window (`valid_until =
-observed_at + 2 * poll_interval_minutes`) and therefore a roughly 30-minute
-stale interval. At a 60-minute schedule the success interval and the
-120-minute freshness window are both 120 minutes, leaving no
-scheduling-jitter margin. Cap 50 does not make the four-amount case safe at
-30 minutes: 42 prior + 21 planned = 63 > 50.
+For a 30-minute four-amount schedule at cap 40, successful runs are about 90 minutes apart.
+That leaves a 60-minute freshness window (`valid_until = observed_at + 2 * poll_interval_minutes`) and therefore a roughly 30-minute stale interval.
+At a 60-minute schedule the success interval and the 120-minute freshness window are both 120 minutes, leaving no scheduling-jitter margin.
+Cap 50 does not make the four-amount case safe at 30 minutes: 42 prior + 21 planned = 63 > 50.
 
-The 81-type opt-in uses 6 scoring calls per amount: `[1]` is 7 calls, `[1,4]`
-is 13, and four amounts are 25. Its old figures appear in the cost table below.
+The 81-type opt-in uses 6 scoring calls per amount: `[1]` is 7 calls, `[1,4]` is 13, and four amounts are 25.
+The cost table below includes it.
 
 ## Storage and read model
 
-All items live in the existing `{project}-capacity-history` table. No item has
-a top-level `instance_type` attribute, so the `by-timestamp` GSI and existing
-history readers do not see them. The scored type is `scored_instance_type`.
+All items live in the existing `{project}-capacity-history` table.
+No item has a top-level `instance_type` attribute, so the `by-timestamp` GSI and existing history readers do not see them.
+The scored type is `scored_instance_type`.
 Readers use `Query`, never `GetItem`, matching the reader role's permissions.
 
 | Family | Key shape | Purpose |
@@ -263,67 +236,48 @@ Readers use `Query`, never `GetItem`, matching the reader role's permissions.
 | Ledger | `pk=_supportability-ledger`, `sk=current` | Attempted-call timestamps for the trailing hour. |
 | Lock | `pk=_supportability-lock`, `sk=active` | Conditional six-minute logical lease. TTL is one-day cleanup only. |
 
-A run advances the complete pointer only after every planned call returned and
-all candidate/observation writes succeeded. A failed call, throttle, budget
-stop, or malformed response leaves the prior complete snapshot readable with
-its own age. `ttl` is retention only; `valid_until` is freshness. Readers mark
-old snapshots `stale` even if DynamoDB has not deleted them.
+A run advances the complete pointer only after every planned call returned and all candidate/observation writes succeeded.
+A failed call, throttle, budget stop, or malformed response leaves the prior complete snapshot readable with its own age.
+`ttl` is retention only; `valid_until` is freshness.
+Readers mark old snapshots `stale` even if DynamoDB has not deleted them.
 
-Per-AZ rows are the primary answer. A Region summary includes eligible,
-observed, and fresh AZ IDs; counts by state; and one `best_observed_az` for
-display only. It is not a Region capacity promise.
+Per-AZ rows are the primary answer.
+A Region summary includes eligible, observed, and fresh AZ IDs; counts by state; and one `best_observed_az` for display only.
+It is not a Region capacity promise.
 
 ## States and failure handling
 
-`observed` (high/medium/low), `unsupported`, `unknown_service_value`,
-`missing_from_response`, `partial`, `not_collected`, `stale`,
-`amount_not_collected`, `disabled`, `not_enabled`, `sdk_too_old`,
-`iam_access_denied`, `denied_or_not_entitled`, `throttled`, `over_budget`,
-`scope_exceeds_budget`, `duplicate_delivery`, and `failed` are distinct. No
-state becomes a numeric ranking value, zero, or an availability replacement.
+`observed` (high/medium/low), `unsupported`, `unknown_service_value`, `missing_from_response`, `partial`, `not_collected`, `stale`, `amount_not_collected`, `disabled`, `not_enabled`, `sdk_too_old`, `iam_access_denied`, `denied_or_not_entitled`, `throttled`, `over_budget`, `scope_exceeds_budget`, `duplicate_delivery`, and `failed` are distinct.
+No state becomes a numeric ranking value, zero, or an availability replacement.
 
-The reader reports one top-level state by this precedence: `disabled`, the
-collector status above, exact amount availability, the snapshot pointer, then
-freshness. A collector refusal shows its reason, planned calls, cap and
-trailing-hour count and keeps any prior snapshot's scores readable. `partial`
-has no stored status of its own: response omissions are the per-pair
-`missing_from_response` markers plus `response_partial_count`, and a failed
-call or write leaves the prior complete snapshot in place under the failing
-status. `read_unavailable` is the reader's own state for a failed read; it
-does not claim the feature is disabled and carries no exception text. Its
-`enabled` value stays `true` when `cdk.json` is absent or unreadable because the
-deployment state is then unknown, and an unknown state must not be presented
-as disabled.
+The reader reports one top-level state by this precedence: `disabled`, the collector status above, exact amount availability, the snapshot pointer, then freshness.
+A collector refusal shows its reason, planned calls, cap and trailing-hour count and keeps any prior snapshot's scores readable.
+`partial` has no stored status of its own: response omissions are the per-pair `missing_from_response` markers plus `response_partial_count`, and a failed call or write leaves the prior complete snapshot in place under the failing status.
+`read_unavailable` is what `gco capacity check --enrich-supportability` reports for a failed AWS read, with the error on stderr; `gco capacity supportability` exits 1 with the error instead.
+`read_unavailable` does not claim the feature is disabled.
+Its `enabled` value stays `true` when `cdk.json` is absent or unreadable because the deployment state is then unknown, and an unknown state must not be presented as disabled.
 
 - `not_enabled`, durable denial, and `sdk_too_old` set a 24-hour dormant period.
-  The daily recovery probe is attributes-only for `not_enabled`, local-only for
-  `sdk_too_old`, and attributes plus one scores DryRun for durable denial. A
-  durable denial is cleared only by that DryRun when the plan still has scoring
-  calls and a home-Region probe pair exists; if no pair can be built while the
-  plan has calls, the denial and its dormancy are kept.
+  Scheduled runs inside it make no calls and leave the status unchanged.
+  The first run after it sends a recovery probe: attributes only for `not_enabled`, no call for `sdk_too_old`, and attributes plus one scores DryRun for durable denial.
+  A durable denial is cleared only by that DryRun when the plan still has scoring calls and a home-Region probe pair exists; if no pair can be built while the plan has calls, the denial is kept for another 24 hours.
+  A collector redeployed with a newer SDK recovers on its next run.
+  To collect at once after fixing the cause, invoke the function with `{"force": true}`.
 - Throttling stops the run immediately and is not capacity evidence.
-- Unexpected exceptions raise for DLQ visibility and do not advance the
-  pointer.
-- The function has no reserved-concurrency setting. The mandatory conditional
-  lock uses a six-minute logical lease, which is longer than the five-minute
-  function timeout; TTL lag cannot block takeover.
+- Unexpected exceptions raise for DLQ visibility and do not advance the pointer.
+- The function has no reserved-concurrency setting.
+  The mandatory conditional lock uses a six-minute logical lease, which is longer than the five-minute function timeout; TTL lag cannot block takeover.
 
 ## Cost model at the pinned scope
 
-Assumptions: one Region, six standard available AZs, 16 instance types per
-scoring request, 720 successful hourly runs/month (1,440 for a 30-minute
-schedule), 168 successful hourly runs (336 for 30-minute) in seven days, and
-$1.25 per million DynamoDB writes. For `N` types and `M` amounts:
+Assumptions: one Region, six standard available AZs, 16 instance types per scoring request, 720 successful hourly runs/month (1,440 for a 30-minute schedule), 168 successful hourly runs (336 for 30-minute) in seven days, and $1.25 per million DynamoDB writes.
+For `N` types and `M` amounts:
 
-- scoring calls = `M * ceil(N/16)`; total Capacity Manager calls add one
-  attributes call;
-- data writes/run = `2*N*M`; metadata writes/run = calls + 2 (lock, one ledger
-  write per attempted call including attributes, and the final status/pointer
-  write);
-- retained data items = data writes/run times successful runs in seven days;
-  status is additional, and lock/ledger items are short-lived;
-- AZ count changes calls but not data writes. Refused runs make no Capacity
-  Manager calls and write only lock/status metadata.
+- scoring calls = `M * ceil(N/16)`; total Capacity Manager calls add one attributes call;
+- data writes/run = `2*N*M`; metadata writes/run = calls + 2 (lock, one ledger write per attempted call including attributes, and the final status/pointer write);
+- retained data items = data writes/run times successful runs in seven days; status is additional, and lock/ledger items are short-lived;
+- AZ count changes calls but not data writes.
+  Refused runs make no Capacity Manager calls and write only lock/status metadata.
 
 ### Cadence and write model
 
@@ -343,38 +297,27 @@ $1.25 per million DynamoDB writes. For `N` types and `M` amounts:
 | **Single amount faster poll:** 77 types, `[1]`, every 30 min | **51,744** (336 runs) | **233,280** | **$0.292** |
 | **Four amounts:** 77 types, `[1,2,4,8]`, hourly | **103,488** | **460,080** | **$0.575** |
 
-The single-amount 30-minute example stores the same 51,744 data items as the
-hourly `[1,4]` default but writes slightly more per month because attributes
-and ledger metadata run twice as often. It refreshes a 60-minute freshness
-window every 30 minutes.
+The single-amount 30-minute example stores the same 51,744 data items as the hourly `[1,4]` default but writes slightly more per month because attributes and ledger metadata run twice as often.
+It refreshes a 60-minute freshness window every 30 minutes.
 
-`max_calls_per_hour` is a refusal ceiling, not a target. At the 77-type
-four-amount example the scheduled collector still makes only 21 calls/hour
-with cap 50; the higher cap only stops the local ledger refusing the next run.
-The service quota remains 100 account queries/hour (10,000 organization
-queries/hour), and console users, other tools, and other GCO deployments are
-invisible to the local ledger. Cap 50 does not make four amounts safe at 30
-minutes: 42 prior + 21 planned = 63 > 50.
+`max_calls_per_hour` is a refusal ceiling, not a target.
+At the 77-type four-amount example the scheduled collector still makes only 21 calls/hour with cap 50; the higher cap only stops the local ledger refusing the next run.
+The service quota remains 100 account queries/hour (10,000 organization queries/hour), and console users, other tools, and other GCO deployments are invisible to the local ledger.
+Cap 50 does not make four amounts safe at 30 minutes: 42 prior + 21 planned = 63 > 50.
 
-Lambda, EventBridge, SQS DLQ, and log request costs are expected to be
-negligible. The meaningful costs are DynamoDB writes and the shared account
-query quota. The older 171-write 81-type `[1]` and 339-write 81-type `[1,4]`
-figures describe the opt-in, not the new default; the new default is 11
-calls/321 writes.
+Lambda, EventBridge, SQS DLQ, and log request costs are expected to be negligible.
+The meaningful costs are DynamoDB writes and the shared account query quota.
 
 ## Operations
 
-- `gco capacity supportability -i <type> -r <region> --amount <n>` reads the
-  exact-amount snapshot. Add `--history` for the observed distribution and
-  transitions, which are a distribution over time, never an equality
-  assertion.
-- `gco capacity check --enrich-supportability` adds a separately named
-  document sibling. Without it, `gco capacity check` output is unchanged.
+- `gco capacity supportability -i <type> -r <region> --amount <n>` reads the exact-amount snapshot.
+  Add `--history` for the observed distribution and transitions, which are a distribution over time, never an equality assertion.
+- `gco capacity check --enrich-supportability` adds a separately named document sibling.
+  Without it, `gco capacity check` output is unchanged.
 
 ### Rollback
 
-Set `historical.supportability.enabled=false` and redeploy. The function, role,
-rule, DLQ, and IAM statements are removed. Additive `_supportability*` items
-can remain until TTL; they have no `instance_type` and do not enter existing
-history readers. There is no ranking fallback that turns missing scores into
-low or zero.
+Set `historical.supportability.enabled=false` and redeploy.
+The function, role, rule, DLQ, and IAM statements are removed.
+Additive `_supportability*` items can remain until TTL; they have no `instance_type` and do not enter existing history readers.
+There is no ranking fallback that turns missing scores into low or zero.

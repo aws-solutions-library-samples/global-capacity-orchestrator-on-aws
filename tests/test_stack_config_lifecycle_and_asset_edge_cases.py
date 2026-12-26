@@ -7293,9 +7293,7 @@ def _run_supportability_builder(stack_manager: Any, tmp_path: Path, run: Any) ->
     source, _build = stacks._SUPPORTABILITY_CDK_ASSET.paths(tmp_path)
     source.mkdir(parents=True)
     (source / "handler.py").write_text("handler", encoding="utf-8")
-    (source / "requirements.txt").write_text(
-        "boto3==1.44.15\nbotocore==1.44.15\n", encoding="utf-8"
-    )
+    (source / "requirements.txt").write_text("boto3==1.45.6\nbotocore==1.45.6\n", encoding="utf-8")
     staging = tmp_path / "staging"
     staging.mkdir()
 
@@ -7318,9 +7316,7 @@ def test_supportability_builder_packages_the_bundled_sdk(
     source, _build = stacks._SUPPORTABILITY_CDK_ASSET.paths(tmp_path)
     source.mkdir(parents=True)
     (source / "handler.py").write_text("handler", encoding="utf-8")
-    (source / "requirements.txt").write_text(
-        "boto3==1.44.15\nbotocore==1.44.15\n", encoding="utf-8"
-    )
+    (source / "requirements.txt").write_text("boto3==1.45.6\nbotocore==1.45.6\n", encoding="utf-8")
     staging = tmp_path / "staging"
     staging.mkdir()
 
@@ -7340,7 +7336,7 @@ def test_supportability_builder_packages_the_bundled_sdk(
 
     assert (staging / "handler.py").read_text(encoding="utf-8") == "handler"
     assert (staging / "requirements.txt").read_text(encoding="utf-8") == (
-        "boto3==1.44.15\nbotocore==1.44.15\n"
+        "boto3==1.45.6\nbotocore==1.45.6\n"
     )
     run.assert_called_once()
 

@@ -359,7 +359,7 @@ class TestCollector:
                     "pk": "_supportability-status",
                     "sk": "latest",
                     "status": "denied_or_not_entitled",
-                    "dormant_until": (now + timedelta(hours=1)).isoformat(),
+                    "dormant_until": (now - timedelta(hours=1)).isoformat(),
                 }
             ]
         )
@@ -571,7 +571,7 @@ class TestCollector:
                         "pk": "_supportability-status",
                         "sk": "latest",
                         "status": "sdk_too_old",
-                        "dormant_until": (now + timedelta(hours=1)).isoformat(),
+                        "dormant_until": (now - timedelta(hours=1)).isoformat(),
                     }
                 ]
             )
@@ -585,7 +585,7 @@ class TestCollector:
             "pk": "_supportability-status",
             "sk": "latest",
             "status": "not_enabled",
-            "dormant_until": (now + timedelta(hours=1)).isoformat(),
+            "dormant_until": (now - timedelta(hours=1)).isoformat(),
         }
         table = FakeDynamoTable([base])
         result = _run(collector, table, FakeEc2(enabled=True), now)
@@ -609,7 +609,7 @@ class TestCollector:
             "pk": "_supportability-status",
             "sk": "latest",
             "status": "denied_or_not_entitled",
-            "dormant_until": (now + timedelta(hours=1)).isoformat(),
+            "dormant_until": (now - timedelta(hours=1)).isoformat(),
         }
         table = FakeDynamoTable([dict(base)])
         client = FakeEc2()
@@ -846,7 +846,7 @@ class TestReviewFixes:
                     "pk": "_supportability-status",
                     "sk": "latest",
                     "status": "denied_or_not_entitled",
-                    "dormant_until": (now + timedelta(hours=1)).isoformat(),
+                    "dormant_until": (now - timedelta(hours=1)).isoformat(),
                 }
             ]
         )
@@ -865,7 +865,7 @@ class TestReviewFixes:
                     "pk": "_supportability-status",
                     "sk": "latest",
                     "status": "denied_or_not_entitled",
-                    "dormant_until": (now + timedelta(hours=1)).isoformat(),
+                    "dormant_until": (now - timedelta(hours=1)).isoformat(),
                 }
             ]
         )
@@ -895,7 +895,7 @@ class TestReviewFixes:
                     "pk": "_supportability-status",
                     "sk": "latest",
                     "status": "failed",
-                    "dormant_until": (now + timedelta(hours=1)).isoformat(),
+                    "dormant_until": (now - timedelta(hours=1)).isoformat(),
                 }
             ]
         )
@@ -911,7 +911,7 @@ class TestReviewFixes:
                     "pk": "_supportability-status",
                     "sk": "latest",
                     "status": "failed",
-                    "dormant_until": (now + timedelta(hours=1)).isoformat(),
+                    "dormant_until": (now - timedelta(hours=1)).isoformat(),
                 }
             ]
         )
@@ -925,7 +925,7 @@ class TestReviewFixes:
 
 
 class TestRound2Residuals:
-    """Status counters, recovery proof, and accepted R1 cadence controls."""
+    """Status counters, recovery proof, and cadence controls."""
 
     def _succeed_once(self, collector, table, start, client=None):
         return collector.run(
@@ -1019,7 +1019,7 @@ class TestRound2Residuals:
     ):
         monkeypatch.setenv("COLLECTION_REGIONS", "us-east-2,us-east-1")
         now = datetime(2026, 1, 2, tzinfo=UTC)
-        dormant = (now + timedelta(hours=1)).isoformat()
+        dormant = (now - timedelta(hours=1)).isoformat()
         table = FakeDynamoTable(
             [
                 {
@@ -1041,7 +1041,7 @@ class TestRound2Residuals:
         assert result["status"] == "iam_access_denied"
         status = table.items[("_supportability-status", "latest")]
         assert status["status"] == "iam_access_denied"
-        assert status["dormant_until"] == dormant
+        assert status["dormant_until"] == (now + timedelta(hours=24)).isoformat()
         assert status["calls_made"] == 1
         assert status["calls_last_hour"] == 1
         assert status["max_calls_per_hour"] == 40
@@ -1056,7 +1056,7 @@ class TestRound2Residuals:
                     "pk": "_supportability-status",
                     "sk": "latest",
                     "status": "denied_or_not_entitled",
-                    "dormant_until": (now + timedelta(hours=1)).isoformat(),
+                    "dormant_until": (now - timedelta(hours=1)).isoformat(),
                 }
             ]
         )
@@ -1081,7 +1081,7 @@ class TestRound2Residuals:
                     "pk": "_supportability-status",
                     "sk": "latest",
                     "status": state,
-                    "dormant_until": (now + timedelta(hours=1)).isoformat(),
+                    "dormant_until": (now - timedelta(hours=1)).isoformat(),
                 }
             ]
         )

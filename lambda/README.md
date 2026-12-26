@@ -101,11 +101,8 @@ four builds, and a change to it rebuilds them:
   `eks_bearer_token.py` is not in `source_digest`: the build is stale while
   that copy differs from the one in `lambda/kubectl-applier-simple/`
   (`_CdkAssetSpec.copied_files` in `cli/stacks/assets.py`).
-- `capacity-supportability`: pip reads the lock from the repository root and
-  installs the exact boto3/botocore pin into the artifact, so the collector
-  does not depend on the Lambda Python runtime's managed SDK version. The
-  handler also checks the runtime capability at startup and records
-  `sdk_too_old` rather than calling an absent operation.
+- `capacity-supportability`: pip reads the lock from the repository root and installs the exact boto3/botocore pin into the artifact, so the collector does not depend on the Lambda Python runtime's managed SDK version.
+  The handler also checks the runtime capability at startup and records `sdk_too_old` rather than calling an absent operation.
 - `helm-installer`: the CLI copies the lock into `helm-installer-build`, the
   Docker context the regional stack builds the image from.
 - `tls-certificate-manager`: the image builds from the repository root, like
@@ -132,9 +129,8 @@ python3 -m pip install -r lambda/kubectl-applier-simple/requirements.txt \
   --platform manylinux2014_x86_64 --only-binary=:all:
 ```
 
-The `capacity-supportability` Lambda needs the same build step for its bundled
-SDK. `gco stacks deploy` runs it automatically
-(`StackManager._build_supportability_lambda`):
+The `capacity-supportability` Lambda needs the same build step for its bundled SDK.
+`gco stacks deploy` runs it automatically (`StackManager._build_supportability_lambda`):
 
 ```bash
 rm -rf lambda/capacity-supportability-build

@@ -749,6 +749,7 @@ exclude_dirs = [
     "/lambda/kubectl-applier-simple-build/",
     "/lambda/helm-installer-build/",
     "/lambda/inference-streaming-proxy-build/",
+    "/lambda/capacity-supportability-build/",
 ]
 # CI runs at --severity-level low, so every finding bandit can raise fails
 # the build unless the line carries a `# nosec Bxxx  # <why>` that names the

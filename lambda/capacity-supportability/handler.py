@@ -448,7 +448,12 @@ def run(
         home_client, "get_capacity_manager_attributes"
     )
     dormant_until = _parse_iso(status.get("dormant_until", ""))
-    if dormant_until and dormant_until > now and not event.get("force"):
+    if dormant_until and not event.get("force"):
+        # Stay quiet until the dormant period ends, then probe once. A collector
+        # rebuilt with a newer SDK recovers at once: that check makes no call.
+        sdk_rebuilt = status.get("status") == "sdk_too_old" and capability
+        if dormant_until > now and not sdk_rebuilt:
+            return {"status": str(status.get("status")), "run_id": run_id}
         return _recover(
             table,
             home_client,
@@ -722,7 +727,7 @@ def _recover(
     run_state: dict[str, int],
     ec2_factory: Callable[[str], Any],
 ) -> dict[str, Any]:
-    """Daily low-cost recovery probe for durable states."""
+    """Low-cost recovery probe, run when a durable state's dormant period ends."""
     state = status.get("status")
     attempts = _trailing_attempts(_read_ledger(table), clock())
 
@@ -824,8 +829,7 @@ def _recover(
                     status=str(state),
                     config=config,
                     calls_made=calls_made,
-                    dormant_until=_parse_iso(status.get("dormant_until", ""))
-                    or now + timedelta(hours=24),
+                    dormant_until=now + timedelta(hours=24),
                 )
                 return {"status": str(state)}
     except ClientError as exc:

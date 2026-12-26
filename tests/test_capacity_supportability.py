@@ -129,7 +129,7 @@ def _status(**overrides: Any) -> dict[str, Any]:
         "latest_complete_at": "2026-01-01T00:00:00+00:00",
         "home_region": "us-east-2",
         "organizations_access": False,
-        "botocore_version": "1.44.15",
+        "botocore_version": "1.45.6",
     }
     item.update(overrides)
     return item

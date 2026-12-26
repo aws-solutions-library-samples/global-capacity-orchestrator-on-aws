@@ -6,6 +6,7 @@ import json
 from unittest.mock import MagicMock, patch
 
 import pytest
+from botocore.exceptions import ClientError, NoCredentialsError
 from click.testing import CliRunner
 
 from cli.main import cli
@@ -207,9 +208,11 @@ def test_supportability_table_history_and_empty_state(mock_get_store):
 
 
 @patch("cli.capacity.supportability.get_capacity_supportability_store")
-def test_supportability_unavailable_is_a_valid_document(mock_get_store):
+def test_supportability_read_failure_fails_the_command(mock_get_store):
     store = MagicMock()
-    store.current_document.side_effect = RuntimeError("boom")
+    store.current_document.side_effect = ClientError(
+        {"Error": {"Code": "InternalServerError", "Message": "boom"}}, "Query"
+    )
     mock_get_store.return_value = store
 
     result = CliRunner().invoke(
@@ -217,13 +220,10 @@ def test_supportability_unavailable_is_a_valid_document(mock_get_store):
         ["-o", "json", "capacity", "supportability", "-i", "g5.xlarge", "-r", "us-east-1"],
     )
 
-    assert result.exit_code == 0, result.output
-    document = json.loads(result.stdout)
-    assert document["enabled"] is True
-    assert document["state"] == "read_unavailable"
-    assert "boom" not in result.stdout
-    assert "boom" not in result.stderr
-    assert {"market", "unit", "amount", "scores", "coverage", "collector", "note"} <= set(document)
+    assert result.exit_code == 1, result.output
+    assert result.stdout == ""
+    assert "Failed to read Capacity Manager supportability" in result.stderr
+    assert "boom" in result.stderr
 
 
 @patch("cli.capacity.supportability.get_capacity_supportability_store")
@@ -432,24 +432,25 @@ def test_disabled_config_in_check_json_warns_once(mock_get_store, config_switch)
 
 
 @patch("cli.capacity.supportability.get_capacity_supportability_store")
-def test_store_construction_failure_is_read_unavailable(mock_get_store):
-    mock_get_store.side_effect = RuntimeError("no credentials: secret-detail")
+def test_store_construction_failure_fails_the_command(mock_get_store):
+    mock_get_store.side_effect = NoCredentialsError()
     result = CliRunner().invoke(
         cli,
         ["-o", "json", "capacity", "supportability", "-i", "g5.xlarge", "-r", "us-east-1"],
     )
-    assert result.exit_code == 0, result.output
-    document = json.loads(result.stdout)
-    assert document["state"] == "read_unavailable"
-    assert set(document) >= _STABLE_KEYS
-    assert "secret-detail" not in result.output
+    assert result.exit_code == 1, result.output
+    assert result.stdout == ""
+    assert "Failed to read Capacity Manager supportability" in result.stderr
+    assert "Unable to locate credentials" in result.stderr
 
 
 @patch("cli.capacity.supportability.get_capacity_supportability_store")
-def test_history_failure_leaves_the_current_document_intact(mock_get_store):
+def test_history_failure_fails_the_command(mock_get_store):
     store = MagicMock()
     store.current_document.return_value = _document()
-    store.history_summary.side_effect = RuntimeError("history down")
+    store.history_summary.side_effect = ClientError(
+        {"Error": {"Code": "InternalServerError", "Message": "history down"}}, "Query"
+    )
     mock_get_store.return_value = store
 
     result = CliRunner().invoke(
@@ -466,11 +467,10 @@ def test_history_failure_leaves_the_current_document_intact(mock_get_store):
             "--history",
         ],
     )
-    assert result.exit_code == 0, result.output
-    document = json.loads(result.stdout)
-    assert document["state"] == "observed"
-    assert document["history"] is None
-    assert "history down" not in result.output
+    assert result.exit_code == 1, result.output
+    assert result.stdout == ""
+    assert "Failed to read Capacity Manager supportability" in result.stderr
+    assert "history down" in result.stderr
 
 
 @patch("cli.capacity.supportability.get_capacity_supportability_store")

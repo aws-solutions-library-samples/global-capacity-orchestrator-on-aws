@@ -454,12 +454,7 @@ if _IS_RELOAD and (
     from gco_mcp.tools import capacity as _cap_mod
 
     _importlib.reload(_cap_mod)
-    for _name in (
-        "reserve_capacity",
-        "create_reservation",
-        "cancel_reservation",
-        "runai_capacity",
-    ):
+    for _name in ("reserve_capacity", "create_reservation", "cancel_reservation", "runai_capacity"):
         if hasattr(_cap_mod, _name):
             globals()[_name] = getattr(_cap_mod, _name)
 

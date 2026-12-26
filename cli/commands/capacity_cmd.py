@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from typing import Any
 
 import click
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 from gco.aws_names import is_aws_region_name
 from gco.bedrock import BEDROCK_FTU_REMEDIATION, is_bedrock_ftu_form_error
@@ -177,9 +177,11 @@ def check_capacity(
             if enrich_historical:
                 document["historical"] = _historical_statistics(formatter, instance_type, region)
             if enrich_supportability:
-                document["supportability"] = _supportability_document(instance_type, region)
+                document["supportability"] = _supportability_enrichment(
+                    formatter, instance_type, region
+                )
                 notice = _supportability_notice(document["supportability"])
-                if notice:
+                if notice and document["supportability"]["state"] != "read_unavailable":
                     formatter.print_warning(notice)
             formatter.print(document)
         else:
@@ -2910,19 +2912,14 @@ def _supportability_document(
     history: bool = False,
     hours: int = 168,
 ) -> dict[str, Any]:
-    """Read one supportability document without ever failing the caller.
+    """Read one supportability document.
 
     Never prints: callers warn once through :func:`_supportability_notice`.
     The deployment's ``historical.supportability.enabled`` setting wins over
     the table's existence; a missing table is the fallback for a CLI that has
-    no cdk.json.  A failed read returns the stable ``read_unavailable``
-    document, with no exception text in it.
+    no cdk.json.  Any other AWS failure raises for the caller to report.
     """
-    from ..capacity.supportability import (
-        disabled_document,
-        get_capacity_supportability_store,
-        unavailable_document,
-    )
+    from ..capacity.supportability import disabled_document, get_capacity_supportability_store
     from ..config import load_cdk_supportability_enabled
 
     enabled = load_cdk_supportability_enabled()
@@ -2932,34 +2929,35 @@ def _supportability_document(
         )
     try:
         store = get_capacity_supportability_store()
-    except Exception as e:  # supplementary read: never fail `capacity check`
-        logger.debug("Supportability store unavailable: %s", e)
-        return unavailable_document(instance_type, region, amount, market=market)
-    try:
         document = store.current_document(
             instance_type, region, amount, market=market, enabled=enabled
         )
-    except Exception as e:
-        if _history_disabled(e):
-            return disabled_document(
-                instance_type,
-                region,
-                amount,
-                market=market,
-                message=_supportability_disabled_hint(),
-            )
-        logger.debug("Supportability read failed: %s", e)
-        return unavailable_document(instance_type, region, amount, market=market)
-    if history:
-        # Independent of the current document: a failure here leaves it intact.
-        try:
+        if history:
             document["history"] = store.history_summary(
                 instance_type, region, market=market, hours_back=hours
             )
-        except Exception as e:
-            logger.debug("Supportability history read failed: %s", e)
-            document["history"] = None
+    except ClientError as e:
+        if not _history_disabled(e):
+            raise
+        return disabled_document(
+            instance_type, region, amount, market=market, message=_supportability_disabled_hint()
+        )
     return document
+
+
+def _supportability_enrichment(formatter: Any, instance_type: str, region: str) -> dict[str, Any]:
+    """The supportability document for ``gco capacity check``.
+
+    The enrichment is supplementary, so an AWS failure is reported on stderr and
+    answered with the ``read_unavailable`` document instead of failing the check.
+    """
+    from ..capacity.supportability import unavailable_document
+
+    try:
+        return _supportability_document(instance_type, region)
+    except (BotoCoreError, ClientError) as e:
+        formatter.print_warning(f"Supportability enrichment unavailable: {e}")
+        return unavailable_document(instance_type, region, 1)
 
 
 def _supportability_notice(document: Mapping[str, Any]) -> str | None:
@@ -3003,7 +3001,9 @@ def _supportability_state_lines(document: Mapping[str, Any]) -> list[str]:
 
 def _print_supportability_enrichment(formatter: Any, instance_type: str, region: str) -> None:
     """Append a compact supportability summary to table output."""
-    document = _supportability_document(instance_type, region)
+    document = _supportability_enrichment(formatter, instance_type, region)
+    if document.get("state") == "read_unavailable":
+        return
     notice = _supportability_notice(document)
     if notice:
         formatter.print_warning(notice)
@@ -3069,14 +3069,17 @@ def supportability(
     calls Capacity Manager and never substitutes a nearest amount.
     """
     formatter = get_output_formatter(config)
-    document = _supportability_document(
-        instance_type,
-        region,
-        amount=amount,
-        market=market,
-        history=history,
-        hours=hours,
-    )
+    try:
+        document = _supportability_document(
+            instance_type,
+            region,
+            amount=amount,
+            market=market,
+            history=history,
+            hours=hours,
+        )
+    except (BotoCoreError, ClientError) as e:
+        raise GCOError(f"Failed to read Capacity Manager supportability: {e}") from e
     notice = _supportability_notice(document)
     if notice:
         _print_no_result(config, formatter, notice, document)

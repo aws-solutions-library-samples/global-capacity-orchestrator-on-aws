@@ -30,6 +30,10 @@ from typing import Any
 import boto3
 from boto3.dynamodb.conditions import Key
 
+from .history import _from_dynamo
+from .history import _resolve_default_table_name as _resolve_table_name
+from .history import _resolve_global_region as _resolve_region
+
 SUPPORTED_MARKET = "on-demand"
 SUPPORTED_UNIT = "instances"
 KNOWN_SCORES = frozenset({"high", "medium", "low", "unsupported"})
@@ -46,7 +50,7 @@ ADVISORY_NOTE = (
 
 
 #: Collector statuses that are operational conditions.  They outrank snapshot
-#: freshness in the reader (A8) and are never reported as capacity.
+#: freshness in the reader and are never reported as capacity.
 OPERATIONAL_STATES = frozenset(
     {
         "not_enabled",
@@ -123,7 +127,7 @@ def config_id_for(request: Mapping[str, Any]) -> str:
 
 
 def score_state(value: Any) -> dict[str, Any]:
-    """Map a service score to the explicit A8 state object."""
+    """Map a service score to the explicit state object."""
     if value in KNOWN_SCORES:
         return {"state": "observed", "score": value}
     return {"state": "unknown_service_value", "raw_service_value": value}
@@ -214,27 +218,6 @@ def build_supportability_plan(
     return SupportabilityPlan(requests=tuple(planned), plan_digest=digest)
 
 
-def _resolve_table_name() -> str:
-    try:
-        from cli.config import get_config
-
-        project = get_config().project_name
-        if project:
-            return f"{project}-capacity-history"
-    except Exception:
-        pass
-    return os.getenv("CAPACITY_HISTORY_TABLE_NAME", "gco-capacity-history")
-
-
-def _resolve_region() -> str:
-    try:
-        from cli.config import get_config
-
-        return get_config().global_region or "us-east-1"
-    except Exception:
-        return os.getenv("DYNAMODB_REGION") or os.getenv("REGION") or "us-east-1"
-
-
 class CapacitySupportabilityStore:
     """Query-only reader for the supportability item families."""
 
@@ -258,7 +241,7 @@ class CapacitySupportabilityStore:
         items: list[dict[str, Any]] = []
         while True:
             response = self._table.query(**kwargs)
-            items.extend(response.get("Items", []))
+            items.extend(_from_dynamo(item) for item in response.get("Items", []))
             last_key = response.get("LastEvaluatedKey")
             if not last_key:
                 return items
@@ -384,9 +367,9 @@ class CapacitySupportabilityStore:
         now: datetime | None = None,
         enabled: bool | None = None,
     ) -> dict[str, Any]:
-        """Build the stable A9 document for one exact-amount query.
+        """Build the stable document for one exact-amount query.
 
-        Top-level ``state`` follows the A8 reader precedence: disabled,
+        Top-level ``state`` follows the reader precedence: disabled,
         collector status, exact amount availability, snapshot pointer, then
         per-pair freshness.  ``enabled`` is the deployment's configured switch
         (``None`` when unknown); ``False`` answers ``disabled`` without

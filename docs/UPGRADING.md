@@ -426,35 +426,18 @@ A component gets a note of its own when the operator must act, can lose data or 
 
 ### Unreleased
 
-#### Supportability collection has its own 77-type default
+#### Optional Capacity Manager supportability collection
 
 Since the release after v9.14.0.
 
-`historical.supportability.instance_types` is now separate from the history
-poller's `historical.watch_instance_types`. The shipped supportability default
-is a literal 77-type list: the 81-type watch list minus `inf1.24xlarge`,
-`inf1.2xlarge`, `inf1.6xlarge`, and `inf1.xlarge`. `p3dn.24xlarge` remains in
-the default.
+This release adds an EC2 Capacity Manager supportability collector and the read-only `gco capacity supportability` command, plus `--enrich-supportability` on `gco capacity check`.
+The collector is off by default: an upgrade creates none of its resources and needs no configuration change.
+Deploys now also build the collector's Lambda package, even while it is off, installing the boto3 and botocore versions in `requirements-lock.txt` from your package index.
 
-A supportability block written by a pre-release installation without
-`instance_types` changes from the old shared watch list to 77 types when you
-deploy this build. This does not describe an upgrade from an upstream release,
-because no upstream release ships supportability yet. The four Inf1 types
-disappear from new complete snapshots and read as `not_collected`, not `low` or
-zero; their old candidate items age out under the configured TTL. The history
-poller keeps all 81 types, its schedule, alerts, statistics and 90-day retention.
-A custom `watch_instance_types` no longer changes supportability collection.
-
-To keep the old 81-type scope, copy the complete array from
-[Full 81-type opt-in](../lambda/capacity-supportability/README.md#full-81-type-opt-in)
-into `historical.supportability`. An explicit list replaces the 77-type
-default and need not be a subset of the watch list. `supportability.retention_days`
-now accepts 1-90 days; the default remains 7.
-
-The supportability README gives the recomputed call, write, retention and
-quota figures for the 77-type default, the 81-type opt-in, a 77-type
-single-amount 30-minute poll, and 77-type four-amount hourly collection at cap
-50.
+To turn it on, enable Capacity Manager in its home Region (the global Region unless you set `historical.supportability.home_region`), set `historical.enabled` and `historical.supportability.enabled` to `true`, and redeploy the global stack.
+It collects 77 instance types at amounts 1 and 4 once an hour, in the same Regions as the history poller.
+The default `max_calls_per_hour` of 40 covers at most three six-AZ Regions; a larger scope is refused with `scope_exceeds_budget` until you raise the cap or narrow the scope.
+The [supportability README](../lambda/capacity-supportability/README.md) gives the configuration, the call formula, the cost, and the 81-type opt-in.
 
 ### v9.14.0
 
@@ -2198,15 +2181,13 @@ Since v9.4.0.
 
 Since v9.4.0.
 
-The kubectl-applier Lambda package, the capacity-supportability Lambda package,
-and the helm installer and TLS certificate manager images now install their
-dependencies constrained by `requirements-lock.txt`, as the service images do,
-so their indirect dependencies are the locked versions instead of the newest
-ones PyPI served when they were built. The first deploy after upgrading rebuilds
-all four and updates those functions; after that, a change to
-`requirements-lock.txt` rebuilds them. The capacity-supportability package
-bundles boto3/botocore 1.44.15 so the collector does not depend on the Lambda
-runtime's managed SDK. The TLS certificate manager image now builds from the
+The kubectl-applier Lambda package and the helm installer and TLS certificate
+manager images now install their dependencies constrained by
+`requirements-lock.txt`, as the service images do, so their indirect
+dependencies are the locked versions instead of the newest ones PyPI served
+when they were built. The first deploy after upgrading rebuilds all three and
+updates those functions; after that, a change to `requirements-lock.txt`
+rebuilds them. The TLS certificate manager image now builds from the
 repository root (its asset keeps only its own files and the lock). No
 configuration changes.
 
