@@ -223,6 +223,59 @@ Cap 50 does not make the four-amount case safe at 30 minutes: 42 prior + 21 plan
 The 81-type opt-in uses 6 scoring calls per amount: `[1]` is 7 calls, `[1,4]` is 13, and four amounts are 25.
 The cost table below includes it.
 
+## Collection examples
+
+These examples use the full 81-type list and `amounts: [1,4]`. Each run makes one Capacity Manager attributes call in addition to its scoring calls.
+
+For a Region with `AZs` Availability Zones, one scoring request can contain:
+
+`min(50, floor(100 / AZs))` instance types
+
+The limit is 100 type/AZ combinations per request, with a separate maximum of 50 types.
+
+A scoring request is a cross-product: every instance type in the request is scored in every selected AZ of the Region. A request therefore fits 33 types with 3 AZs, 25 types with 4 AZs and 16 types with 6 AZs. More AZs do not require a smaller configured list. The collector splits the list into more scoring requests, so an unchanged list costs more calls in a Region with more AZs. The full 81-type list needs 3 scoring calls per amount in `us-east-2`, 4 in `us-west-2` and 6 in `us-east-1`. With `[1,4]` and the attributes call, a run that collects only one of these Regions makes 7, 9 or 13 calls respectively.
+
+For several Regions, add their scoring calls together and add one attributes call per run:
+
+`calls per run = 1 + sum over Regions of (number_of_amounts x ceil(types / types_per_request))`
+
+For the budget examples below, an hourly schedule counts the previous run plus the current run. A 30-minute schedule conservatively counts two previous runs plus the current run. The cap applies across all collection Regions combined.
+
+| Configuration | Availability Zones | Scoring batches per amount | Calls per run | Two hourly runs | Three 30-minute runs |
+|---|---:|---:|---:|---:|---:|
+| `us-east-2` (CMH) | 3 | 3 | 7 | 14 | 21 |
+| `us-east-2` + `us-west-2` (CMH + PDX) | 3 + 4 | 3 + 4 | 15 | 30 | 45 |
+| `us-east-1` | 6 | 6 | 13 | 26 | 39 |
+
+At the default `max_calls_per_hour: 40`:
+
+- CMH fits hourly or 30-minute collection.
+- CMH + PDX fits hourly collection, but not 30-minute collection: 45 calls exceed the cap.
+- `us-east-1` fits hourly or 30-minute collection for one Region.
+
+To collect more often or across more Regions, raise the cap, reduce the number of Regions or amounts, or reduce `instance_types`. A plan that does not fit the remaining trailing-hour budget makes no Capacity Manager calls and records `scope_exceeds_budget`.
+
+### Reducing the instance-type list
+
+Reducing the list helps only when it crosses a scoring-batch boundary. Starting from 81 types:
+
+| Region shape | Types needed to save one scoring call per amount |
+|---|---:|
+| 3 AZs, 33 types per request | 66 types |
+| 4 AZs, 25 types per request | 75 types |
+| 6 AZs, 16 types per request | 80 types |
+
+For example, three `us-east-1`-shaped Regions at 30-minute intervals with a cap of 100 need:
+
+- **81 types:** 37 calls per run; 111 across three runs, so the plan does not fit.
+- **80 types:** 31 calls per run; 93 across three runs, so it fits.
+
+The 81st type adds a scoring batch: 80 types fit exactly 5 batches of 16, while 81 need 6.
+
+The same reduction from 81 to 80 types saves nothing at CMH or PDX, because both counts remain within the same scoring batches there.
+
+Region examples use AWS's published Region-level AZ counts. The collector uses the standard AZs actually available to the account; Local Zones and Wavelength Zones are not included.
+
 ## Storage and read model
 
 All items live in the existing `{project}-capacity-history` table.
