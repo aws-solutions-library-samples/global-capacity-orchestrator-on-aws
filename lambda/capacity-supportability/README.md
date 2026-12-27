@@ -11,6 +11,7 @@ Readers never call Capacity Manager.
 - [What it collects](#what-it-collects)
 - [Access and sharing prerequisites](#access-and-sharing-prerequisites)
 - [Configuration](#configuration)
+- [Collection examples](#collection-examples)
 - [Storage and read model](#storage-and-read-model)
 - [States and failure handling](#states-and-failure-handling)
 - [Cost model at the pinned scope](#cost-model-at-the-pinned-scope)
