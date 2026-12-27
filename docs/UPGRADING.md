@@ -435,10 +435,10 @@ The collector is off by default: an upgrade creates none of its resources and ne
 Deploys now also build the collector's Lambda package, even while it is off, installing the boto3 and botocore versions in `requirements-lock.txt` from your package index.
 
 To turn it on, enable Capacity Manager in its home Region (the global Region unless you set `historical.supportability.home_region`), set `historical.enabled` and `historical.supportability.enabled` to `true`, and redeploy the global stack.
-It collects 77 instance types at amounts 1 and 4 once an hour, in the same Regions as the history poller.
-`max_calls_per_hour` is a trailing-hour limit, so an hourly run needs about twice its planned calls; the default of 40 covers one six-AZ Region, and two need 42.
+It collects 81 instance types at amounts 1 and 4 once an hour, in the same Regions as the history poller, and keeps the results for 90 days.
+`max_calls_per_hour` is a trailing-hour limit, so an hourly run needs about twice its planned calls; the default of 40 covers one six-AZ Region, and two need 50.
 A run that does not fit is refused with `scope_exceeds_budget` until you raise the cap (at most 100) or narrow the scope.
-The [supportability README](../lambda/capacity-supportability/README.md) gives the configuration, the call formula, the cost, and the 81-type opt-in.
+The [supportability README](../lambda/capacity-supportability/README.md) gives the configuration, the call formula, and the cost.
 
 ### v9.14.0
 

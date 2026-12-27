@@ -2024,14 +2024,12 @@ controls it:
 | `historical.supportability.home_region` | `null` | Capacity Manager API Region. `null` means `deployment_regions.global`; it must be where Capacity Manager is enabled |
 | `historical.supportability.poll_interval_minutes` | `60` | Integer of at least 30. Minutes between supportability collections |
 | `historical.supportability.amounts` | `[1, 4]` | One to four unique positive integer instance counts. Lookup is exact; misses are explicit |
-| `historical.supportability.instance_types` | 77 types | Literal supportability-only list. The shipped default is the 81-type watch list minus only `inf1.24xlarge`, `inf1.2xlarge`, `inf1.6xlarge`, and `inf1.xlarge`. An explicit non-empty list replaces the whole default and need not be a subset of `watch_instance_types`; empty, `null`, non-list, non-string, empty-string and duplicate entries are rejected. The complete 81-type opt-in is in the [supportability README](../lambda/capacity-supportability/README.md#full-81-type-opt-in) |
-| `historical.supportability.max_calls_per_hour` | `40` | Trailing-hour ceiling, 1-100. A plan over the remaining budget is refused with zero Capacity Manager calls. The plan covers every collection Region, and an hourly schedule needs about twice the planned calls (30-minute: three times): with the default types and amounts, 40 covers one six-AZ Region, two need 42, and 100 covers four ([formula](../lambda/capacity-supportability/README.md#cadence-and-budget-behavior)) |
-| `historical.supportability.retention_days` | `7` | Days until DynamoDB expires candidate and observation items, 1-90 |
+| `historical.supportability.instance_types` | 81 types | Literal supportability-only list. The shipped default holds the same types as the `watch_instance_types` default. An explicit non-empty list replaces the whole default and need not be a subset of `watch_instance_types`; empty, `null`, non-list, non-string, empty-string and duplicate entries are rejected. |
+| `historical.supportability.max_calls_per_hour` | `40` | Trailing-hour ceiling, 1-100. A plan over the remaining budget is refused with zero Capacity Manager calls. The plan covers every collection Region, and an hourly schedule needs about twice the planned calls (30-minute: three times): with the default types and amounts, 40 covers one six-AZ Region, two need 50, and 100 covers four ([formula](../lambda/capacity-supportability/README.md#cadence-and-budget-behavior)) |
+| `historical.supportability.retention_days` | `90` | Days until DynamoDB expires candidate and observation items, 1-90 |
 
-Supportability's 77-type default is its own literal list: the 81-type history watch list minus `inf1.24xlarge`, `inf1.2xlarge`, `inf1.6xlarge`, and `inf1.xlarge`.
-`p3dn.24xlarge` remains in the default.
+Supportability's default list has the same 81 types as the history watch list, but it is a separate literal list.
 It does not follow a custom `watch_instance_types`.
-To collect all 81 types, copy the complete opt-in from the [supportability README](../lambda/capacity-supportability/README.md#full-81-type-opt-in) into `historical.supportability`.
 
 The poller runs in the global stack, so a Region needs no cluster to get a
 history. List the Regions you have not deployed to, for example to compare

@@ -23,15 +23,6 @@ from gco.config.config_loader import (
 )
 from scripts.accelerator_catalog import Catalog
 
-SUPPORTABILITY_EXCLUSIONS = frozenset(
-    {
-        "inf1.24xlarge",
-        "inf1.2xlarge",
-        "inf1.6xlarge",
-        "inf1.xlarge",
-    }
-)
-
 
 def _loader(valid_cdk_context, historical=None):
     context = dict(valid_cdk_context)
@@ -333,9 +324,9 @@ class TestSupportability:
             "amounts": [1, 4],
             "instance_types": SUPPORTABILITY_DEFAULTS["instance_types"],
             "max_calls_per_hour": 40,
-            "retention_days": 7,
+            "retention_days": 90,
         }
-        assert len(cfg["instance_types"]) == 77
+        assert len(cfg["instance_types"]) == 81
 
     @pytest.mark.parametrize(
         "block",
@@ -374,7 +365,7 @@ class TestSupportability:
                         "amounts": [1, 4],
                         "instance_types": SUPPORTABILITY_DEFAULTS["instance_types"],
                         "max_calls_per_hour": 40,
-                        "retention_days": 7,
+                        "retention_days": 90,
                     }[key]
                 )
 
@@ -394,11 +385,12 @@ class TestSupportability:
         )["context"]
         watch = context["historical"]["watch_instance_types"]
         assert len(watch) == 81
+        shorter = watch[:2]
         cfg = _loader(
             valid_cdk_context,
-            {"enabled": True, "supportability": {"instance_types": watch}},
+            {"enabled": True, "supportability": {"instance_types": shorter}},
         ).get_capacity_history_config()
-        assert cfg["supportability"]["instance_types"] == watch
+        assert cfg["supportability"]["instance_types"] == shorter
 
     def test_instance_types_need_not_be_in_the_watch_list(self, valid_cdk_context):
         configured = ["g5.xlarge", "future-accelerator.48xlarge"]
@@ -418,10 +410,11 @@ class TestSupportability:
         shipped = context["historical"]["supportability"]["instance_types"]
         watch = context["historical"]["watch_instance_types"]
         assert len(watch) == 81
-        assert len(shipped) == 77
+        assert len(shipped) == 81
         assert len(shipped) == len(set(shipped))
         assert shipped == SUPPORTABILITY_DEFAULTS["instance_types"]
-        assert set(shipped) == set(watch) - SUPPORTABILITY_EXCLUSIONS
+        assert set(shipped) == set(watch)
+        assert context["historical"]["supportability"]["retention_days"] == 90
 
     def test_default_lists_are_copied(self):
         first = _supportability_defaults()
@@ -429,7 +422,7 @@ class TestSupportability:
         first["amounts"].append(8)
         first["instance_types"].append("future-accelerator.48xlarge")
         assert second["amounts"] == [1, 4]
-        assert len(second["instance_types"]) == 77
+        assert len(second["instance_types"]) == 81
         assert "future-accelerator.48xlarge" not in second["instance_types"]
 
     def test_unknown_subkey_warns_and_is_ignored(self, valid_cdk_context):

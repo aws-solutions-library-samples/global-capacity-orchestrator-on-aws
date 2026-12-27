@@ -12,8 +12,7 @@ from gco.config.config_loader import SUPPORTABILITY_DEFAULTS
 from tests._aws import client_error
 from tests._lambda_imports import load_lambda_module
 
-SUPPORTABILITY_77 = SUPPORTABILITY_DEFAULTS["instance_types"]
-WATCH_81 = [f"type{i}" for i in range(81)]
+SUPPORTABILITY_DEFAULT = SUPPORTABILITY_DEFAULTS["instance_types"]
 
 
 class FakeDynamoTable:
@@ -166,7 +165,7 @@ def collector(monkeypatch):
     monkeypatch.setenv("AMOUNTS", "1,4")
     monkeypatch.setenv("MAX_CALLS_PER_HOUR", "40")
     monkeypatch.setenv("POLL_INTERVAL_MINUTES", "60")
-    monkeypatch.setenv("RETENTION_DAYS", "7")
+    monkeypatch.setenv("RETENTION_DAYS", "90")
     return load_lambda_module("capacity-supportability")
 
 
@@ -1155,39 +1154,14 @@ class TestStatusCountersAndCadence:
         assert first["calls_made"] == 0  # last run was a zero-call refusal
         assert first["max_calls_per_hour"] == 40
 
-    def test_one_four_completes_every_thirty_minutes(self, collector, monkeypatch):
-        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(f"type{i}" for i in range(81)))
-        monkeypatch.setenv("AMOUNTS", "1,4")
-        monkeypatch.setenv("MAX_CALLS_PER_HOUR", "40")
-        start = datetime(2026, 1, 1, tzinfo=UTC)
-        table = FakeDynamoTable()
-        client = FakeEc2(az_ids=[f"use1-az{i}" for i in range(6)])
-        outcomes = []
-        for minutes in (0, 30):
-            at = start + timedelta(minutes=minutes)
-            result = collector.run(
-                {},
-                table=table,
-                ec2_factory=lambda region: client,
-                now=at,
-                clock=_Stepper(at),
-            )
-            outcomes.append(result["status"])
-            status = table.items[("_supportability-status", "latest")]
-            assert status["calls_made"] == 13
-        assert outcomes == ["complete", "complete"]
-        assert status["calls_last_hour"] == 26
-        assert status["max_calls_per_hour"] == 40
-
     @pytest.mark.parametrize(
         ("instance_types", "amounts", "expected_calls"),
         [
-            (SUPPORTABILITY_77, [1, 4], 11),
-            (WATCH_81, [1, 4], 13),
-            (SUPPORTABILITY_77, [1], 6),
-            (SUPPORTABILITY_77, [1, 2, 4, 8], 21),
+            (SUPPORTABILITY_DEFAULT, [1, 4], 13),
+            (SUPPORTABILITY_DEFAULT, [1], 7),
+            (SUPPORTABILITY_DEFAULT, [1, 2, 4, 8], 25),
         ],
-        ids=["77-two-amounts", "81-two-amounts", "77-one-amount", "77-four-amounts"],
+        ids=["two-amounts", "one-amount", "four-amounts"],
     )
     def test_config_shaped_plan_call_counts(
         self, collector, monkeypatch, instance_types, amounts, expected_calls
@@ -1200,20 +1174,20 @@ class TestStatusCountersAndCadence:
         assert result["status"] == "complete"
         assert result["planned_calls"] == expected_calls
 
-    def test_default_complete_run_writes_321_items(self, collector, monkeypatch):
-        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(SUPPORTABILITY_77))
+    def test_default_complete_run_writes_339_items(self, collector, monkeypatch):
+        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(SUPPORTABILITY_DEFAULT))
         monkeypatch.setenv("AMOUNTS", "1,4")
         table = FakeDynamoTable()
         client = FakeEc2(az_ids=[f"use1-az{i}" for i in range(6)])
         result = _run(collector, table, client)
         assert result["status"] == "complete"
-        assert result["planned_calls"] == 11
-        # 308 data writes (2 * 77 types * 2 amounts) + 13 metadata writes
-        # (11 ledger entries, the lock and the final status/pointer).
-        assert len(table.puts) == 321
+        assert result["planned_calls"] == 13
+        # 324 data writes (2 * 81 types * 2 amounts) + 15 metadata writes
+        # (13 ledger entries, the lock and the final status/pointer).
+        assert len(table.puts) == 339
 
-    def test_77_one_four_completes_every_thirty_minutes(self, collector, monkeypatch):
-        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(SUPPORTABILITY_77))
+    def test_one_four_completes_every_thirty_minutes(self, collector, monkeypatch):
+        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(SUPPORTABILITY_DEFAULT))
         monkeypatch.setenv("AMOUNTS", "1,4")
         monkeypatch.setenv("MAX_CALLS_PER_HOUR", "40")
         start = datetime(2026, 1, 1, tzinfo=UTC)
@@ -1232,11 +1206,11 @@ class TestStatusCountersAndCadence:
             outcomes.append(result["status"])
         assert outcomes == ["complete"] * 4
         status = table.items[("_supportability-status", "latest")]
-        assert status["calls_made"] == 11
-        assert status["calls_last_hour"] == 22
+        assert status["calls_made"] == 13
+        assert status["calls_last_hour"] == 26
 
-    def test_77_single_amount_completes_every_thirty_minutes(self, collector, monkeypatch):
-        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(SUPPORTABILITY_77))
+    def test_single_amount_completes_every_thirty_minutes(self, collector, monkeypatch):
+        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(SUPPORTABILITY_DEFAULT))
         monkeypatch.setenv("AMOUNTS", "1")
         monkeypatch.setenv("MAX_CALLS_PER_HOUR", "40")
         start = datetime(2026, 1, 1, tzinfo=UTC)
@@ -1255,8 +1229,8 @@ class TestStatusCountersAndCadence:
             outcomes.append(result["status"])
         assert outcomes == ["complete", "complete"]
         status = table.items[("_supportability-status", "latest")]
-        assert status["calls_made"] == 6
-        assert status["calls_last_hour"] == 12
+        assert status["calls_made"] == 7
+        assert status["calls_last_hour"] == 14
         assert status["max_calls_per_hour"] == 40
 
     @pytest.mark.parametrize(
@@ -1266,10 +1240,8 @@ class TestStatusCountersAndCadence:
             (50, ["complete", "complete", "complete"]),
         ],
     )
-    def test_77_four_amounts_hourly_cap_behavior(
-        self, collector, monkeypatch, cap, expected_statuses
-    ):
-        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(SUPPORTABILITY_77))
+    def test_four_amounts_hourly_cap_behavior(self, collector, monkeypatch, cap, expected_statuses):
+        monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(SUPPORTABILITY_DEFAULT))
         monkeypatch.setenv("AMOUNTS", "1,2,4,8")
         monkeypatch.setenv("MAX_CALLS_PER_HOUR", str(cap))
         start = datetime(2026, 1, 1, tzinfo=UTC)
@@ -1285,14 +1257,14 @@ class TestStatusCountersAndCadence:
                 now=at,
                 clock=_Stepper(at),
             )
-            assert result["planned_calls"] == 21
+            assert result["planned_calls"] == 25
             outcomes.append(result["status"])
         assert outcomes == expected_statuses
         status = table.items[("_supportability-status", "latest")]
-        assert status["calls_made"] == 21
+        assert status["calls_made"] == 25
         assert status["max_calls_per_hour"] == cap
         if cap == 50:
-            assert status["calls_last_hour"] == 21
+            assert status["calls_last_hour"] == 25
 
 
 class _BrokenEc2(FakeEc2):

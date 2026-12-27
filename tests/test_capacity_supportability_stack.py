@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import aws_cdk as cdk
-import pytest
 
 from gco.config.config_loader import SUPPORTABILITY_DEFAULTS
 from tests._cdk_app_builder import load_context, synthesize_app
 
-SUPPORTABILITY_77 = SUPPORTABILITY_DEFAULTS["instance_types"]
 WATCH_81 = load_context()["historical"]["watch_instance_types"]
 
 
@@ -72,7 +70,7 @@ def test_supportability_enabled_topology_is_isolated_and_retry_zero():
     assert variables["AMOUNTS"] == "1,4"
     assert variables["MAX_CALLS_PER_HOUR"] == "40"
     assert variables["POLL_INTERVAL_MINUTES"] == "60"
-    assert variables["RETENTION_DAYS"] == "7"
+    assert variables["RETENTION_DAYS"] == "90"
 
     invoke_configs = _resources(template, "AWS::Lambda::EventInvokeConfig")
     assert len(invoke_configs) == 1
@@ -158,18 +156,18 @@ def test_supportability_and_poller_receive_separate_instance_type_lists():
         _poller_function(template)["Properties"]["Environment"]["Variables"]["WATCH_INSTANCE_TYPES"]
     ).split(",")
 
-    assert len(supportability_types) == 77
+    assert len(supportability_types) == 81
     assert supportability_types == SUPPORTABILITY_DEFAULTS["instance_types"]
     assert len(poller_types) == 81
     assert poller_types == WATCH_81
 
 
-def test_supportability_explicit_81_type_override():
+def test_supportability_explicit_shorter_list_override():
     template = _global_template(
         {
             "historical": {
                 "enabled": True,
-                "supportability": {"enabled": True, "instance_types": WATCH_81},
+                "supportability": {"enabled": True, "instance_types": ["g5.xlarge"]},
             }
         }
     )
@@ -182,23 +180,18 @@ def test_supportability_explicit_81_type_override():
         _poller_function(template)["Properties"]["Environment"]["Variables"]["WATCH_INSTANCE_TYPES"]
     ).split(",")
 
-    assert supportability_types == WATCH_81
+    assert supportability_types == ["g5.xlarge"]
     assert poller_types == WATCH_81
 
 
-@pytest.mark.parametrize(
-    "instance_types",
-    [SUPPORTABILITY_77, WATCH_81],
-    ids=["77-default", "81-opt-in"],
-)
-def test_supportability_environment_fits_lambda_size_limit(instance_types):
+def test_supportability_environment_fits_lambda_size_limit():
     template = _global_template(
         {
             "historical": {
                 "enabled": True,
                 "supportability": {
                     "enabled": True,
-                    "instance_types": list(instance_types),
+                    "instance_types": list(WATCH_81),
                 },
             }
         }

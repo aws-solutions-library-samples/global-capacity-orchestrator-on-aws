@@ -19,7 +19,7 @@ Readers never call Capacity Manager.
 ## What it collects
 
 For each configured amount and Region, the collector discovers standard available Availability Zone IDs and requests every entry in `historical.supportability.instance_types` in stable sorted batches.
-The shipped default is 77 types; this list is separate from the history poller's 81-type `historical.watch_instance_types`:
+The shipped default is the same 81 types as the history poller's `historical.watch_instance_types`, held in a separate list:
 
 - market `on-demand`, unit `instances`, exact configured amounts (default `[1, 4]`);
 - at most 10 AZ IDs, 50 instance types, and 100 type/AZ combinations per call;
@@ -61,10 +61,10 @@ Public documentation:
     "home_region": null,
     "poll_interval_minutes": 60,
     "amounts": [1, 4],
-    // Explicit example; the shipped cdk.json carries the 77-entry default.
+    // Explicit example; the shipped cdk.json carries the 81-entry default.
     "instance_types": ["g5.xlarge"],
     "max_calls_per_hour": 40,
-    "retention_days": 7
+    "retention_days": 90
   }
 }
 ```
@@ -75,105 +75,12 @@ Public documentation:
 | `home_region` | Capacity Manager API endpoint. `null` means `deployment_regions.global`; it must name the Region where Capacity Manager is enabled. A wrong Region produces `not_enabled` without scoring. |
 | `poll_interval_minutes` | Integer >= 30. Default 60. |
 | `amounts` | One to four unique positive integer instance counts. Exact misses are explicit. |
-| `instance_types` | Non-empty list of unique, non-empty instance type strings. Default is the literal 77-entry list shipped in `cdk.json`. An explicit list replaces the whole default, including the full 81-type opt-in below. It is not required to be a subset of `watch_instance_types`. Empty, `null`, non-list, non-string, empty-string, and duplicate entries are rejected. |
+| `instance_types` | Non-empty list of unique, non-empty instance type strings. Default is the literal 81-entry list shipped in `cdk.json`. An explicit list replaces the whole default. It is not required to be a subset of `watch_instance_types`. Empty, `null`, non-list, non-string, empty-string, and duplicate entries are rejected. |
 | `max_calls_per_hour` | Trailing-60-minute attempted-call ceiling, 1-100. Default 40. It is a ceiling, not a target, and the ledger cannot see console users, other tools, or other GCO deployments. |
-| `retention_days` | TTL for candidates and observations, 1-90. Default 7. Status has no TTL. |
+| `retention_days` | TTL for candidates and observations, 1-90. Default 90. Status has no TTL. |
 
-The 77-type default is the 81-type history watch list minus only these four Inf1 entries: `inf1.24xlarge`, `inf1.2xlarge`, `inf1.6xlarge`, and `inf1.xlarge`.
-`p3dn.24xlarge` remains in the default.
-The history poller continues to receive all 81 `historical.watch_instance_types`; changing that watch list does not change the supportability default.
+Changing `watch_instance_types` does not change the supportability list, and changing `instance_types` does not change what the poller collects.
 Supportability and the poller share only their Region selection.
-
-### Full 81-type opt-in
-
-Add this `instance_types` array to the existing `historical.supportability` block.
-It is the same set as the shipped `historical.watch_instance_types`, so the omitted four Inf1 types are collected again:
-
-```json
-"instance_types": [
-  "g4dn.12xlarge",
-  "g4dn.16xlarge",
-  "g4dn.2xlarge",
-  "g4dn.4xlarge",
-  "g4dn.8xlarge",
-  "g4dn.metal",
-  "g4dn.xlarge",
-  "g5.12xlarge",
-  "g5.16xlarge",
-  "g5.24xlarge",
-  "g5.2xlarge",
-  "g5.48xlarge",
-  "g5.4xlarge",
-  "g5.8xlarge",
-  "g5.xlarge",
-  "g5g.16xlarge",
-  "g5g.2xlarge",
-  "g5g.4xlarge",
-  "g5g.8xlarge",
-  "g5g.metal",
-  "g5g.xlarge",
-  "g6.12xlarge",
-  "g6.16xlarge",
-  "g6.24xlarge",
-  "g6.2xlarge",
-  "g6.48xlarge",
-  "g6.4xlarge",
-  "g6.8xlarge",
-  "g6.xlarge",
-  "g6e.12xlarge",
-  "g6e.16xlarge",
-  "g6e.24xlarge",
-  "g6e.2xlarge",
-  "g6e.48xlarge",
-  "g6e.4xlarge",
-  "g6e.8xlarge",
-  "g6e.xlarge",
-  "g6f.2xlarge",
-  "g6f.4xlarge",
-  "g6f.large",
-  "g6f.xlarge",
-  "g7.12xlarge",
-  "g7.24xlarge",
-  "g7.2xlarge",
-  "g7.48xlarge",
-  "g7.4xlarge",
-  "g7.8xlarge",
-  "g7.metal",
-  "g7e.12xlarge",
-  "g7e.24xlarge",
-  "g7e.2xlarge",
-  "g7e.48xlarge",
-  "g7e.4xlarge",
-  "g7e.8xlarge",
-  "gr6.4xlarge",
-  "gr6.8xlarge",
-  "gr6f.4xlarge",
-  "inf1.24xlarge",
-  "inf1.2xlarge",
-  "inf1.6xlarge",
-  "inf1.xlarge",
-  "inf2.24xlarge",
-  "inf2.48xlarge",
-  "inf2.8xlarge",
-  "inf2.xlarge",
-  "p3dn.24xlarge",
-  "p4d.24xlarge",
-  "p4de.24xlarge",
-  "p5.48xlarge",
-  "p5.4xlarge",
-  "p5e.48xlarge",
-  "p5en.48xlarge",
-  "p6-b200.48xlarge",
-  "p6-b300.48xlarge",
-  "p7-rubin.48xlarge",
-  "trn1.2xlarge",
-  "trn1.32xlarge",
-  "trn1n.32xlarge",
-  "trn2.3xlarge",
-  "trn2.48xlarge",
-  "trn3.48xlarge"
-]
-```
 
 Collection Regions reuse the poller's resolved `historical.enabled_regions or get_regions()`, then `additional_regions`.
 With the shipped `deployment_regions.regional = ["us-east-1"]` and empty historical Region lists, that is **us-east-1 only**.
@@ -195,22 +102,22 @@ All `GetCapacityManagerSupportabilityScores` calls go to the home-Region endpoin
 
 The cap is a trailing-hour ledger across every collection Region, so it counts earlier runs still inside the last 60 minutes as well as the new plan, and a plan that does not fit makes no calls.
 Planned calls per run are `1 + Regions x amounts x ceil(types / min(50, floor(100 / AZs)))`, where `AZs` is the number of Availability Zones per Region (at most 10).
-With the default 77 types, amounts `[1,4]`, and six-AZ Regions, one Region plans 11 calls, three plan 31, and four plan 41.
+With the default 81 types, amounts `[1,4]`, and six-AZ Regions, one Region plans 13 calls, three plan 37, and four plan 49.
 To succeed on every run, an hourly schedule needs a cap of about twice the planned calls, because the previous run can still be inside the trailing hour, and a 30-minute schedule needs about three times.
-One such Region therefore needs 22 hourly, two need 42, and four need 82.
+One such Region therefore needs 26 hourly, two need 50, and four need 98.
 The default cap of 40 covers one Region hourly; the maximum of 100 covers four, not more.
 Raise `max_calls_per_hour`, or collect fewer Regions, amounts, or types; a plan over the remaining budget is recorded as `scope_exceeds_budget`.
 
-For one Region, at the 77-type default x 6 AZs = 462 pairs and 5 scoring calls per amount:
+For one Region, at the 81-type default x 6 AZs = 486 pairs and 6 scoring calls per amount:
 
 | Amounts | Calls per successful run | Hourly schedule | 30-minute schedule |
 |---|---:|---|---|
-| `[1]` | 6 | Every run | Every run (at most 12 prior + 6 planned = 18 <= 40) |
-| `[1,4]` | 11 | Every run (11 prior + 11 planned = 22 <= 40) | Every run (22 prior + 11 planned = 33 <= 40) |
-| `[1,2,4,8]` at cap 50 | 21 | Every run (21 prior + 21 planned = 42 <= 50) | Does not fit: 42 prior + 21 planned = 63 > 50 |
-| `[1,2,4,8]` at cap 40 | 21 | Refused while a prior successful run remains in the trailing hour | Success only after enough prior attempts age out |
+| `[1]` | 7 | Every run | Every run (at most 14 prior + 7 planned = 21 <= 40) |
+| `[1,4]` | 13 | Every run (13 prior + 13 planned = 26 <= 40) | Every run (26 prior + 13 planned = 39 <= 40) |
+| `[1,2,4,8]` at cap 50 | 25 | Every run (25 prior + 25 planned = 50 <= 50) | Does not fit: 50 prior + 25 planned = 75 > 50 |
+| `[1,2,4,8]` at cap 40 | 25 | Refused while a prior successful run remains in the trailing hour | Success only after enough prior attempts age out |
 
-At cap 40, a successful four-amount run writes 21 ledger entries.
+At cap 40, a successful four-amount run writes 25 ledger entries.
 The next run within the hour is refused with zero Capacity Manager calls.
 A later run can succeed once enough entries pass the 60-minute cutoff.
 Configuration validation does not compare the poll interval with the cap.
@@ -218,10 +125,7 @@ Configuration validation does not compare the poll interval with the cap.
 For a 30-minute four-amount schedule at cap 40, successful runs are about 90 minutes apart.
 That leaves a 60-minute freshness window (`valid_until = observed_at + 2 * poll_interval_minutes`) and therefore a roughly 30-minute stale interval.
 At a 60-minute schedule the success interval and the 120-minute freshness window are both 120 minutes, leaving no scheduling-jitter margin.
-Cap 50 does not make the four-amount case safe at 30 minutes: 42 prior + 21 planned = 63 > 50.
-
-The 81-type opt-in uses 6 scoring calls per amount: `[1]` is 7 calls, `[1,4]` is 13, and four amounts are 25.
-The cost table below includes it.
+Cap 50 does not make the four-amount case safe at 30 minutes: 50 prior + 25 planned = 75 > 50.
 
 ## Collection examples
 
@@ -233,7 +137,12 @@ For a Region with `AZs` Availability Zones, one scoring request can contain:
 
 The limit is 100 type/AZ combinations per request, with a separate maximum of 50 types.
 
-A scoring request is a cross-product: every instance type in the request is scored in every selected AZ of the Region. A request therefore fits 33 types with 3 AZs, 25 types with 4 AZs and 16 types with 6 AZs. More AZs do not require a smaller configured list. The collector splits the list into more scoring requests, so an unchanged list costs more calls in a Region with more AZs. The full 81-type list needs 3 scoring calls per amount in `us-east-2`, 4 in `us-west-2` and 6 in `us-east-1`. With `[1,4]` and the attributes call, a run that collects only one of these Regions makes 7, 9 or 13 calls respectively.
+A scoring request is a cross-product: every instance type in the request is scored in every selected AZ of the Region.
+A request therefore fits 33 types with 3 AZs, 25 types with 4 AZs and 16 types with 6 AZs.
+More AZs do not require a smaller configured list.
+The collector splits the list into more scoring requests, so an unchanged list costs more calls in a Region with more AZs.
+The full 81-type list needs 3 scoring calls per amount in `us-east-2`, 4 in `us-west-2` and 6 in `us-east-1`.
+With `[1,4]` and the attributes call, a run that collects only one of these Regions makes 7, 9 or 13 calls respectively.
 
 For several Regions, add their scoring calls together and add one attributes call per run:
 
@@ -333,12 +242,12 @@ Its `enabled` value stays `true` when `cdk.json` is absent or unreadable because
 
 ## Cost model at the pinned scope
 
-Assumptions: one Region, six standard available AZs, 16 instance types per scoring request, 720 successful hourly runs/month (1,440 for a 30-minute schedule), 168 successful hourly runs (336 for 30-minute) in seven days, and $1.25 per million DynamoDB writes.
+Assumptions: one Region, six standard available AZs, 16 instance types per scoring request, 720 successful hourly runs/month (1,440 for a 30-minute schedule), 2,160 successful hourly runs (4,320 for 30-minute) in 90 days, and $1.25 per million DynamoDB writes.
 For `N` types and `M` amounts:
 
 - scoring calls = `M * ceil(N/16)`; total Capacity Manager calls add one attributes call;
 - data writes/run = `2*N*M`; metadata writes/run = calls + 2 (lock, one ledger write per attempted call including attributes, and the final status/pointer write);
-- retained data items = data writes/run times successful runs in seven days; status is additional, and lock/ledger items are short-lived;
+- retained data items = data writes/run times successful runs in 90 days; status is additional, and lock/ledger items are short-lived;
 - AZ count changes calls but not data writes.
   Refused runs make no Capacity Manager calls and write only lock/status metadata.
 
@@ -346,27 +255,26 @@ For `N` types and `M` amounts:
 
 | Example | Calls/run | Data writes/run | Metadata writes/run | Total writes/run | Trailing-hour check |
 |---|---:|---:|---:|---:|---|
-| **Default:** 77 types, `[1,4]`, hourly, cap 40 | 11 | 308 | 13 | **321** | 11 prior + 11 planned = 22 <= 40. At 30 minutes, 22 + 11 = 33 <= 40 |
-| **81-type opt-in:** `[1,4]`, hourly, cap 40 | 13 | 324 | 15 | **339** | 13 + 13 = 26 <= 40. At 30 minutes, 26 + 13 = 39 <= 40 |
-| **Single amount faster poll:** 77 types, `[1]`, every 30 min, cap 40 | 6 | 154 | 8 | **162** | At most 12 prior + 6 planned = 18 <= 40 |
-| **Four amounts:** 77 types, `[1,2,4,8]`, hourly, cap 50 | 21 | 616 | 23 | **639** | 21 prior + 21 planned = 42 <= 50. At cap 40 it alternates success and zero-call refusal |
+| **Default:** 81 types, `[1,4]`, hourly, cap 40 | 13 | 324 | 15 | **339** | 13 prior + 13 planned = 26 <= 40. At 30 minutes, 26 + 13 = 39 <= 40 |
+| **Single amount faster poll:** 81 types, `[1]`, every 30 min, cap 40 | 7 | 162 | 9 | **171** | At most 14 prior + 7 planned = 21 <= 40 |
+| **Four amounts:** 81 types, `[1,2,4,8]`, hourly, cap 50 | 25 | 648 | 27 | **675** | 25 prior + 25 planned = 50 <= 50. At cap 40 it alternates success and zero-call refusal |
 
 ### Retention and monthly cost
 
-| Example | Retained data items, 7 days | Writes/month | Approx. write cost/month |
+| Example | Retained data items, 90 days | Writes/month | Approx. write cost/month |
 |---|---:|---:|---:|
-| **Default:** 77 types, `[1,4]`, hourly | **51,744** | **231,120** | **$0.289** |
-| **81-type opt-in:** `[1,4]`, hourly | **54,432** | **244,080** | **$0.305** |
-| **Single amount faster poll:** 77 types, `[1]`, every 30 min | **51,744** (336 runs) | **233,280** | **$0.292** |
-| **Four amounts:** 77 types, `[1,2,4,8]`, hourly | **103,488** | **460,080** | **$0.575** |
+| **Default:** 81 types, `[1,4]`, hourly | **699,840** | **244,080** | **$0.305** |
+| **Single amount faster poll:** 81 types, `[1]`, every 30 min | **699,840** (4,320 runs) | **246,240** | **$0.308** |
+| **Four amounts:** 81 types, `[1,2,4,8]`, hourly | **1,399,680** | **486,000** | **$0.608** |
 
-The single-amount 30-minute example stores the same 51,744 data items as the hourly `[1,4]` default but writes slightly more per month because attributes and ledger metadata run twice as often.
+The single-amount 30-minute example stores the same 699,840 data items as the hourly `[1,4]` default but writes slightly more per month because attributes and ledger metadata run twice as often.
 It refreshes a 60-minute freshness window every 30 minutes.
+The cost column counts writes only; DynamoDB storage of the retained items is billed separately and is not estimated here.
 
 `max_calls_per_hour` is a refusal ceiling, not a target.
-At the 77-type four-amount example the scheduled collector still makes only 21 calls/hour with cap 50; the higher cap only stops the local ledger refusing the next run.
+At the 81-type four-amount example the scheduled collector still makes only 25 calls/hour with cap 50; the higher cap only stops the local ledger refusing the next run.
 The service quota remains 100 account queries/hour (10,000 organization queries/hour), and console users, other tools, and other GCO deployments are invisible to the local ledger.
-Cap 50 does not make four amounts safe at 30 minutes: 42 prior + 21 planned = 63 > 50.
+Cap 50 does not make four amounts safe at 30 minutes: 50 prior + 25 planned = 75 > 50.
 
 Lambda, EventBridge, SQS DLQ, and log request costs are expected to be negligible.
 The meaningful costs are DynamoDB writes and the shared account query quota.

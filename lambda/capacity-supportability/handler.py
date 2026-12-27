@@ -311,7 +311,7 @@ def _config_from_env() -> dict[str, Any]:
         "amounts": [int(value) for value in _env("AMOUNTS", "1,4").split(",") if value.strip()],
         "max_calls_per_hour": _env_int("MAX_CALLS_PER_HOUR", 40),
         "poll_interval_minutes": _env_int("POLL_INTERVAL_MINUTES", 60),
-        "retention_days": _env_int("RETENTION_DAYS", 7),
+        "retention_days": _env_int("RETENTION_DAYS", 90),
     }
 
 

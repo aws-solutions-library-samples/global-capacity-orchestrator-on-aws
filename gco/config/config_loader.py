@@ -286,6 +286,10 @@ SUPPORTABILITY_DEFAULTS: dict[str, Any] = {
         "gr6.4xlarge",
         "gr6.8xlarge",
         "gr6f.4xlarge",
+        "inf1.24xlarge",
+        "inf1.2xlarge",
+        "inf1.6xlarge",
+        "inf1.xlarge",
         "inf2.24xlarge",
         "inf2.48xlarge",
         "inf2.8xlarge",
@@ -308,7 +312,7 @@ SUPPORTABILITY_DEFAULTS: dict[str, Any] = {
         "trn3.48xlarge",
     ],
     "max_calls_per_hour": 40,
-    "retention_days": 7,
+    "retention_days": 90,
 }
 SUPPORTABILITY_KEYS = frozenset(SUPPORTABILITY_DEFAULTS)
 
