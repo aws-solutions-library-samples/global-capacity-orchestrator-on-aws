@@ -24,6 +24,12 @@ from ..capacity.data_locality import (
     parse_s3_uri,
     resolve_data_inputs,
 )
+from ..capacity.data_movement import (
+    REFUSAL_PREFIX,
+    VIABLE,
+    MovementPolicy,
+    load_movement_policy,
+)
 from ..capacity.history import METRIC_FIELDS
 from ..capacity.multi_region import NO_GPU_NODES_REASON
 from ..capacity.stay_or_move import AFTER_JOB_CHOICES, AFTER_JOB_KEEP
@@ -436,6 +442,8 @@ def capacity_status(config: Any, region: Any, all_regions: Any) -> None:
             capacity = checker.get_region_capacity(region)
             formatter.print(capacity)
         else:
+            # Read before anything is printed: a broken block fails the command.
+            movement_policy = load_movement_policy()
             capacities = checker.get_all_regions_capacity()
             failures = checker.region_errors
 
@@ -473,6 +481,7 @@ def capacity_status(config: Any, region: Any, all_regions: Any) -> None:
                 formatter.print_info(f"Recommended region: {best.region} (lowest score = best)")
             else:
                 formatter.print(capacities)
+            _note_unchecked(movement_policy)
 
     except GCOError:
         raise
@@ -488,6 +497,44 @@ def _gpu_cell(utilization: float, total_gpus: int | None, *, measured: bool = Tr
     if not measured:
         return "-"
     return "none" if total_gpus == 0 else f"{utilization:.0f}%"
+
+
+def _note_unchecked(movement_policy: MovementPolicy | None) -> None:
+    """Say on stderr that a configured data movement check does not cover this command."""
+    if movement_policy is not None:
+        click.echo(
+            f"ℹ advisory data movement check ({movement_policy.source}) not applied: "
+            "this command names no input data",
+            err=True,
+        )
+
+
+def movement_findings(recommendation: dict[str, Any]) -> list[str]:
+    """One line for each Region the data may not move to, or where that is unknown."""
+    summary = recommendation.get("data_movement")
+    if not summary:
+        return []
+    return [
+        f"{item['region']}: {item['answer']} ({item['reason']})"
+        for item in summary["regions"]
+        if item["answer"] != VIABLE
+    ]
+
+
+def movement_lines(recommendation: dict[str, Any]) -> list[str]:
+    """What the data movement check read and answered; empty unless it applied."""
+    summary = recommendation.get("data_movement")
+    if not summary or not summary["applied"]:
+        return []
+    lines = [f"Data movement check (advisory, from {summary['config']})"]
+    for item in summary["inputs"]:
+        found = item["problem"] or f"classification {item['classification']!r}"
+        lines.append(f"  {item['uri']}: {found}")
+    viable = [item["region"] for item in summary["regions"] if item["answer"] == VIABLE]
+    if viable:
+        lines.append(f"  viable: {', '.join(viable)}")
+    lines.extend(f"  {line}" for line in movement_findings(recommendation))
+    return lines
 
 
 def _ranked_region_line(backend: str, entry: dict[str, Any]) -> str:
@@ -753,6 +800,13 @@ def recommend_region(
     the AWS Price List; what cannot be read is reported, not guessed.
     --backend hyperpod and pcs report the numbers without reordering.
 
+    With the cdk.json data_movement_check enabled, each Region is checked
+    against the classification tag on every input's bucket: viable, may not
+    move, or unknown. Only Regions the data may not move to are left out, and
+    the command fails when that leaves none; unknown Regions are ranked and
+    labelled. This advises: GCO does not prevent data movement, and does not
+    read the policies that do.
+
     \b
     Examples:
         gco capacity recommend-region
@@ -786,17 +840,21 @@ def recommend_region(
         if config.output_format == "table":
             formatter.print_success(f"Recommended region: {recommendation['region']}")
             formatter.print_info(f"Reason: {recommendation['reason']}")
-            data_lines = data_locality_lines(recommendation)
-            if data_lines:
-                print()
-                print("\n".join(data_lines))
+            for lines in (
+                movement_lines(recommendation),
+                data_locality_lines(recommendation),
+            ):
+                if lines:
+                    print()
+                    print("\n".join(lines))
 
             if config.verbose:
                 print("\nAll regions ranked:")
                 for r in recommendation.get("all_regions", []):
                     print(_ranked_region_line(backend, r))
                 for r in recommendation.get("ineligible_regions", []):
-                    print(f"  {r['region']}: not eligible ({r['reason']})")
+                    if not r["reason"].startswith(REFUSAL_PREFIX):  # listed above
+                        print(f"  {r['region']}: not eligible ({r['reason']})")
         else:
             formatter.print(recommendation)
 
@@ -1199,6 +1257,7 @@ def ai_recommend(
             interactive_echo(line)
 
     try:
+        _note_unchecked(load_movement_policy())
         advisor = get_bedrock_capacity_advisor(
             config, model_id=model, bedrock_region=bedrock_region
         )
@@ -1365,6 +1424,11 @@ def stay_or_move(
     wait and price from its earliest Capacity Block), it recommends the
     cheaper option. What cannot be read is reported, not guessed.
 
+    With the cdk.json data_movement_check enabled (advisory), a Region the
+    data may not move to, by the classification tag of an input's bucket, is
+    not compared and is listed. A Region where that is unknown is compared and
+    labelled. A Region holding the data is always compared.
+
     \b
     Examples:
         gco capacity stay-or-move --data s3://my-training-data/tokens/ -i p5.48xlarge
@@ -1395,10 +1459,21 @@ def stay_or_move(
     try:
         inputs = data_inputs(config, data_uris, dataset_names, data_size_gb)
         compared = list(regions) or _default_capacity_regions(config)
+        movement_policy = load_movement_policy()
+        check = None
+        if movement_policy is not None:
+            check = movement_policy.check(inputs, config=config)
+            compared = check.candidates(list(dict.fromkeys([*data_regions(inputs), *compared])))
+        refused = [] if check is None else check.refused()
+        left_out = {entry["region"] for entry in refused}
         checker = get_capacity_checker(config) if instance_type else None
         search = None
         if checker is not None and capacity_blocks:
-            searched = list(dict.fromkeys([*data_regions(inputs), *compared]))
+            searched = [
+                region
+                for region in dict.fromkeys([*data_regions(inputs), *compared])
+                if region not in left_out
+            ]
             search = search_capacity_blocks(
                 checker.find_capacity_blocks,
                 str(instance_type),
@@ -1420,6 +1495,7 @@ def stay_or_move(
             transfer_prices=TransferPriceList(),
             storage_prices=StoragePriceList(),
             hourly_price=None if checker is None else checker.get_on_demand_price,
+            ineligible_regions=refused,
         )
     except GCOError:
         raise
@@ -1430,8 +1506,19 @@ def stay_or_move(
 
     if config.output_format == "table":
         print("\n".join(report_lines(plan)))
+        if check is not None:
+            for option in plan.options:
+                found = check.answer(option.region)
+                if found.answer != VIABLE:
+                    print(f"Data movement to {found.region}: {found.answer} ({found.reason})")
+            print(f"Note: {check.summary()}")
     else:
-        formatter.print(plan.to_dict())
+        document = plan.to_dict()
+        if check is not None:
+            for option in document["options"]:
+                option["data_movement"] = check.answer(option["region"]).to_dict()
+            document["data_movement"] = check.to_dict()
+        formatter.print(document)
 
 
 def _print_reservation_errors(errors: list[dict[str, Any]]) -> None:

@@ -1263,6 +1263,11 @@ gco capacity recommend-region -i p5.48xlarge --data s3://my-training-data/tokens
 gco capacity recommend-region --dataset imagenet --data-size-gb 150 --data-weight 0.5
 ```
 
+With [`data_movement_check`](CUSTOMIZATION.md#data-movement-check) enabled in cdk.json, each Region is also answered `viable`, `may not move` or `unknown` for the input data, by the classification tag on its bucket.
+Only `may not move` Regions are left out of the ranking; `unknown` ones are labelled.
+The answers print under `Data movement check`, and JSON output carries them under `data_movement`.
+It advises and does not prevent data movement.
+
 #### `gco capacity stay-or-move`
 
 Compare waiting for capacity where a job's data is with moving the data to a Region that has capacity.
@@ -1328,6 +1333,8 @@ gco capacity stay-or-move --dataset imagenet --data-size-gb 150000 --wait-days 1
 gco capacity stay-or-move --data s3://my-training-data/ -i p5 --capacity-blocks --delay-cost-per-day 500
 gco capacity stay-or-move --data s3://my-raw-data/ --after-job archive --wait-days 20
 ```
+
+With [`data_movement_check`](CUSTOMIZATION.md#data-movement-check) enabled, a Region the data may not move to is not compared and prints as `Not compared` (`ineligible_regions` in JSON). A Region where that is unknown is compared and labelled. The check advises and does not prevent data movement.
 
 #### `gco capacity ai-recommend`
 

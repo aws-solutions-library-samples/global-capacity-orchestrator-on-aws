@@ -28,6 +28,7 @@ from .capacity_cmd import (
     data_option,
     data_size_option,
     dataset_option,
+    movement_findings,
 )
 from .queue_cmd import (
     allow_local_zones_option,
@@ -197,6 +198,8 @@ def select_region_by_capacity(
     )
     region = str(recommendation["region"])
     formatter.print_info(f"Selected region: {region} ({recommendation['reason']})")
+    for line in movement_findings(recommendation):
+        formatter.print_warning(f"Data movement, {line}")
     for note in recommendation.get("data_locality", {}).get("notes", []):
         formatter.print_warning(f"Input data: {note}")
     return region

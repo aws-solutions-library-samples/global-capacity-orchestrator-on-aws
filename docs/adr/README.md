@@ -90,3 +90,4 @@ it built this way?" questions can be answered from the decision log:
 | [0006](0006-runai-read-only-capacity-source.md) | [NVIDIA Run:ai](https://run-ai-docs.nvidia.com/) as a read-only capacity source | Accepted |
 | [0007](0007-workspaces-applications-cli-only.md) | [Amazon WorkSpaces Applications](https://docs.aws.amazon.com/appstream2/latest/developerguide/what-is-appstream.html) as a CLI-only capacity reader and session issuer | Accepted |
 | [0008](0008-capacity-provider-interface.md) | A provider interface for read-only capacity sources | Accepted |
+| [0009](0009-advisory-data-movement-check.md) | An advisory check of where input data may move | Proposed |

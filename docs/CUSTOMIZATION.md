@@ -60,6 +60,7 @@ This guide shows you how to customize Global Capacity Orchestrator (GCO) for you
   - [Lambda Configuration](#lambda-configuration)
 - [Workload CloudWatch Metrics](#workload-cloudwatch-metrics)
 - [CloudWatch Logs Retention](#cloudwatch-logs-retention)
+- [Data Movement Check](#data-movement-check)
 - [Helm Chart Configuration](#helm-chart-configuration)
   - [Get Volcano's docker.io images off the rate-limited path (ECR mirror)](#get-volcanos-dockerio-images-off-the-rate-limited-path-ecr-mirror)
 - [ECR Image Replication](#ecr-image-replication)
@@ -1707,6 +1708,90 @@ To give them one, for example the period of `cloudwatch_logs.retention_days`, ru
 aws logs put-retention-policy --region <region> --log-group-name aws/spans --retention-in-days 30
 aws logs put-retention-policy --region <region> --log-group-name /aws/application-signals/data --retention-in-days 30
 ```
+
+## Data Movement Check
+
+`data_movement_check` in cdk.json makes `gco capacity` say, for a job with `--data` or `--dataset` inputs, which Regions the data may move to. Use it to narrow the capacity ranking to Regions you could move the data to.
+
+**It is a check that advises. It does not prevent data movement.** Enforcement lives elsewhere ([below](#what-can-enforce-it)); GCO neither creates nor reads those mechanisms, so keep this block in step with them yourself. It is off by default.
+
+```json
+"data_movement_check": {
+  "enabled": true,
+  "tag_key": "gco:classification",
+  "classifications": {
+    "open":    {"allowed_regions": ["us-east-1", "eu-west-1", "eu-central-1"]},
+    "eu-only": {"allowed_regions": ["eu-west-1", "eu-central-1"]},
+    "us-only": {"allowed_regions": ["us-east-1", "us-west-2"]}
+  }
+}
+```
+
+- `tag_key`: the S3 **bucket** tag that classifies the data in the bucket; `gco:classification` by default. Set it to the tag your enforcement policy keys on.
+- `classifications`: your tag values, each with the Regions that data may move to. Values match exactly, case included. There is no wildcard and no built-in list: a Region code prefix is not a jurisdiction (`eu-west-2` is in the United Kingdom, `eu-central-2` in Switzerland).
+  A label can be as narrow as one Region, for data that must stay in one country. Take each label's Region list from what the data's own approval names, which can be one Region or Regions in several countries.
+
+Each Region gets one of three answers:
+
+| Answer | When | Ranking |
+|--------|------|---------|
+| `viable` | The input is already in the Region, or its classification allows the move | Ranked |
+| `may not move` | The classification was read, is listed, and does not allow the Region | Left out, with the reason |
+| `unknown` | No tag, an unreadable tag, a value the block does not list, or a `--dataset` whose copy manifests cannot be read, record no S3 source or disagree | Ranked, labelled with the reason |
+
+With several inputs a Region is `may not move` if any input says so, else `unknown` if any input is unknown, else `viable`. The command fails only when every candidate Region is `may not move`. A malformed block, a block name close to the real one (such as `data_movement`), or a cdk.json that cannot be parsed, is an error. An unrelated name cannot be recognised and reads as no block.
+
+A `--data` input is in its bucket's Region. A `--dataset` input is in the Regions holding a complete copy, and takes the classification of the bucket it was copied from (the `source` each copy's manifest records), not of the persistent buckets holding the copies. Object tags and prefixes are not read: the bucket's tag speaks for every object in it.
+
+### Where it applies
+
+`gco capacity recommend-region` (all three backends), `--auto-region` with `--data` or `--dataset` on `jobs submit-sqs`, `dag run` and `templates run`, and `gco capacity stay-or-move`.
+
+It does not apply, and the Region is not checked, when:
+
+- no `--data` or `--dataset` is named (the output says so), including `gco slurm submit --auto-region` and the dashboard;
+- you name the Region (`--region`), or the request goes to the default Region or through Global Accelerator;
+- the Region comes from `gco capacity status` or `ai-recommend`, which name no input data (both say so);
+- the CLI runs where it finds no cdk.json, so it sees no block;
+- work is submitted with `kubectl` or the APIs.
+
+Its limits:
+
+- It answers which Regions, not who. A rule about who may access the data, such as by citizenship, is outside it.
+- It answers which Regions, not which services. An approval that covers only some AWS services in a Region is outside it.
+- It looks at where the input data sits, not at where GCO sends or keeps things about the job. In a multi-Region deployment, API requests on the global route, manifests included, pass through the API Gateway Region and an edge location (regional API mode avoids both),
+  and the global job queue stores the manifest of each job submitted to it in the global Region ([Workloads That Must Stay in One Region](CONCEPTS.md#workloads-that-must-stay-in-one-region)).
+- The check and the job run on the caller's credentials, which belong to one [partition](PARTITIONS.md).
+  Neither can read a bucket in another one, such as AWS GovCloud (US) or the AWS European Sovereign Cloud (which [needs its own account](https://www.aws.eu/faq/)), so `recommend-region` and `--auto-region` answer `unknown` for such an input, and `stay-or-move` refuses it, as it does any bucket whose Region it cannot read.
+  In AWS GovCloud (US), [bucket names are also separate and S3 cannot copy directly across](https://docs.aws.amazon.com/govcloud-us/latest/UserGuide/govcloud-s3.html).
+- It decides by Region. A rule narrower than a Region, such as data that must stay in one country served by a Local Zone, is outside it.
+- Only inputs are checked, not where a job writes results, although derived data usually carries the same restriction as its input.
+- Tags and bucket names are metadata, and the [GovCloud S3 page](https://docs.aws.amazon.com/govcloud-us/latest/UserGuide/govcloud-s3.html) lists both as places that must not hold export-controlled data. Use a label as the tag value, never the sensitive content.
+
+### Permissions
+
+The caller needs `s3:GetBucketTagging` on each input bucket (and, for `--dataset`, `s3:GetObject` on the persistent buckets' dataset manifests).
+A bucket in another account also needs its bucket policy to allow the read.
+Without permission the answer is `unknown`.
+The [MCP server role](#mcp-server-role) has neither permission on your data buckets, so under it every Region the data is not already in reads `unknown`; no role GCO deploys is given more access for this check.
+
+### What can enforce it
+
+Choose and operate these yourself. They work differently, and several are needed to cover both API calls and reads from another Region.
+
+The usual pattern puts restricted data in dedicated accounts in one organizational unit under a Region deny,
+which Control Tower ships for the [landing zone](https://docs.aws.amazon.com/controltower/latest/userguide/region-deny.html) and for one [OU (`CT.MULTISERVICE.PV.1`)](https://docs.aws.amazon.com/controltower/latest/controlreference/ou-region-deny.html), whose `AllowedRegions` is the same kind of list as `allowed_regions`.
+That restriction belongs to the account, so a bucket there carries no tag for it: tag those buckets, or the check answers `unknown`.
+Such OU controls fit the accounts that hold the data, not the one a multi-Region GCO deploys into: [disallowing cross-region networking](https://docs.aws.amazon.com/controltower/latest/controlreference/data-residency-preventive-controls.html) denies creating or updating a Global Accelerator, which GCO's global stack does, and VPC and transit gateway peering even within one Region.
+
+| Mechanism | What it does |
+|-----------|--------------|
+| Region-deny [service control policy](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_scps.html) on [`aws:RequestedRegion`](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_examples_aws_deny-requested-region.html), or [Control Tower data residency controls](https://docs.aws.amazon.com/controltower/latest/controlreference/data-residency-controls.html) | Denies your principals' requests to other Regions' endpoints. It [controls the endpoint called, not the effect](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html#condition-keys-requestedregion): replication set up in an allowed Region still reaches others, so deny `s3:PutReplicationConfiguration` too, and limit bucket creation with `s3:LocationConstraint`. A read is a request to the bucket's Region, wherever the caller runs |
+| SCP or [resource control policy](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_rcps.html) keyed on the bucket's tag with [`aws:ResourceTag/<key>`](https://docs.aws.amazon.com/AmazonS3/latest/userguide/buckets-tagging.html) | Applies a rule to every bucket carrying the classification. S3 evaluates the tag only on buckets with [ABAC enabled](https://docs.aws.amazon.com/AmazonS3/latest/userguide/buckets-tagging-enable-abac.html); there `TagResource` and `UntagResource` replace `PutBucketTagging` and `DeleteBucketTagging`; `GetBucketTagging`, which this check calls, keeps working |
+| Bucket policy or RCP on [`aws:SourceVpcArn`](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html#condition-keys-sourcevpcarn) or [`aws:SourceVpce`](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html#condition-keys-sourcevpce) | The [data perimeter](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_data-perimeters.html) objective "your resources can only be accessed from expected networks" (a bucket policy where RCPs do not reach). With only allowed-Region VPCs expected, this is what stops compute in another Region reading the bucket, which a Region deny on the data's account does not |
+| [Organizations tag policy](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_tag-policies.html) | Standardizes tag keys and values, which matters because the check matches values exactly, case included. It does not evaluate untagged resources |
+| [KMS key policy](https://docs.aws.amazon.com/kms/latest/developerguide/key-policies.html) | Limits who can decrypt SSE-KMS objects |
+| [Control Tower detective controls](https://docs.aws.amazon.com/controltower/latest/controlreference/data-residency-detective-controls.html) | **Detection only:** reports public access and internet exposure, such as EBS snapshots any account can restore or instances with public IP addresses; prevents nothing and does not check which Region data is in |
 
 ## Helm Chart Configuration
 
