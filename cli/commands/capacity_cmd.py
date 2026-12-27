@@ -2982,6 +2982,11 @@ def _supportability_state_lines(document: Mapping[str, Any]) -> list[str]:
     lines = [f"Supportability state: {state}"]
     if collector.get("reason"):
         lines.append(f"Collector reason: {collector['reason']}")
+    if collector.get("discovery_errors"):
+        failed = ", ".join(
+            f"{name} ({code})" for name, code in sorted(collector["discovery_errors"].items())
+        )
+        lines.append(f"Region discovery failed: {failed}")
     if (
         collector.get("planned_calls") is not None
         and collector.get("max_calls_per_hour") is not None

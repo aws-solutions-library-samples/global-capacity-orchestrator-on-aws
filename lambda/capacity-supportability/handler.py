@@ -3,13 +3,16 @@
 This Lambda is self-contained: it has no import path into the GCO CLI.  It
 collects exact-amount On-Demand pair scores, writes successful observations,
 and advances a complete-snapshot pointer only after every planned call and
-write succeeds.  Readers never call Capacity Manager.
+write succeeds.  A Region whose Availability Zone discovery fails does not stop
+collection elsewhere, but that run fails and leaves the pointer unchanged.
+Readers never call Capacity Manager.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import uuid
 from collections.abc import Callable, Mapping
@@ -20,7 +23,7 @@ import boto3
 import botocore
 from boto3.dynamodb.conditions import Key
 from botocore.config import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 # <pyflowchart-code-diagram> BEGIN - auto-inserted, do not edit
 # Flowchart(s) generated from this file:
@@ -29,6 +32,8 @@ from botocore.exceptions import ClientError
 # After changing one of these functions, run ``python diagrams/generate.py --code-only``.
 # <pyflowchart-code-diagram> END
 
+
+logger = logging.getLogger(__name__)
 
 STATUS_PK = "_supportability-status"
 LEDGER_PK = "_supportability-ledger"
@@ -269,6 +274,34 @@ def _discover_azs(client: Any, region: str) -> tuple[list[str], str | None]:
     return az_ids, note
 
 
+def _discover_regions(
+    ec2_factory: Callable[[str], Any], regions: list[str]
+) -> tuple[dict[str, list[str]], dict[str, str], dict[str, str]]:
+    """Return AZ IDs, skip notes and discovery errors, each keyed by Region.
+
+    An AWS error in one Region is recorded and the other Regions are still read.
+    """
+    az_ids_by_region: dict[str, list[str]] = {}
+    skipped: dict[str, str] = {}
+    errors: dict[str, str] = {}
+    for region in regions:
+        try:
+            az_ids, note = _discover_azs(_normal_client(ec2_factory, region), region)
+        except (BotoCoreError, ClientError) as exc:
+            logger.warning("Availability Zone discovery failed in %s: %s", region, exc)
+            errors[region] = (
+                exc.response.get("Error", {}).get("Code", "Unknown")
+                if isinstance(exc, ClientError)
+                else type(exc).__name__
+            )
+            continue
+        if az_ids:
+            az_ids_by_region[region] = az_ids
+        if note:
+            skipped[region] = note
+    return az_ids_by_region, skipped, errors
+
+
 def _config_from_env() -> dict[str, Any]:
     return {
         "table": _env("CAPACITY_HISTORY_TABLE_NAME", "gco-capacity-history"),
@@ -328,11 +361,40 @@ def _set_failure(
         item["dormant_until"] = _iso(dormant_until)
     else:
         item.pop("dormant_until", None)
+    item.pop("discovery_errors", None)
     if extra:
         item.update(extra)
     item.update(_status_counters(table, config, now, calls_made))
     _write_status(table, item)
     return item
+
+
+def _discovery_failure(
+    table: Any,
+    now: datetime,
+    errors: Mapping[str, str],
+    run_id: str,
+    *,
+    config: Mapping[str, Any],
+    calls_made: int,
+    extra: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Fail the run, naming the Regions; the pointer stays and nothing goes dormant."""
+    _set_failure(
+        table,
+        now,
+        "region_discovery_failed",
+        status="failed",
+        config=config,
+        calls_made=calls_made,
+        extra={**(extra or {}), "discovery_errors": dict(errors)},
+    )
+    return {
+        "status": "failed",
+        "reason": "region_discovery_failed",
+        "discovery_errors": dict(errors),
+        "run_id": run_id,
+    }
 
 
 def _observation_item(
@@ -478,20 +540,23 @@ def run(
         )
         return {"status": "sdk_too_old", "run_id": run_id}
 
-    az_ids_by_region: dict[str, list[str]] = {}
-    skipped: dict[str, str] = {}
-    for region in config["regions"]:
-        az_ids, note = _discover_azs(_normal_client(ec2_factory, region), region)
-        if az_ids:
-            az_ids_by_region[region] = az_ids
-        if note:
-            skipped[region] = note
-
+    az_ids_by_region, skipped, discovery_errors = _discover_regions(ec2_factory, config["regions"])
     plan = build_plan(
         instance_types=config["instance_types"],
         az_ids_by_region=az_ids_by_region,
         amounts=config["amounts"],
     )
+    if discovery_errors and not plan["requests"]:
+        # Nothing to score: never publish an empty snapshot over a good one.
+        return _discovery_failure(
+            table,
+            now,
+            discovery_errors,
+            run_id,
+            config=config,
+            calls_made=0,
+            extra={"regions_skipped": skipped},
+        )
     attempts = _trailing_attempts(_read_ledger(table), clock())
     remaining = int(config["max_calls_per_hour"]) - len(attempts)
     if plan["planned_calls"] > remaining:
@@ -505,6 +570,7 @@ def run(
                 "planned_calls": plan["planned_calls"],
                 "plan_digest": plan["plan_digest"],
                 "regions_skipped": skipped,
+                "discovery_errors": discovery_errors,
                 "amounts": config["amounts"],
                 "collection_regions": config["regions"],
             },
@@ -535,6 +601,7 @@ def run(
             extra={
                 "planned_calls": plan["planned_calls"],
                 "organizations_access": organizations_access,
+                "discovery_errors": discovery_errors,
             },
         )
         return {"status": "not_enabled", "run_id": run_id}
@@ -606,6 +673,7 @@ def run(
             "calls_last_hour": len(_trailing_attempts(attempts, clock())),
             "plan_digest": plan["plan_digest"],
             "regions_skipped": skipped,
+            "discovery_errors": discovery_errors,
             "organizations_access": organizations_access,
             "response_partial_count": response_partial_count,
         }
@@ -620,6 +688,25 @@ def run(
             extra=extra,
         )
         return {"status": failure["status"], "run_id": run_id}
+
+    if discovery_errors:
+        # Healthy Regions' observations are written above; readers keep the
+        # last complete snapshot until every Region can be discovered again.
+        return _discovery_failure(
+            table,
+            now,
+            discovery_errors,
+            run_id,
+            config=config,
+            calls_made=run_calls,
+            extra={
+                "planned_calls": plan["planned_calls"],
+                "plan_digest": plan["plan_digest"],
+                "regions_skipped": skipped,
+                "organizations_access": organizations_access,
+                "response_partial_count": response_partial_count,
+            },
+        )
 
     snapshot_id = uuid.uuid4().hex
     for observation in observations:
@@ -660,6 +747,7 @@ def run(
         "regions_skipped": skipped,
         "response_partial_count": response_partial_count,
         "request_errors": [],
+        "discovery_errors": {},
         "amounts": config["amounts"],
         "collection_regions": config["regions"],
     }
@@ -778,12 +866,14 @@ def _recover(
 
     # The probe pair comes from the configured plan in the home Region, never a
     # hardcoded pair, so a recovered account is probed against what it collects.
-    probe_az: str | None = None
-    try:
-        probe_azs, _ = _discover_azs(home_client, str(config["home_region"]))
-        probe_az = probe_azs[0] if probe_azs else None
-    except ClientError as exc:
-        return _client_error_status(table, now, exc, "recovery", config=config, calls_made=0)
+    home_region = str(config["home_region"])
+    home_azs, _, discovery_errors = _discover_regions(ec2_factory, [home_region])
+    if discovery_errors:
+        return _discovery_failure(
+            table, now, discovery_errors, "recovery", config=config, calls_made=0
+        )
+    probe_azs = home_azs.get(home_region, [])
+    probe_az = probe_azs[0] if probe_azs else None
     probe_types = sorted(set(config["instance_types"]))
     calls_made = 0
     try:
@@ -809,13 +899,10 @@ def _recover(
             # built, keep the denial and its dormancy instead of clearing them.
             az_ids_by_region: dict[str, list[str]] = {}
             if config["regions"] and config["instance_types"] and config["amounts"]:
-                for region in config["regions"]:
-                    if region == config["home_region"]:
-                        az_ids = probe_azs
-                    else:
-                        az_ids, _ = _discover_azs(_normal_client(ec2_factory, region), region)
-                    if az_ids:
-                        az_ids_by_region[region] = az_ids
+                # The home Region has no AZ to add: with one, and configured types,
+                # the probe above would have run.
+                others = [region for region in config["regions"] if region != home_region]
+                az_ids_by_region, _, discovery_errors = _discover_regions(ec2_factory, others)
             plan = build_plan(
                 instance_types=config["instance_types"],
                 az_ids_by_region=az_ids_by_region,
@@ -832,6 +919,15 @@ def _recover(
                     dormant_until=now + timedelta(hours=24),
                 )
                 return {"status": str(state)}
+            if discovery_errors:
+                return _discovery_failure(
+                    table,
+                    now,
+                    discovery_errors,
+                    "recovery",
+                    config=config,
+                    calls_made=calls_made,
+                )
     except ClientError as exc:
         if exc.response.get("Error", {}).get("Code") != "DryRunOperation":
             return _client_error_status(

@@ -635,3 +635,47 @@ def test_check_without_enrichment_json_stdout_is_byte_identical(mock_get_store):
     assert result.stdout == json.dumps(estimates, indent=2, allow_nan=False) + "\n"
     assert result.stderr == ""
     mock_get_store.assert_not_called()
+
+
+@pytest.mark.parametrize("output", ["table", "json"])
+@patch("cli.capacity.supportability.get_capacity_supportability_store")
+def test_check_enrich_supportability_read_error_does_not_fail_check(mock_get_store, output):
+    checker = MagicMock()
+    checker.estimate_capacity.return_value = []
+    store = MagicMock()
+    store.current_document.side_effect = client_error("InternalServerError", message="boom")
+    mock_get_store.return_value = store
+
+    with patch("cli.commands.capacity_cmd.get_capacity_checker", return_value=checker):
+        result = CliRunner().invoke(
+            cli,
+            [
+                *("-o", output, "capacity", "check", "-i", "g5.xlarge", "-r", "us-east-1"),
+                "--enrich-supportability",
+            ],
+        )
+
+    assert result.exit_code == 0, result.output
+    assert "Supportability enrichment unavailable" in result.stderr
+    assert "boom" in result.stderr
+    if output == "json":
+        assert json.loads(result.stdout)["supportability"]["state"] == "read_unavailable"
+    else:
+        assert "Supportability state" not in result.stdout
+
+
+@patch("cli.capacity.supportability.get_capacity_supportability_store")
+def test_table_names_the_regions_whose_discovery_failed(mock_get_store):
+    store = MagicMock()
+    store.current_document.return_value = _document(
+        state="failed",
+        collector={"status": "failed", "discovery_errors": {"us-west-2": "AuthFailure"}},
+    )
+    mock_get_store.return_value = store
+
+    result = CliRunner().invoke(
+        cli, ["capacity", "supportability", "-i", "g5.xlarge", "-r", "us-east-1"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Region discovery failed: us-west-2 (AuthFailure)" in result.output

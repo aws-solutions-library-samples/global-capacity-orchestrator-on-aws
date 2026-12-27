@@ -88,7 +88,11 @@ REMEDIATION: dict[str, str] = {
         "Narrow amounts, Regions or instance types, or raise max_calls_per_hour."
     ),
     "duplicate_delivery": "Another collector run held the lock; no call was made.",
-    "failed": "The collector raised an error; see its logs and dead-letter queue.",
+    "failed": (
+        "The collector run failed; see its logs, and its dead-letter queue if it raised. "
+        "After a Region discovery failure the last complete snapshot is kept until every "
+        "collection Region can be discovered."
+    ),
 }
 
 
@@ -473,6 +477,7 @@ _COLLECTOR_KEYS = (
     "calls_last_hour",
     "max_calls_per_hour",
     "dormant_until",
+    "discovery_errors",
 )
 
 

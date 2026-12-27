@@ -6,9 +6,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, EndpointConnectionError
 
 from gco.config.config_loader import SUPPORTABILITY_DEFAULTS
+from tests._aws import client_error
 from tests._lambda_imports import load_lambda_module
 
 SUPPORTABILITY_77 = SUPPORTABILITY_DEFAULTS["instance_types"]
@@ -687,7 +688,7 @@ def _ledger(table) -> list[datetime]:
     return [datetime.fromisoformat(value) for value in raw]
 
 
-class TestReviewFixes:
+class TestCallAccountingAndRecovery:
     def test_all_score_calls_use_the_home_region_client(self, collector, monkeypatch):
         monkeypatch.setenv("COLLECTION_REGIONS", "us-east-1,us-west-2")
         clients: dict[str, FakeEc2] = {}
@@ -903,7 +904,7 @@ class TestReviewFixes:
         assert _run(collector, table, client, now)["status"] == "recovered"
         assert [kind for kind, _ in client.calls] == ["attributes"]
 
-    def test_recovery_az_discovery_error_is_classified(self, collector):
+    def test_recovery_az_discovery_error_fails_without_dormancy(self, collector):
         now = datetime(2026, 1, 2, tzinfo=UTC)
         table = FakeDynamoTable(
             [
@@ -921,10 +922,15 @@ class TestReviewFixes:
             raise ClientError({"Error": {"Code": "Throttling", "Message": "x"}}, "Describe")
 
         client.describe_availability_zones = boom
-        assert _run(collector, table, client, now)["status"] == "throttled"
+        result = _run(collector, table, client, now)
+        assert result["discovery_errors"] == {"us-east-2": "Throttling"}
+        item = table.items[("_supportability-status", "latest")]
+        assert item["status"] == "failed"
+        assert "dormant_until" not in item
+        assert client.calls == []
 
 
-class TestRound2Residuals:
+class TestStatusCountersAndCadence:
     """Status counters, recovery proof, and cadence controls."""
 
     def _succeed_once(self, collector, table, start, client=None):
@@ -1119,7 +1125,7 @@ class TestRound2Residuals:
         assert status["calls_last_hour"] == 2
         assert status["max_calls_per_hour"] == 40
 
-    def test_r1_four_amount_cap_40_sixty_thirty_sequence(self, collector, monkeypatch):
+    def test_four_amount_cap_40_sixty_thirty_sequence(self, collector, monkeypatch):
         monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(f"type{i}" for i in range(81)))
         monkeypatch.setenv("AMOUNTS", "1,2,4,8")
         monkeypatch.setenv("MAX_CALLS_PER_HOUR", "40")
@@ -1149,7 +1155,7 @@ class TestRound2Residuals:
         assert first["calls_made"] == 0  # last run was a zero-call refusal
         assert first["max_calls_per_hour"] == 40
 
-    def test_r1_one_four_completes_every_thirty_minutes(self, collector, monkeypatch):
+    def test_one_four_completes_every_thirty_minutes(self, collector, monkeypatch):
         monkeypatch.setenv("WATCH_INSTANCE_TYPES", ",".join(f"type{i}" for i in range(81)))
         monkeypatch.setenv("AMOUNTS", "1,4")
         monkeypatch.setenv("MAX_CALLS_PER_HOUR", "40")
@@ -1287,3 +1293,161 @@ class TestRound2Residuals:
         assert status["max_calls_per_hour"] == cap
         if cap == 50:
             assert status["calls_last_hour"] == 21
+
+
+class _BrokenEc2(FakeEc2):
+    """One Region whose Availability Zone discovery fails."""
+
+    def __init__(self, error: Exception) -> None:
+        super().__init__()
+        self.error = error
+
+    def describe_availability_zones(self, **kwargs: Any) -> dict[str, Any]:
+        raise self.error
+
+
+def _auth_failure() -> ClientError:
+    return client_error("AuthFailure", message="no", operation="Describe")
+
+
+def _endpoint_failure() -> EndpointConnectionError:
+    return EndpointConnectionError(endpoint_url="https://ec2.us-west-2.amazonaws.com")
+
+
+class TestRegionDiscoveryFailures:
+    @pytest.mark.parametrize(
+        ("error", "code"),
+        [(_auth_failure(), "AuthFailure"), (_endpoint_failure(), "EndpointConnectionError")],
+    )
+    def test_healthy_regions_are_observed_and_pointer_is_kept(
+        self, collector, monkeypatch, caplog, error, code
+    ):
+        monkeypatch.setenv("COLLECTION_REGIONS", "us-east-1,us-west-2")
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+        table = FakeDynamoTable()
+        first = _run(collector, table, FakeEc2(), start)
+        candidates = len(_items(table, "_supportability#"))
+        observations = len(_items(table, "_supportability-obs#"))
+        healthy, broken = FakeEc2(), _BrokenEc2(error)
+
+        result = collector.run(
+            {},
+            table=table,
+            ec2_factory=lambda region: broken if region == "us-west-2" else healthy,
+            now=start + timedelta(hours=2),
+        )
+
+        assert result["status"] == "failed"
+        assert result["discovery_errors"] == {"us-west-2": code}
+        status = table.items[("_supportability-status", "latest")]
+        assert status["status"] == "failed"
+        assert status["reason"] == "region_discovery_failed"
+        assert status["discovery_errors"] == {"us-west-2": code}
+        assert status["latest_complete_snapshot_id"] == first["snapshot_id"]
+        assert status["last_success_at"] == start.isoformat()
+        assert "dormant_until" not in status
+        assert len(_items(table, "_supportability#")) == candidates
+        assert len(_items(table, "_supportability-obs#")) > observations
+        assert "us-west-2" in caplog.text
+
+        recovered = _run(collector, table, FakeEc2(), start + timedelta(hours=4))
+        assert recovered["status"] == "complete"
+        status = table.items[("_supportability-status", "latest")]
+        assert status["discovery_errors"] == {}
+        assert status["latest_complete_snapshot_id"] == recovered["snapshot_id"]
+
+    def test_every_region_failing_keeps_pointer_and_makes_no_call(self, collector):
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+        table = FakeDynamoTable()
+        first = _run(collector, table, FakeEc2(), start)
+        candidates = len(_items(table, "_supportability#"))
+        broken = _BrokenEc2(_endpoint_failure())
+
+        result = _run(collector, table, broken, start + timedelta(hours=2))
+
+        assert result["status"] == "failed"
+        assert broken.calls == []
+        status = table.items[("_supportability-status", "latest")]
+        assert status["status"] == "failed"
+        assert status["calls_made"] == 0
+        assert status["latest_complete_snapshot_id"] == first["snapshot_id"]
+        assert len(_items(table, "_supportability#")) == candidates
+
+    @pytest.mark.parametrize("healthy_azs", [["use1-az1"], []])
+    def test_recovery_with_a_failing_collection_region(self, collector, monkeypatch, healthy_azs):
+        monkeypatch.setenv("COLLECTION_REGIONS", "us-east-1,us-west-2")
+        now = datetime(2026, 1, 2, tzinfo=UTC)
+        table = FakeDynamoTable(
+            [
+                {
+                    "pk": "_supportability-status",
+                    "sk": "latest",
+                    "status": "iam_access_denied",
+                    "dormant_until": (now - timedelta(hours=1)).isoformat(),
+                }
+            ]
+        )
+        clients = {
+            "us-east-2": FakeEc2(az_ids=[]),
+            "us-east-1": FakeEc2(az_ids=healthy_azs),
+            "us-west-2": _BrokenEc2(_endpoint_failure()),
+        }
+
+        result = collector.run({}, table=table, ec2_factory=clients.__getitem__, now=now)
+
+        status = table.items[("_supportability-status", "latest")]
+        assert status["calls_made"] == 1
+        if healthy_azs:
+            assert result["status"] == status["status"] == "iam_access_denied"
+            assert "dormant_until" in status
+        else:
+            assert result["status"] == status["status"] == "failed"
+            assert status["discovery_errors"] == {"us-west-2": "EndpointConnectionError"}
+            assert "dormant_until" not in status
+
+
+class TestDormancy:
+    @pytest.mark.parametrize(
+        ("state", "client_type"),
+        [
+            ("not_enabled", FakeEc2),
+            ("iam_access_denied", FakeEc2),
+            ("sdk_too_old", OldEc2),
+        ],
+    )
+    def test_future_dormancy_makes_no_call_and_keeps_status(self, collector, state, client_type):
+        now = datetime(2026, 1, 2, tzinfo=UTC)
+        item = {
+            "pk": "_supportability-status",
+            "sk": "latest",
+            "status": state,
+            "dormant_until": (now + timedelta(hours=1)).isoformat(),
+        }
+        table = FakeDynamoTable([item])
+        client = client_type()
+
+        result = _run(collector, table, client, now)
+
+        assert result["status"] == state
+        assert client.calls == []
+        assert table.items[("_supportability-status", "latest")] == item
+
+    def test_rebuilt_sdk_recovers_before_dormancy_ends(self, collector):
+        now = datetime(2026, 1, 2, tzinfo=UTC)
+        table = FakeDynamoTable(
+            [
+                {
+                    "pk": "_supportability-status",
+                    "sk": "latest",
+                    "status": "sdk_too_old",
+                    "dormant_until": (now + timedelta(hours=1)).isoformat(),
+                }
+            ]
+        )
+        client = FakeEc2()
+
+        result = _run(collector, table, client, now)
+
+        assert result["status"] == "sdk_recovered"
+        assert client.calls == []
+        assert table.items[("_supportability-status", "latest")]["status"] == "ready"

@@ -193,11 +193,13 @@ Each ledger entry carries the time of its own call, so attempts expire individua
 A duplicate invocation sees the conditional active-run lock, exits without calls, and records only a separate `duplicate_delivery` item; it never rewrites the winner's status, complete-snapshot pointer, or dormancy.
 All `GetCapacityManagerSupportabilityScores` calls go to the home-Region endpoint; regional clients are used only for Region and AZ discovery.
 
-The cap covers one run across every collection Region, and a plan that exceeds it makes no calls.
+The cap is a trailing-hour ledger across every collection Region, so it counts earlier runs still inside the last 60 minutes as well as the new plan, and a plan that does not fit makes no calls.
 Planned calls per run are `1 + Regions x amounts x ceil(types / min(50, floor(100 / AZs)))`, where `AZs` is the number of Availability Zones per Region (at most 10).
 With the default 77 types, amounts `[1,4]`, and six-AZ Regions, one Region plans 11 calls, three plan 31, and four plan 41.
-The default cap of 40 therefore refuses every run that covers four or more six-AZ Regions with `scope_exceeds_budget`.
-Raise `max_calls_per_hour` (at most 100, which fits nine such Regions once an hour), or collect fewer Regions, amounts, or types.
+To succeed on every run, an hourly schedule needs a cap of about twice the planned calls, because the previous run can still be inside the trailing hour, and a 30-minute schedule needs about three times.
+One such Region therefore needs 22 hourly, two need 42, and four need 82.
+The default cap of 40 covers one Region hourly; the maximum of 100 covers four, not more.
+Raise `max_calls_per_hour`, or collect fewer Regions, amounts, or types; a plan over the remaining budget is recorded as `scope_exceeds_budget`.
 
 For one Region, at the 77-type default x 6 AZs = 462 pairs and 5 scoring calls per amount:
 
@@ -236,8 +238,8 @@ Readers use `Query`, never `GetItem`, matching the reader role's permissions.
 | Ledger | `pk=_supportability-ledger`, `sk=current` | Attempted-call timestamps for the trailing hour. |
 | Lock | `pk=_supportability-lock`, `sk=active` | Conditional six-minute logical lease. TTL is one-day cleanup only. |
 
-A run advances the complete pointer only after every planned call returned and all candidate/observation writes succeeded.
-A failed call, throttle, budget stop, or malformed response leaves the prior complete snapshot readable with its own age.
+A run advances the complete pointer only after every collection Region was discovered, every planned call returned, and all candidate/observation writes succeeded.
+A failed discovery or call, throttle, budget stop, or malformed response leaves the prior complete snapshot readable with its own age.
 `ttl` is retention only; `valid_until` is freshness.
 Readers mark old snapshots `stale` even if DynamoDB has not deleted them.
 
@@ -251,7 +253,7 @@ It is not a Region capacity promise.
 No state becomes a numeric ranking value, zero, or an availability replacement.
 
 The reader reports one top-level state by this precedence: `disabled`, the collector status above, exact amount availability, the snapshot pointer, then freshness.
-A collector refusal shows its reason, planned calls, cap and trailing-hour count and keeps any prior snapshot's scores readable.
+A collector refusal shows its reason, any Regions whose discovery failed, planned calls, cap and trailing-hour count and keeps any prior snapshot's scores readable.
 `partial` has no stored status of its own: response omissions are the per-pair `missing_from_response` markers plus `response_partial_count`, and a failed call or write leaves the prior complete snapshot in place under the failing status.
 `read_unavailable` is what `gco capacity check --enrich-supportability` reports for a failed AWS read, with the error on stderr; `gco capacity supportability` exits 1 with the error instead.
 `read_unavailable` does not claim the feature is disabled.
@@ -263,7 +265,15 @@ Its `enabled` value stays `true` when `cdk.json` is absent or unreadable because
   A durable denial is cleared only by that DryRun when the plan still has scoring calls and a home-Region probe pair exists; if no pair can be built while the plan has calls, the denial is kept for another 24 hours.
   A collector redeployed with a newer SDK recovers on its next run.
   To collect at once after fixing the cause, invoke the function with `{"force": true}`.
-- Throttling stops the run immediately and is not capacity evidence.
+- Throttling of a Capacity Manager call stops the run immediately and is not capacity evidence.
+- An AWS or endpoint error while discovering one Region's Availability Zones does not stop the other Regions.
+  The run writes their observations, records `failed` with reason `region_discovery_failed` and the `discovery_errors` per Region, and does not advance the pointer or go dormant.
+  The function does not raise, so look in its logs rather than the dead-letter queue.
+  A Region that keeps failing freezes the current snapshot for every Region: fix it or remove it from the collection Regions.
+  If no Region yields anything to score and at least one failed, no Capacity Manager call is made.
+  A discovery failure during a recovery probe is reported the same way, and the next scheduled run is a normal run.
+- A Region with more than 10 standard available Availability Zones is not supported: planning raises, and the whole run fails.
+- A scoring failure is not split by Region: it stops the whole run.
 - Unexpected exceptions raise for DLQ visibility and do not advance the pointer.
 - The function has no reserved-concurrency setting.
   The mandatory conditional lock uses a six-minute logical lease, which is longer than the five-minute function timeout; TTL lag cannot block takeover.

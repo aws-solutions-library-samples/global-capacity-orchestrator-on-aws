@@ -436,7 +436,8 @@ Deploys now also build the collector's Lambda package, even while it is off, ins
 
 To turn it on, enable Capacity Manager in its home Region (the global Region unless you set `historical.supportability.home_region`), set `historical.enabled` and `historical.supportability.enabled` to `true`, and redeploy the global stack.
 It collects 77 instance types at amounts 1 and 4 once an hour, in the same Regions as the history poller.
-The default `max_calls_per_hour` of 40 covers at most three six-AZ Regions; a larger scope is refused with `scope_exceeds_budget` until you raise the cap or narrow the scope.
+`max_calls_per_hour` is a trailing-hour limit, so an hourly run needs about twice its planned calls; the default of 40 covers one six-AZ Region, and two need 42.
+A run that does not fit is refused with `scope_exceeds_budget` until you raise the cap (at most 100) or narrow the scope.
 The [supportability README](../lambda/capacity-supportability/README.md) gives the configuration, the call formula, the cost, and the 81-type opt-in.
 
 ### v9.14.0
