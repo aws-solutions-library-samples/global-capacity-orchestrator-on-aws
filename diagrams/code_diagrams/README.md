@@ -185,6 +185,9 @@ generated README that lists the charts it holds.
 - **`lambda/capacity-poller/`**
   - Capacity snapshot poller (Region truth, pooled scores, bounded retries, writes) &mdash; `lambda/capacity-poller/handler.py::lambda_handler` &mdash; [HTML](./lambda/capacity-poller/handler.lambda_handler.html) · [PNG](./lambda/capacity-poller/handler.lambda_handler.png)
 
+- **`lambda/capacity-supportability/`**
+  - Capacity Manager supportability collector (plan, ledger, complete snapshot) &mdash; `lambda/capacity-supportability/handler.py::lambda_handler` &mdash; [HTML](./lambda/capacity-supportability/handler.lambda_handler.html) · [PNG](./lambda/capacity-supportability/handler.lambda_handler.png)
+
 - **`lambda/cross-region-aggregator/`**
   - Cross-Region Aggregator Lambda &mdash; `lambda/cross-region-aggregator/handler.py::lambda_handler` &mdash; [HTML](./lambda/cross-region-aggregator/handler.lambda_handler.html) · [PNG](./lambda/cross-region-aggregator/handler.lambda_handler.png)
 

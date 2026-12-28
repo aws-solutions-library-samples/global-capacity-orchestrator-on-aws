@@ -1,8 +1,9 @@
 name: "Build Lambda package"
 description: >
   Builds the `lambda/kubectl-applier-simple-build`, `lambda/helm-installer-build`,
-  and `lambda/inference-streaming-proxy-build` directories that CDK synth,
-  pytest, and KICS scans expect. Ports the `.build-lambda-package` YAML anchor
+  `lambda/inference-streaming-proxy-build`, and
+  `lambda/capacity-supportability-build` directories that CDK synth, pytest, and
+  KICS scans expect. Ports the `.build-lambda-package` YAML anchor
   from the retired GitLab pipeline into a composite action so jobs reference
   this single source of truth via `uses: ./.github/actions/build-lambda-package`
   instead of duplicating the copy/install logic.

@@ -18,6 +18,7 @@ These are deployed as part of the [CDK](https://docs.aws.amazon.com/cdk/v2/guide
 | `analytics-presigned-url/` | Exchanges a Cognito-authorized request for a short-lived SageMaker Studio URL, lazily provisioning the user's profile and EFS access point. |
 | `api-gateway-proxy/` | Proxies IAM-authenticated global requests through [Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html) using request-bound HMAC and strict private-root TLS. |
 | `capacity-poller/` | Scheduled read-only EC2 capacity snapshotter for the DynamoDB historical-capacity surface. |
+| `capacity-supportability/` | Scheduled read-only EC2 Capacity Manager supportability collector, built with its own bundled boto3/botocore for the display-only `gco capacity supportability` command. |
 | `cross-region-aggregator/` | Discovers regional API Gateway bridges and aggregates their AWS-TLS, SigV4-authenticated responses. |
 | `drift-detection/` | Scheduled CloudFormation drift detection and SNS notification handler. |
 | `ga-registration/` | Registers verified regional ALB endpoints with Global Accelerator during deployment. |
@@ -78,8 +79,9 @@ share a new module, follow
 [Shared Lambda Sources](../CONTRIBUTING.md#shared-lambda-sources) in
 CONTRIBUTING.md.
 
-The three builds that install dependencies, `kubectl-applier-simple` and the two
-container images, install their `requirements.txt` with the repository's
+The CLI-built `kubectl-applier-simple` and `capacity-supportability` packages
+and the two container images (`helm-installer`, `tls-certificate-manager`)
+install their `requirements.txt` with the repository's
 `requirements-lock.txt` as a constraints file, as the service images do:
 `requirements.txt` pins a Lambda's direct dependencies and the lock pins every
 indirect one, so what deploys is the graph the lock records and its scans cover.
@@ -87,7 +89,7 @@ Every package a `requirements.txt` pins must therefore be in the lock at the
 same version (`tests/test_dependency_pin_consistency.py`); after regenerating
 the lock, `python scripts/sync_lambda_requirements.py --write` copies the
 versions into every `lambda/*/requirements.txt`. The lock is an input of all
-three builds, and a change to it rebuilds them:
+four builds, and a change to it rebuilds them:
 
 - `kubectl-applier-simple`: pip reads the lock from the repository root (it is
   not copied into the package), and the CLI's build manifest records the
@@ -99,6 +101,8 @@ three builds, and a change to it rebuilds them:
   `eks_bearer_token.py` is not in `source_digest`: the build is stale while
   that copy differs from the one in `lambda/kubectl-applier-simple/`
   (`_CdkAssetSpec.copied_files` in `cli/stacks/assets.py`).
+- `capacity-supportability`: pip reads the lock from the repository root and installs the exact boto3/botocore pin into the artifact, so the collector does not depend on the Lambda Python runtime's managed SDK version.
+  The handler also checks the runtime capability at startup and records `sdk_too_old` rather than calling an absent operation.
 - `helm-installer`: the CLI copies the lock into `helm-installer-build`, the
   Docker context the regional stack builds the image from.
 - `tls-certificate-manager`: the image builds from the repository root, like
@@ -122,6 +126,20 @@ cp -r lambda/kubectl-applier-simple/manifests lambda/kubectl-applier-simple-buil
 python3 -m pip install -r lambda/kubectl-applier-simple/requirements.txt \
   -c requirements-lock.txt \
   -t lambda/kubectl-applier-simple-build/ --upgrade \
+  --platform manylinux2014_x86_64 --only-binary=:all:
+```
+
+The `capacity-supportability` Lambda needs the same build step for its bundled SDK.
+`gco stacks deploy` runs it automatically (`StackManager._build_supportability_lambda`):
+
+```bash
+rm -rf lambda/capacity-supportability-build
+mkdir -p lambda/capacity-supportability-build
+cp lambda/capacity-supportability/handler.py \
+  lambda/capacity-supportability/requirements.txt lambda/capacity-supportability-build/
+python3 -m pip install -r lambda/capacity-supportability/requirements.txt \
+  -c requirements-lock.txt \
+  -t lambda/capacity-supportability-build/ --upgrade \
   --platform manylinux2014_x86_64 --only-binary=:all:
 ```
 
@@ -172,6 +190,7 @@ CDK Deploy → kubectl-applier-simple → EKS (applies manifests)
 Scheduled → secret-rotation → HMAC secret
           → tls-certificate-manager → stable regional ACM certificate ARNs
           → capacity-poller → DynamoDB capacity history
+                         (optional capacity-supportability → same table, display-only)
           → traffic-dial-controller → Global Accelerator endpoint-group dials
           → drift-detection → CloudFormation drift status + SNS
 

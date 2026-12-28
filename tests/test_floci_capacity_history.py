@@ -242,3 +242,63 @@ class TestPollerRefusalRecord:
             TableName=history_table, IndexName=GSI_BY_TIMESTAMP
         )["Items"]
         assert poller._refusals_pk(region) not in {item["pk"]["S"] for item in indexed}
+
+
+class TestSupportabilityIsolation:
+    def test_supportability_items_stay_out_of_the_index_and_existing_readers(self, history_table):
+        from cli.capacity.history import GSI_BY_TIMESTAMP, CapacityHistoryStore
+        from cli.capacity.supportability import CapacitySupportabilityStore
+
+        table = boto3.resource("dynamodb", region_name=REGION).Table(history_table)
+        now = datetime.now(UTC).replace(microsecond=0)
+        instance_type = unique_name("g5.xlarge")
+        snapshot_id = "snap-test"
+        table.put_item(
+            Item={
+                "pk": f"_supportability#on-demand#{instance_type}#{REGION}",
+                "sk": f"snap#{snapshot_id}#000001",
+                "snapshot_id": snapshot_id,
+                "scored_instance_type": instance_type,
+                "region": REGION,
+                "amount": 1,
+                "observed_at": now.isoformat(),
+                "valid_until": (now + timedelta(hours=2)).isoformat(),
+                "scores": {"use1-az1": {"state": "observed", "score": "high"}},
+            }
+        )
+        table.put_item(
+            Item={
+                "pk": "_supportability-status",
+                "sk": "latest",
+                "status": "complete",
+                "latest_complete_snapshot_id": snapshot_id,
+                "latest_complete_at": now.isoformat(),
+            }
+        )
+        table.put_item(
+            Item={
+                "pk": f"_supportability-obs#on-demand#{instance_type}#{REGION}",
+                "sk": f"at#{now.isoformat()}#000001",
+                "scored_instance_type": instance_type,
+                "region": REGION,
+                "amount": 1,
+                "observed_at": now.isoformat(),
+                "scores": {"use1-az1": {"state": "observed", "score": "high"}},
+            }
+        )
+
+        indexed = boto3.client("dynamodb", region_name=REGION).scan(
+            TableName=history_table, IndexName=GSI_BY_TIMESTAMP
+        )["Items"]
+        indexed_pks = {item["pk"]["S"] for item in indexed}
+        assert not any(pk.startswith("_supportability") for pk in indexed_pks)
+
+        history = CapacityHistoryStore(table_name=history_table, region=REGION)
+        assert history.get_trend(instance_type, REGION) == []
+        assert history.get_regions_with_data(instance_type) == []
+
+        store = CapacitySupportabilityStore(table_name=history_table, region=REGION)
+        document = store.current_document(instance_type, REGION, 1)
+        assert document["snapshot_id"] == snapshot_id
+        assert document["coverage"]["best_observed_az"] == "use1-az1"
+        assert document["scores"]["use1-az1"]["score"] == "high"

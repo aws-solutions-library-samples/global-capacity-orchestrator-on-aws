@@ -62,6 +62,10 @@ from .multi_region import (
     get_multi_region_capacity_checker,
 )
 from .placement import PlacementHints, manifest_placement, pipeline_placement
+from .supportability import (
+    CapacitySupportabilityStore,
+    get_capacity_supportability_store,
+)
 from .traffic_dial import (
     RegionDialStatus,
     TrafficDialError,
@@ -84,6 +88,7 @@ __all__ = [
     "CapacityEstimate",
     "CapacityHistoryStore",
     "CapacityPredictionResult",
+    "CapacitySupportabilityStore",
     "HyperpodCapacity",
     "InstanceTypeInfo",
     "MultiRegionCapacityChecker",
@@ -102,6 +107,7 @@ __all__ = [
     "get_bedrock_capacity_advisor",
     "get_capacity_checker",
     "get_capacity_history_store",
+    "get_capacity_supportability_store",
     "get_multi_region_capacity_checker",
     "get_traffic_dial_manager",
     "instance_type_info_from_ec2",

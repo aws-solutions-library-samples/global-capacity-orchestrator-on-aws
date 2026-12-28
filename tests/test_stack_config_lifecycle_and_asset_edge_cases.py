@@ -7269,3 +7269,91 @@ def test_diagnose_deploy_failure_adds_no_hint_to_an_unexplained_reason(
     with patch("boto3.client", return_value=client):
         stack_manager._diagnose_deploy_failure("gco-global")
     assert "Likely cause:" not in capsys.readouterr().out
+
+
+def test_supportability_build_is_fresh_handles_the_locked_sdk_asset(tmp_path: Path) -> None:
+    from cli.stacks import StackManager
+
+    source = tmp_path / "lambda" / "capacity-supportability"
+    build = tmp_path / "lambda" / "capacity-supportability-build"
+    source.mkdir(parents=True)
+    build.mkdir(parents=True)
+    assert not StackManager._supportability_build_is_fresh(source, build)
+
+
+def test_supportability_builder_skips_incomplete_source(stack_manager: Any, tmp_path: Path) -> None:
+    # No source directory and no requirements.txt: the builder is a no-op.
+    stack_manager._build_supportability_lambda()
+    assert not (tmp_path / "lambda" / "capacity-supportability-build").exists()
+
+
+def _run_supportability_builder(stack_manager: Any, tmp_path: Path, run: Any) -> None:
+    import cli.stacks as stacks
+
+    source, _build = stacks._SUPPORTABILITY_CDK_ASSET.paths(tmp_path)
+    source.mkdir(parents=True)
+    (source / "handler.py").write_text("handler", encoding="utf-8")
+    (source / "requirements.txt").write_text("boto3==1.45.6\nbotocore==1.45.6\n", encoding="utf-8")
+    staging = tmp_path / "staging"
+    staging.mkdir()
+
+    def prepare(*_args: Any, builder: Any, **_kwargs: Any) -> bool:
+        builder(staging)
+        return True
+
+    with (
+        patch.object(stacks.asset_builds, "_prepare_lambda_asset", side_effect=prepare),
+        patch.object(stacks.asset_builds.subprocess, "run", side_effect=run),
+    ):
+        stack_manager._build_supportability_lambda()
+
+
+def test_supportability_builder_packages_the_bundled_sdk(
+    stack_manager: Any, tmp_path: Path
+) -> None:
+    import cli.stacks as stacks
+
+    source, _build = stacks._SUPPORTABILITY_CDK_ASSET.paths(tmp_path)
+    source.mkdir(parents=True)
+    (source / "handler.py").write_text("handler", encoding="utf-8")
+    (source / "requirements.txt").write_text("boto3==1.45.6\nbotocore==1.45.6\n", encoding="utf-8")
+    staging = tmp_path / "staging"
+    staging.mkdir()
+
+    def prepare(*_args: Any, builder: Any, **_kwargs: Any) -> bool:
+        builder(staging)
+        return True
+
+    with (
+        patch.object(stacks.asset_builds, "_prepare_lambda_asset", side_effect=prepare),
+        patch.object(
+            stacks.asset_builds.subprocess,
+            "run",
+            return_value=SimpleNamespace(returncode=0, stderr=""),
+        ) as run,
+    ):
+        stack_manager._build_supportability_lambda()
+
+    assert (staging / "handler.py").read_text(encoding="utf-8") == "handler"
+    assert (staging / "requirements.txt").read_text(encoding="utf-8") == (
+        "boto3==1.45.6\nbotocore==1.45.6\n"
+    )
+    run.assert_called_once()
+
+
+def test_supportability_builder_reports_pip_failure(stack_manager: Any, tmp_path: Path) -> None:
+    def fail(*_args: Any, **_kwargs: Any) -> Any:
+        return SimpleNamespace(returncode=1, stderr="no wheel")
+
+    with pytest.raises(RuntimeError, match="capacity-supportability"):
+        _run_supportability_builder(stack_manager, tmp_path, fail)
+
+
+def test_supportability_builder_reports_pip_timeout(stack_manager: Any, tmp_path: Path) -> None:
+    def hang(command: list[str], **kwargs: Any) -> Any:
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"], stderr=b"retrying")
+
+    with pytest.raises(RuntimeError) as raised:
+        _run_supportability_builder(stack_manager, tmp_path, hang)
+    assert "capacity-supportability Lambda dependencies" in str(raised.value)
+    assert isinstance(raised.value.__cause__, subprocess.TimeoutExpired)

@@ -15,7 +15,12 @@ from cli.capacity.history import (
     SUPPORTED_SPOT_SCORE_TARGET_CAPACITIES,
     metric_field_for_target_capacity,
 )
-from gco.config.config_loader import ConfigLoader, ConfigValidationError
+from gco.config.config_loader import (
+    SUPPORTABILITY_DEFAULTS,
+    ConfigLoader,
+    ConfigValidationError,
+    _supportability_defaults,
+)
 from scripts.accelerator_catalog import Catalog
 
 
@@ -305,3 +310,234 @@ class TestAdditionalRegions:
         warnings = [w for w in loader.warnings if "additional_regions" in w]
         assert len(warnings) == 1
         assert "lists eu-west-1" in warnings[0]
+
+
+class TestSupportability:
+    """Nested ``historical.supportability`` defaults, merge and validation."""
+
+    def test_defaults_are_off_and_complete(self, valid_cdk_context):
+        cfg = _loader(valid_cdk_context).get_capacity_history_config()["supportability"]
+        assert cfg == {
+            "enabled": False,
+            "home_region": None,
+            "poll_interval_minutes": 60,
+            "amounts": [1, 4],
+            "instance_types": SUPPORTABILITY_DEFAULTS["instance_types"],
+            "max_calls_per_hour": 40,
+            "retention_days": 90,
+        }
+        assert len(cfg["instance_types"]) == 81
+
+    @pytest.mark.parametrize(
+        "block",
+        [
+            {"enabled": True},
+            {"home_region": "us-east-2"},
+            {"home_region": None},
+            {"poll_interval_minutes": 30},
+            {"amounts": [1]},
+            {"max_calls_per_hour": 10},
+            {"retention_days": 1},
+        ],
+    )
+    def test_each_single_key_block_retains_the_other_defaults(self, valid_cdk_context, block):
+        historical = {"enabled": True, "supportability": block}
+        cfg = _loader(valid_cdk_context, historical).get_capacity_history_config()
+        supportability = cfg["supportability"]
+        for key, value in block.items():
+            assert supportability[key] == value
+        for key in (
+            "enabled",
+            "home_region",
+            "poll_interval_minutes",
+            "amounts",
+            "instance_types",
+            "max_calls_per_hour",
+            "retention_days",
+        ):
+            if key not in block:
+                assert (
+                    supportability[key]
+                    == {
+                        "enabled": False,
+                        "home_region": None,
+                        "poll_interval_minutes": 60,
+                        "amounts": [1, 4],
+                        "instance_types": SUPPORTABILITY_DEFAULTS["instance_types"],
+                        "max_calls_per_hour": 40,
+                        "retention_days": 90,
+                    }[key]
+                )
+
+    def test_empty_block_retains_defaults(self, valid_cdk_context):
+        cfg = _loader(
+            valid_cdk_context, {"enabled": True, "supportability": {}}
+        ).get_capacity_history_config()
+        assert cfg["supportability"]["amounts"] == [1, 4]
+        assert cfg["supportability"]["max_calls_per_hour"] == 40
+
+    def test_explicit_instance_types_replace_the_default(self, valid_cdk_context):
+        import json
+        from pathlib import Path
+
+        context = json.loads(
+            (Path(__file__).resolve().parents[1] / "cdk.json").read_text(encoding="utf-8")
+        )["context"]
+        watch = context["historical"]["watch_instance_types"]
+        assert len(watch) == 81
+        shorter = watch[:2]
+        cfg = _loader(
+            valid_cdk_context,
+            {"enabled": True, "supportability": {"instance_types": shorter}},
+        ).get_capacity_history_config()
+        assert cfg["supportability"]["instance_types"] == shorter
+
+    def test_instance_types_need_not_be_in_the_watch_list(self, valid_cdk_context):
+        configured = ["g5.xlarge", "future-accelerator.48xlarge"]
+        cfg = _loader(
+            valid_cdk_context,
+            {"enabled": True, "supportability": {"instance_types": configured}},
+        ).get_capacity_history_config()
+        assert cfg["supportability"]["instance_types"] == configured
+
+    def test_shipped_instance_types_match_the_config_loader_default(self):
+        import json
+        from pathlib import Path
+
+        context = json.loads(
+            (Path(__file__).resolve().parents[1] / "cdk.json").read_text(encoding="utf-8")
+        )["context"]
+        shipped = context["historical"]["supportability"]["instance_types"]
+        watch = context["historical"]["watch_instance_types"]
+        assert len(watch) == 81
+        assert len(shipped) == 81
+        assert len(shipped) == len(set(shipped))
+        assert shipped == SUPPORTABILITY_DEFAULTS["instance_types"]
+        assert set(shipped) == set(watch)
+        assert context["historical"]["supportability"]["retention_days"] == 90
+
+    def test_default_lists_are_copied(self):
+        first = _supportability_defaults()
+        second = _supportability_defaults()
+        first["amounts"].append(8)
+        first["instance_types"].append("future-accelerator.48xlarge")
+        assert second["amounts"] == [1, 4]
+        assert len(second["instance_types"]) == 81
+        assert "future-accelerator.48xlarge" not in second["instance_types"]
+
+    def test_unknown_subkey_warns_and_is_ignored(self, valid_cdk_context):
+        loader = _loader(
+            valid_cdk_context,
+            {"enabled": True, "supportability": {"enabled": True, "typo": 1}},
+        )
+        cfg = loader.get_capacity_history_config()
+        assert "typo" not in cfg["supportability"]
+        assert any("supportability.typo" in warning for warning in loader.warnings)
+
+    @pytest.mark.parametrize("retention_days", [1, 31, 90])
+    def test_retention_boundaries_are_valid(self, valid_cdk_context, retention_days):
+        cfg = _loader(
+            valid_cdk_context,
+            {
+                "enabled": True,
+                "supportability": {"enabled": True, "retention_days": retention_days},
+            },
+        ).get_capacity_history_config()
+        assert cfg["supportability"]["retention_days"] == retention_days
+
+    def test_retention_error_states_the_90_day_limit(self, valid_cdk_context):
+        with pytest.raises(ConfigValidationError, match="from 1 to 90"):
+            _loader(
+                valid_cdk_context,
+                {
+                    "enabled": True,
+                    "supportability": {"enabled": True, "retention_days": 91},
+                },
+            )
+
+    @pytest.mark.parametrize(
+        "supportability",
+        [
+            "yes",
+            {"enabled": "yes"},
+            {"home_region": "not-a-region"},
+            {"home_region": "cn-north-1"},
+            {"poll_interval_minutes": 29},
+            {"poll_interval_minutes": True},
+            {"amounts": []},
+            {"amounts": [1, 1]},
+            {"amounts": [0]},
+            {"amounts": [1, 2, 3, 4, 5]},
+            {"amounts": [True]},
+            {"instance_types": []},
+            {"instance_types": "g5.xlarge"},
+            {"instance_types": [1]},
+            {"instance_types": [""]},
+            {"instance_types": ["g5.xlarge", "g5.xlarge"]},
+            {"instance_types": [" g5.xlarge"]},
+            {"instance_types": ["g5.xlarge "]},
+            {"max_calls_per_hour": 0},
+            {"max_calls_per_hour": 101},
+            {"retention_days": 0},
+            {"retention_days": 91},
+        ],
+    )
+    def test_invalid_supportability_raises(self, valid_cdk_context, supportability):
+        with pytest.raises(ConfigValidationError):
+            _loader(
+                valid_cdk_context,
+                {"enabled": True, "supportability": supportability},
+            )
+
+    def test_explicit_null_supportability_raises(self, valid_cdk_context):
+        # jsii drops None keys from an in-process cdk.App context, so exercise
+        # the validator directly with the null a cdk.json file can carry.
+        loader = _loader(valid_cdk_context)
+        with pytest.raises(ConfigValidationError, match="must be an object"):
+            loader._validate_supportability_config(
+                {"enabled": True, "supportability": None}, {}, "us-east-2"
+            )
+
+    def test_explicit_null_instance_types_raises(self, valid_cdk_context):
+        loader = _loader(valid_cdk_context)
+        with pytest.raises(ConfigValidationError, match="instance_types"):
+            loader._validate_supportability_config(
+                {"enabled": True, "supportability": {"instance_types": None}},
+                {},
+                "us-east-2",
+            )
+
+    def test_enabled_requires_the_parent_block(self, valid_cdk_context):
+        with pytest.raises(ConfigValidationError, match=r"requires historical\.enabled"):
+            _loader(
+                valid_cdk_context,
+                {"enabled": False, "supportability": {"enabled": True}},
+            )
+
+    def test_enabled_is_commercial_partition_only(self, valid_cdk_context):
+        context = dict(valid_cdk_context)
+        context["deployment_regions"] = {
+            "global": "cn-north-1",
+            "api_gateway": "cn-north-1",
+            "monitoring": "cn-north-1",
+            "regional": [],
+        }
+        with pytest.raises(ConfigValidationError, match="commercial aws partition"):
+            _loader(
+                context,
+                {"enabled": True, "supportability": {"enabled": True}},
+            )
+
+    def test_default_collection_scope_is_regional_only(self, valid_cdk_context):
+        loader = _loader(valid_cdk_context)
+        cfg = loader.get_capacity_history_config()
+        regions = list(
+            dict.fromkeys(
+                [
+                    *(cfg["enabled_regions"] or loader.get_regions()),
+                    *cfg["additional_regions"],
+                ]
+            )
+        )
+        assert regions == ["us-east-1", "us-west-2"]
+        assert "us-east-2" not in regions

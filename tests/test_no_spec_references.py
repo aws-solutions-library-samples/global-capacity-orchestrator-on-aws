@@ -96,6 +96,7 @@ EXCLUDED_DIR_NAMES = {
     # we do not own — also excluded from ruff and mypy in pyproject.toml.
     "kubectl-applier-simple-build",
     "helm-installer-build",
+    "capacity-supportability-build",
 }
 
 # Files that quote the prohibited patterns *by design*: this guard (the

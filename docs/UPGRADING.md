@@ -28,6 +28,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
 - [What the command does not do](#what-the-command-does-not-do)
 - [How the upgrade path is tested](#how-the-upgrade-path-is-tested)
 - [Release notes for running deployments](#release-notes-for-running-deployments)
+  - [Unreleased](#unreleased)
   - [v9.14.0](#v9140)
   - [v9.13.0](#v9130)
   - [v9.12.1](#v9121)
@@ -422,6 +423,22 @@ Each note also opens with the release it first shipped in.
 A group can open with a Component updates table: one row for each routine bump of a chart, an EKS add-on, an image or an agent that needs nothing from the operator, saying what the next deploy does and, in a few words, any change that reaches only resources of the operator's own.
 A component gets a note of its own when the operator must act, can lose data or cannot roll back, will see downtime, or when a behavior they rely on changes, such as a database migration, launch flags an image removes, or a changed IAM policy.
 [CONTRIBUTING.md → Release Notes for Running Deployments](../CONTRIBUTING.md#release-notes-for-running-deployments) says how to add a note.
+
+### Unreleased
+
+#### Optional Capacity Manager supportability collection
+
+Since the release after v9.14.0.
+
+This release adds an EC2 Capacity Manager supportability collector and the read-only `gco capacity supportability` command, plus `--enrich-supportability` on `gco capacity check`.
+The collector is off by default: an upgrade creates none of its resources and needs no configuration change.
+Deploys now also build the collector's Lambda package, even while it is off, installing the boto3 and botocore versions in `requirements-lock.txt` from your package index.
+
+To turn it on, enable Capacity Manager in its home Region (the global Region unless you set `historical.supportability.home_region`), set `historical.enabled` and `historical.supportability.enabled` to `true`, and redeploy the global stack.
+It collects 81 instance types at amounts 1 and 4 once an hour, in the same Regions as the history poller, and keeps the results for 90 days.
+`max_calls_per_hour` is a trailing-hour limit, so an hourly run needs about twice its planned calls; the default of 40 covers one six-AZ Region, and two need 50.
+A run that does not fit is refused with `scope_exceeds_budget` until you raise the cap (at most 100) or narrow the scope.
+The [supportability README](../lambda/capacity-supportability/README.md) gives the configuration, the call formula, and the cost.
 
 ### v9.14.0
 

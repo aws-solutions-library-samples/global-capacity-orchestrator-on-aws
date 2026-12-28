@@ -17,6 +17,7 @@ Control-flow diagrams of the charted functions under [`lambda/`](../../../lambda
 | [`analytics-presigned-url/`](analytics-presigned-url/README.md) | 1 |
 | [`api-gateway-proxy/`](api-gateway-proxy/README.md) | 1 |
 | [`capacity-poller/`](capacity-poller/README.md) | 1 |
+| [`capacity-supportability/`](capacity-supportability/README.md) | 1 |
 | [`cross-region-aggregator/`](cross-region-aggregator/README.md) | 1 |
 | [`drift-detection/`](drift-detection/README.md) | 1 |
 | [`ga-registration/`](ga-registration/README.md) | 1 |

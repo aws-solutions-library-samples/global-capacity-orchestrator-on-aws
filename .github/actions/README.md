@@ -105,7 +105,7 @@ Drop-in replacement for `docker/build-push-action` for the input surface above.
 
 ### `build-lambda-package`
 
-Stages all three generated [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) assets through the build-only
+Stages all four generated [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/welcome.html) assets through the build-only
 `prepare_cdk_assets()` entry point. [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) synthesis callers use
 `cdk_asset_consumer()` to retain shared locks through app construction and
 synthesis. Each asset uses an interprocess lock, a unique staging tree, a
@@ -114,6 +114,7 @@ source/full-build completion manifest, and rollback-safe rename publication:
 - `lambda/kubectl-applier-simple-build/` — exact Python requirements, handler, and manifests
 - `lambda/inference-streaming-proxy-build/` — Node.js 26 handler and production AWS SDK clients from the committed lockfile, with lifecycle scripts disabled
 - `lambda/helm-installer-build/` — complete deployable helm-installer Docker context
+- `lambda/capacity-supportability-build/` — supportability handler and the locked boto3/botocore it bundles
 
 **Used by:** `unit:cdk:synth`, `unit:cdk:config-matrix`, `unit:cdk:nag-compliance`, `unit:cdk:partitions`, `unit:cdk:project-name-scoping`, `unit:pytest:core` (`unit-tests.yml`), `security:kics:iac` (`security.yml`), and `floci:integration`, `floci:e2e:release-validate` (`floci-tests.yml`)
 

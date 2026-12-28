@@ -220,6 +220,112 @@ DEPRECATED_BLOCK_KEYS: dict[str, str] = {
 #: (gco/argocd_config.py, gco/slurm_config.py).
 _SIMPLE_HELM_CHARTS = HELM_CHART_CONFIG_KEYS - {"argocd", "slurm"}
 
+#: Defaults and allowed keys for the nested ``historical.supportability``
+#: block.  The feature is off unless both ``historical.enabled`` and
+#: ``historical.supportability.enabled`` are true.
+SUPPORTABILITY_DEFAULTS: dict[str, Any] = {
+    "enabled": False,
+    "home_region": None,
+    "poll_interval_minutes": 60,
+    "amounts": [1, 4],
+    "instance_types": [
+        "g4dn.12xlarge",
+        "g4dn.16xlarge",
+        "g4dn.2xlarge",
+        "g4dn.4xlarge",
+        "g4dn.8xlarge",
+        "g4dn.metal",
+        "g4dn.xlarge",
+        "g5.12xlarge",
+        "g5.16xlarge",
+        "g5.24xlarge",
+        "g5.2xlarge",
+        "g5.48xlarge",
+        "g5.4xlarge",
+        "g5.8xlarge",
+        "g5.xlarge",
+        "g5g.16xlarge",
+        "g5g.2xlarge",
+        "g5g.4xlarge",
+        "g5g.8xlarge",
+        "g5g.metal",
+        "g5g.xlarge",
+        "g6.12xlarge",
+        "g6.16xlarge",
+        "g6.24xlarge",
+        "g6.2xlarge",
+        "g6.48xlarge",
+        "g6.4xlarge",
+        "g6.8xlarge",
+        "g6.xlarge",
+        "g6e.12xlarge",
+        "g6e.16xlarge",
+        "g6e.24xlarge",
+        "g6e.2xlarge",
+        "g6e.48xlarge",
+        "g6e.4xlarge",
+        "g6e.8xlarge",
+        "g6e.xlarge",
+        "g6f.2xlarge",
+        "g6f.4xlarge",
+        "g6f.large",
+        "g6f.xlarge",
+        "g7.12xlarge",
+        "g7.24xlarge",
+        "g7.2xlarge",
+        "g7.48xlarge",
+        "g7.4xlarge",
+        "g7.8xlarge",
+        "g7.metal",
+        "g7e.12xlarge",
+        "g7e.24xlarge",
+        "g7e.2xlarge",
+        "g7e.48xlarge",
+        "g7e.4xlarge",
+        "g7e.8xlarge",
+        "gr6.4xlarge",
+        "gr6.8xlarge",
+        "gr6f.4xlarge",
+        "inf1.24xlarge",
+        "inf1.2xlarge",
+        "inf1.6xlarge",
+        "inf1.xlarge",
+        "inf2.24xlarge",
+        "inf2.48xlarge",
+        "inf2.8xlarge",
+        "inf2.xlarge",
+        "p3dn.24xlarge",
+        "p4d.24xlarge",
+        "p4de.24xlarge",
+        "p5.48xlarge",
+        "p5.4xlarge",
+        "p5e.48xlarge",
+        "p5en.48xlarge",
+        "p6-b200.48xlarge",
+        "p6-b300.48xlarge",
+        "p7-rubin.48xlarge",
+        "trn1.2xlarge",
+        "trn1.32xlarge",
+        "trn1n.32xlarge",
+        "trn2.3xlarge",
+        "trn2.48xlarge",
+        "trn3.48xlarge",
+    ],
+    "max_calls_per_hour": 40,
+    "retention_days": 90,
+}
+SUPPORTABILITY_KEYS = frozenset(SUPPORTABILITY_DEFAULTS)
+
+
+def _supportability_defaults() -> dict[str, Any]:
+    """A fresh nested-defaults copy (list values are never shared)."""
+    return {
+        **SUPPORTABILITY_DEFAULTS,
+        "amounts": list(SUPPORTABILITY_DEFAULTS["amounts"]),
+        "instance_types": list(SUPPORTABILITY_DEFAULTS["instance_types"]),
+    }
+
+
 #: Every key each cdk.json block may hold, for the blocks whose own validator
 #: does not reject unknown keys already (``fsx_lustre``, ``valkey``,
 #: ``aurora_pgvector``, ``tracing``, ``gateway_health_check``,
@@ -436,6 +542,7 @@ BLOCK_KEYS: dict[str, frozenset[str]] = {
             "additional_regions",
             "capacity_block_alerts",
             "launch_outcomes",
+            "supportability",
         }
     ),
     "historical.capacity_block_alerts": frozenset({"enabled", "instance_types"}),
@@ -2754,6 +2861,8 @@ class ConfigLoader:
         if isinstance(alerts, dict):
             self._validate_capacity_block_alerts(alerts)
 
+        self._validate_supportability_config(historical_ctx, partitions, global_region)
+
     def _validate_capacity_block_alerts(self, alerts: dict[str, Any]) -> None:
         """Validate ``historical.capacity_block_alerts``, an object with known keys.
 
@@ -2783,6 +2892,125 @@ class ConfigLoader:
                 "not hold. The poller looks up Capacity Blocks for watched types only; "
                 "leave the list empty to alert on every watched type."
             )
+
+    def _validate_supportability_config(
+        self,
+        historical_ctx: dict[str, Any],
+        partitions: Mapping[str, str],
+        global_region: str,
+    ) -> None:
+        """Validate the nested ``historical.supportability`` block.
+
+        Unknown subkeys are warned about and ignored, matching the loader's
+        existing convention; they must not change collector behavior.
+        """
+        if "supportability" not in historical_ctx:
+            return
+        supportability = historical_ctx["supportability"]
+        if not isinstance(supportability, dict):
+            raise ConfigValidationError(
+                "historical.supportability must be an object, got "
+                f"{type(supportability).__name__}: {supportability!r}"
+            )
+
+        for key in sorted(set(supportability) - SUPPORTABILITY_KEYS):
+            self._warn(f"historical.supportability.{key} is not a supported key and is ignored")
+
+        if "enabled" in supportability and not isinstance(supportability["enabled"], bool):
+            raise ConfigValidationError(
+                "historical.supportability.enabled must be a bool, got "
+                f"{supportability['enabled']!r}"
+            )
+        enabled = supportability.get("enabled", False)
+        if enabled:
+            if historical_ctx.get("enabled") is not True:
+                raise ConfigValidationError(
+                    "historical.supportability.enabled requires historical.enabled=true"
+                )
+            if partitions.get(global_region) != "aws":
+                raise ConfigValidationError(
+                    "historical.supportability.enabled is only validated for the "
+                    f"commercial aws partition; the global Region {global_region} is "
+                    f"in {partitions.get(global_region)}"
+                )
+
+        if "home_region" in supportability:
+            home_region = supportability["home_region"]
+            if home_region is not None:
+                if not isinstance(home_region, str) or home_region not in self.VALID_REGIONS:
+                    raise ConfigValidationError(
+                        "historical.supportability.home_region must be null or a valid "
+                        f"AWS region, got {home_region!r}"
+                    )
+                if partitions.get(home_region) != partitions.get(global_region):
+                    raise ConfigValidationError(
+                        "historical.supportability.home_region must be in the global "
+                        f"Region's partition ({partitions.get(global_region)}), got "
+                        f"{home_region} ({partitions.get(home_region)})"
+                    )
+
+        if "poll_interval_minutes" in supportability:
+            interval = supportability["poll_interval_minutes"]
+            if not isinstance(interval, int) or isinstance(interval, bool) or interval < 30:
+                raise ConfigValidationError(
+                    "historical.supportability.poll_interval_minutes must be an "
+                    f"integer >= 30, got {interval!r}"
+                )
+
+        if "amounts" in supportability:
+            amounts = supportability["amounts"]
+            if (
+                not isinstance(amounts, list)
+                or not amounts
+                or len(amounts) > 4
+                or not all(
+                    isinstance(value, int) and not isinstance(value, bool) and value > 0
+                    for value in amounts
+                )
+                or len(set(amounts)) != len(amounts)
+            ):
+                raise ConfigValidationError(
+                    "historical.supportability.amounts must be a non-empty list of "
+                    "at most 4 unique positive integers, got "
+                    f"{amounts!r}"
+                )
+
+        if "instance_types" in supportability:
+            instance_types = supportability["instance_types"]
+            if (
+                not isinstance(instance_types, list)
+                or not instance_types
+                or any(
+                    not isinstance(value, str) or not value.strip() or value != value.strip()
+                    for value in instance_types
+                )
+                or len(set(instance_types)) != len(instance_types)
+            ):
+                raise ConfigValidationError(
+                    "historical.supportability.instance_types must be a non-empty "
+                    "list of unique, non-empty instance type strings, got "
+                    f"{instance_types!r}"
+                )
+
+        if "max_calls_per_hour" in supportability:
+            maximum = supportability["max_calls_per_hour"]
+            if not isinstance(maximum, int) or isinstance(maximum, bool) or not 1 <= maximum <= 100:
+                raise ConfigValidationError(
+                    "historical.supportability.max_calls_per_hour must be an integer "
+                    f"from 1 to 100, got {maximum!r}"
+                )
+
+        if "retention_days" in supportability:
+            retention = supportability["retention_days"]
+            if (
+                not isinstance(retention, int)
+                or isinstance(retention, bool)
+                or not 1 <= retention <= 90
+            ):
+                raise ConfigValidationError(
+                    "historical.supportability.retention_days must be an integer "
+                    f"from 1 to 90, got {retention!r}"
+                )
 
     #: Distance functions the DynamoDB vector-index API accepts. The choice is
     #: immutable after index creation, so a typo must fail at synth time.
@@ -4367,6 +4595,8 @@ class ConfigLoader:
             - launch_outcomes: read the account's CloudTrail CreateFleet events
               each run and record the launch failures and launches of every
               watched type (default True)
+            - supportability: nested optional Capacity Manager supportability
+              collector block (see :data:`SUPPORTABILITY_DEFAULTS`)
         """
         default_config: dict[str, Any] = {
             "enabled": False,
@@ -4462,6 +4692,7 @@ class ConfigLoader:
             "additional_regions": [],
             "capacity_block_alerts": {"enabled": False, "instance_types": []},
             "launch_outcomes": True,
+            "supportability": _supportability_defaults(),
         }
         historical_ctx = self.app.node.try_get_context("historical")
         historical_config = historical_ctx if isinstance(historical_ctx, dict) else {}
@@ -4471,6 +4702,21 @@ class ConfigLoader:
             **default_config["capacity_block_alerts"],
             **(alerts if isinstance(alerts, dict) else {}),
         }
+        # The historical block's supportability sub-block has its own defaults.
+        # A shallow merge would replace the complete nested default when an
+        # operator supplies just one key, so merge that level explicitly.
+        supplied_supportability = historical_config.get("supportability")
+        if isinstance(supplied_supportability, dict):
+            merged["supportability"] = {
+                **_supportability_defaults(),
+                **{
+                    key: value
+                    for key, value in supplied_supportability.items()
+                    if key in SUPPORTABILITY_KEYS
+                },
+            }
+        else:
+            merged["supportability"] = _supportability_defaults()
         return merged
 
     def get_capacity_history_enabled(self) -> bool:

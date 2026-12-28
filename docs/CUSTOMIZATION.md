@@ -2014,12 +2014,22 @@ controls it:
 | `historical.capacity_block_duration_hours` | `24` | Positive integer. Length, in hours, of the soonest-available Capacity Block offerings the poller looks up |
 | `historical.capacity_block_long_duration_hours` | `168` | Integer of at least 0. Length of a second, long Capacity Block lookup (168 hours is 7 days; EC2 refused every duration of two weeks or more tried in December 2026); `0` skips it |
 | `historical.spot_score_target_capacities` | `[1, 10, 50]` | Non-empty subset of `1`, `10` and `50`: the target capacities each Spot placement score is requested for |
-| `historical.watch_instance_types` | 81 NVIDIA GPU and AWS Neuron types | The instance types to snapshot |
+| `historical.watch_instance_types` | 81 NVIDIA GPU and AWS Neuron types | The instance types the history poller snapshots; supportability has its own separate `instance_types` list |
 | `historical.enabled_regions` | `[]` | AWS Regions to poll; empty means every Region in `deployment_regions.regional` |
 | `historical.additional_regions` | `[]` | AWS Regions to poll as well, such as Regions with no cluster. Each must be in the global Region's partition |
 | `historical.launch_outcomes` | `true` | JSON boolean. Reads each polled Region's CloudTrail `CreateFleet` events every run and records, per watched instance type, the On-Demand and Spot pools EC2 refused for lack of capacity and the instances it launched; `false` skips the read and its `cloudtrail:LookupEvents` permission |
 | `historical.capacity_block_alerts.enabled` | `false` | JSON boolean. Adds an SNS topic that gets a message when Capacity Block offerings appear for a watched instance type |
 | `historical.capacity_block_alerts.instance_types` | `[]` | The watched instance types the alerts cover; empty means every one in `historical.watch_instance_types` |
+| `historical.supportability.enabled` | `false` | JSON boolean. Adds the separate display-only Capacity Manager supportability collector. Requires `historical.enabled=true` |
+| `historical.supportability.home_region` | `null` | Capacity Manager API Region. `null` means `deployment_regions.global`; it must be where Capacity Manager is enabled |
+| `historical.supportability.poll_interval_minutes` | `60` | Integer of at least 30. Minutes between supportability collections |
+| `historical.supportability.amounts` | `[1, 4]` | One to four unique positive integer instance counts. Lookup is exact; misses are explicit |
+| `historical.supportability.instance_types` | 81 types | Literal supportability-only list. The shipped default holds the same types as the `watch_instance_types` default. An explicit non-empty list replaces the whole default and need not be a subset of `watch_instance_types`; empty, `null`, non-list, non-string, empty-string and duplicate entries are rejected. |
+| `historical.supportability.max_calls_per_hour` | `40` | Trailing-hour ceiling, 1-100. A plan over the remaining budget is refused with zero Capacity Manager calls. The plan covers every collection Region, and an hourly schedule needs about twice the planned calls (30-minute: three times): with the default types and amounts, 40 covers one six-AZ Region, two need 50, and 100 covers four ([formula](../lambda/capacity-supportability/README.md#cadence-and-budget-behavior)) |
+| `historical.supportability.retention_days` | `90` | Days until DynamoDB expires candidate and observation items, 1-90 |
+
+Supportability's default list has the same 81 types as the history watch list, but it is a separate literal list.
+It does not follow a custom `watch_instance_types`.
 
 The poller runs in the global stack, so a Region needs no cluster to get a
 history. List the Regions you have not deployed to, for example to compare
@@ -2044,6 +2054,10 @@ in its On-Demand estimate.
 
 What a snapshot holds, the poller's permissions and its cost are in
 [`lambda/capacity-poller/README.md`](../lambda/capacity-poller/README.md).
+
+The optional supportability collector uses the same table but a separate function, role, schedule, SDK artifact and budget.
+It is documented in [`lambda/capacity-supportability/README.md`](../lambda/capacity-supportability/README.md): exact-amount On-Demand display, complete snapshots, observation history, trailing-hour refusal, and no Bedrock/ranking behavior.
+With the shipped configuration its collection scope is us-east-1 only; the global Region is the default Capacity Manager endpoint, not an implicit collection Region.
 
 ### CloudFormation Drift Detection
 

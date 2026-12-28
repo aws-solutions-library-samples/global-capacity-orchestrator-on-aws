@@ -114,7 +114,10 @@ def _isolated_tool_module(
         reject_paths_outside_project_root=Mock(return_value=None),
         reject_traversal_segments=Mock(return_value=None),
     )
-    audit = _stub_module(f"{package}.audit", audit_logged=lambda function: function)
+    audit = _stub_module(
+        f"{package}.audit",
+        audit_logged=lambda function: function,
+    )
     server = _stub_module(f"{package}.server", mcp=_McpStub())
     feature_flags = _stub_module(
         f"{package}.feature_flags",

@@ -13,8 +13,9 @@ deployed code is mounted read-only at ``/var/task`` and goes first on
 
 * the source directory for a Lambda zipped as committed
   (``lambda_source_code``);
-* the directory the build action stages for ``kubectl-applier-simple`` (its
-  requirements.txt already installed beside ``handler.py``).
+* the directory the build action stages for ``kubectl-applier-simple`` and
+  ``capacity-supportability`` (their ``requirements.txt`` already installed
+  beside ``handler.py``).
 
 From the image's own site-packages a handler may rely only on the SDK the
 runtime provides: boto3 and the closure of its install requirements, without
@@ -62,7 +63,10 @@ EXTRA_SOURCE_MODULES: dict[str, dict[str, tuple[str, ...]]] = {
 
 #: Lambdas whose zip is the directory the build action stages
 #: (``cli.stacks.prepare_cdk_assets``) rather than the source directory.
-BUILD_DIRECTORIES = {"kubectl-applier-simple": "kubectl-applier-simple-build"}
+BUILD_DIRECTORIES = {
+    "kubectl-applier-simple": "kubectl-applier-simple-build",
+    "capacity-supportability": "capacity-supportability-build",
+}
 
 #: The Lambda Python base image: a tag is required, a digest optional.
 BASE_IMAGE = re.compile(

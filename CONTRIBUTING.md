@@ -154,8 +154,12 @@ The six `image-*` groups are build metadata and the single source of each produc
 The lock fixes the version of every package an image installs, so the groups name their packages without versions (see [One pin per package](#one-pin-per-package)).
 Do not add per-image requirements files or install `.[image-*]` inside production images, because either approach introduces extra dependencies or another synchronization surface.
 
-The three Lambda builds that install packages (the `kubectl-applier-simple` package and the `helm-installer` and `tls-certificate-manager` images) keep their direct pins in their own `requirements.txt` and install it constrained by `requirements-lock.txt` in the same way, so the lock also fixes every indirect dependency they deploy.
-A lock change rebuilds all three; see [lambda/README.md](lambda/README.md#build).
+The four Lambda builds that install packages (the `kubectl-applier-simple` and
+`capacity-supportability` packages and the `helm-installer` and
+`tls-certificate-manager` images) keep their direct pins in their own
+`requirements.txt` and install it constrained by `requirements-lock.txt` in the
+same way, so the lock also fixes every indirect dependency they deploy.
+A lock change rebuilds all four; see [lambda/README.md](lambda/README.md#build).
 The versions in every `lambda/*/requirements.txt` are copies of the lock's: after regenerating the lock, run `python scripts/sync_lambda_requirements.py --write`, which rewrites only the version on each line.
 `tests/test_dependency_pin_consistency.py` fails while any pin differs from the lock, and the script refuses a line that is not one exact `name==version` pin or names a package the lock does not list.
 

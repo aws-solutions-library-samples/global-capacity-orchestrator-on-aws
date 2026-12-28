@@ -18,7 +18,13 @@ from unittest.mock import patch
 import pytest
 import yaml
 
-from cli.config import GCOConfig, _load_cdk_json, _load_cdk_project_name, get_config
+from cli.config import (
+    GCOConfig,
+    _load_cdk_json,
+    _load_cdk_project_name,
+    get_config,
+    load_cdk_supportability_enabled,
+)
 
 
 class TestLoadCdkJson:
@@ -564,6 +570,30 @@ class TestProjectScopedNames:
         cdk_path.write_text(json.dumps({"context": {"deployment_regions": {}}}))
         with patch("cli.config.Path.cwd", return_value=tmp_path):
             assert _load_cdk_project_name() is None
+
+    @pytest.mark.parametrize(
+        ("historical", "expected"),
+        [
+            (None, None),
+            ("not-a-block", None),
+            ({"enabled": True}, False),
+            ({"enabled": True, "supportability": None}, False),
+            ({"enabled": True, "supportability": {"enabled": False}}, False),
+            ({"enabled": True, "supportability": {"enabled": True}}, True),
+            ({"enabled": False, "supportability": {"enabled": True}}, False),
+        ],
+    )
+    def test_load_cdk_supportability_enabled(self, tmp_path, historical, expected):
+        context = {} if historical is None else {"historical": historical}
+        (tmp_path / "cdk.json").write_text(json.dumps({"context": context}))
+        with patch("cli.config.Path.cwd", return_value=tmp_path):
+            assert load_cdk_supportability_enabled() is expected
+
+    def test_load_cdk_supportability_enabled_without_or_with_bad_cdk_json(self, tmp_path):
+        with patch("cli.config.Path.cwd", return_value=tmp_path):
+            assert load_cdk_supportability_enabled() is None
+            (tmp_path / "cdk.json").write_text("{not json")
+            assert load_cdk_supportability_enabled() is None
 
     def test_get_config_loads_and_derives_from_cdk_json(self, tmp_path, monkeypatch):
         # Isolate from any ambient GCO_* env so cdk.json is the source of truth.

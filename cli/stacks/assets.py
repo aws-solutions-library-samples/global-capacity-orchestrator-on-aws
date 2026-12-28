@@ -1,13 +1,14 @@
 """The generated Lambda assets: what proves a build current, and how one is published.
 
-The CDK app packages three directories the CLI builds under ``lambda/``:
-``kubectl-applier-simple-build``, ``helm-installer-build`` and
-``inference-streaming-proxy-build`` (:data:`CDK_ASSET_SPECS`). A build is
-current while its completion manifest (``.gco-build-manifest.json``) matches
-the digest of its sources and of the finished tree. A build is staged beside
-its final directory, given modes every user can read, and published with an
-atomic rename under a per-asset interprocess lock, so CDK never reads a
-half-built tree. How each asset is built is in :mod:`cli.stacks.asset_builds`.
+The CDK app packages four directories the CLI builds under ``lambda/``:
+``kubectl-applier-simple-build``, ``helm-installer-build``,
+``inference-streaming-proxy-build`` and ``capacity-supportability-build``
+(:data:`CDK_ASSET_SPECS`). A build is current while its completion manifest
+(``.gco-build-manifest.json``) matches the digest of its sources and of the
+finished tree. A build is staged beside its final directory, given modes every
+user can read, and published with an atomic rename under a per-asset
+interprocess lock, so CDK never reads a half-built tree. How each asset is
+built is in :mod:`cli.stacks.asset_builds`.
 
 During ``gco upgrade`` the previous release's CLI runs this checkout's CDK app,
 and both read and write these directories. The manifest format, the digests
@@ -110,10 +111,18 @@ _INFERENCE_STREAMING_CDK_ASSET = _CdkAssetSpec(
     build_directory="inference-streaming-proxy-build",
     source_inputs=_INFERENCE_STREAMING_PACKAGE_FILES,
 )
+_SUPPORTABILITY_CDK_ASSET = _CdkAssetSpec(
+    name="capacity-supportability",
+    source_directory="capacity-supportability",
+    build_directory="capacity-supportability-build",
+    source_inputs=("handler.py", "requirements.txt"),
+    project_inputs=(_REQUIREMENTS_LOCK,),
+)
 CDK_ASSET_SPECS = (
     _KUBECTL_CDK_ASSET,
     _HELM_CDK_ASSET,
     _INFERENCE_STREAMING_CDK_ASSET,
+    _SUPPORTABILITY_CDK_ASSET,
 )
 
 
@@ -785,7 +794,9 @@ _ASSET_SOURCE_ROOTS = ("lambda", "gco", "service_images", "pyproject.toml", "req
 _ASSET_SOURCE_EXCLUDED = frozenset({"gco/stacks", "service_images/README.md"})
 #: Lambda sources CDK never packages directly: only their generated builds
 #: are assets, and ``_normalize_asset_modes`` gives those their modes.
-_CLI_BUILT_LAMBDA_SOURCES = frozenset({"kubectl-applier-simple", "inference-streaming-proxy"})
+_CLI_BUILT_LAMBDA_SOURCES = frozenset(
+    {"kubectl-applier-simple", "inference-streaming-proxy", "capacity-supportability"}
+)
 _ASSET_SOURCE_IGNORED_DIRECTORIES = _LAMBDA_SOURCE_IGNORED_DIRECTORIES | {"node_modules"}
 _ASSET_SOURCE_REPORT_LIMIT = 10
 

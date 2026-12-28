@@ -64,6 +64,13 @@ EXPECTED_TARGETS = {
     ("api-gateway-proxy", "source", "lambda/api-gateway-proxy", "handler", ("lambda_handler",)),
     ("capacity-poller", "source", "lambda/capacity-poller", "handler", ("lambda_handler",)),
     (
+        "capacity-supportability",
+        "build",
+        "lambda/capacity-supportability-build",
+        "handler",
+        ("lambda_handler",),
+    ),
+    (
         "cross-region-aggregator",
         "source",
         "lambda/cross-region-aggregator",

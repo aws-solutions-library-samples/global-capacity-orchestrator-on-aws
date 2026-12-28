@@ -992,6 +992,7 @@ exceptions require an [Architecture Decision Record](docs/adr/README.md).
 │   ├── analytics-presigned-url/         # Generates presigned SageMaker Studio URLs for Cognito-authenticated users
 │   ├── api-gateway-proxy/               # API Gateway → Global Accelerator proxy
 │   ├── capacity-poller/                 # Scheduled EC2 capacity snapshots for the historical-capacity surface
+│   ├── capacity-supportability/         # Scheduled EC2 Capacity Manager supportability snapshots (display-only, gated by historical.supportability.enabled)
 │   ├── cross-region-aggregator/         # Cross-region job/health aggregation
 │   ├── drift-detection/                 # Scheduled drift checks against deployed CDK stacks
 │   ├── ga-registration/                 # Global Accelerator endpoint registration
