@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 import pytest
+import yaml
 from botocore.exceptions import ClientError, NoCredentialsError
 from click.testing import CliRunner
 
@@ -679,3 +681,80 @@ def test_table_names_the_regions_whose_discovery_failed(mock_get_store):
 
     assert result.exit_code == 0, result.output
     assert "Region discovery failed: us-west-2 (AuthFailure)" in result.output
+
+
+@patch("cli.capacity.supportability.get_capacity_supportability_store")
+def test_supportability_table_history_shows_the_newest_ten_transitions(mock_get_store):
+    store = MagicMock()
+    store.current_document.return_value = _document()
+    store.history_summary.return_value = {
+        "observation_count": 13,
+        "transitions": [
+            {
+                "az_id": "use1-az1",
+                "from": "low",
+                "to": "high",
+                "observed_at": f"2026-01-01T{hour:02d}:00:00+00:00",
+            }
+            for hour in range(12)
+        ],
+    }
+    mock_get_store.return_value = store
+
+    result = CliRunner().invoke(
+        cli,
+        ["capacity", "supportability", "-i", "g5.xlarge", "-r", "us-east-1", "--history"],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "12 transitions" in result.output
+    shown = [line.split()[0] for line in result.output.splitlines() if "low -> high" in line]
+    assert shown == [f"2026-01-01T{hour:02d}:00:00+00:00" for hour in range(2, 12)]
+
+
+@patch("cli.capacity.supportability.boto3.resource")
+def test_supportability_yaml_serializes_dynamodb_numbers(mock_resource):
+    """The real store reads Decimal numbers, which yaml.safe_dump cannot represent."""
+    status = {
+        "status": "complete",
+        "latest_complete_snapshot_id": "snap1",
+        "planned_calls": Decimal("13"),
+        "calls_made": Decimal("13"),
+        "calls_last_hour": Decimal("26"),
+        "max_calls_per_hour": Decimal("40"),
+    }
+    snapshot = {
+        "snapshot_id": "snap1",
+        "amount": Decimal("4"),
+        "scores": {"use1-az1": {"state": "observed", "score": "high"}},
+        "observed_at": "2026-01-01T00:00:00+00:00",
+        "valid_until": "2026-01-01T02:00:00+00:00",
+    }
+    observation = {**snapshot, "ttl": Decimal("1775001600")}
+    mock_resource.return_value.Table.return_value.query.side_effect = [
+        {"Items": [status]},
+        {"Items": [snapshot]},
+        {"Items": [observation]},
+    ]
+
+    result = CliRunner().invoke(
+        cli,
+        [
+            "-o",
+            "yaml",
+            "capacity",
+            "supportability",
+            "-i",
+            "g5.xlarge",
+            "-r",
+            "us-east-1",
+            "--amount",
+            "4",
+            "--history",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    document = yaml.safe_load(result.stdout)
+    assert document["collector"]["calls_made"] == 13
+    assert document["history"]["observation_count"] == 1

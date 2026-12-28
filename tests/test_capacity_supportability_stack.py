@@ -110,6 +110,17 @@ def test_supportability_role_has_no_enable_or_index_grant():
     assert "ec2:DescribeAvailabilityZones" in text
     assert "ec2:DescribeRegions" in text
     assert "EnableCapacityManager" not in text
+    # The collector writes one item per PutItem call; it never batches.
+    actions = {
+        action
+        for policy in supportability_policies
+        for statement in policy["Properties"]["PolicyDocument"]["Statement"]
+        for action in (
+            [statement["Action"]] if isinstance(statement["Action"], str) else statement["Action"]
+        )
+        if action.startswith("dynamodb:")
+    }
+    assert actions == {"dynamodb:Query", "dynamodb:PutItem"}
     assert "/index/*" not in text
 
 

@@ -1248,7 +1248,7 @@ _NAG_CONFIG_NAMES = {
     # ACK role's opt-in AWS managed policies with their acknowledgment.
     "eks-capabilities-enabled",
     # The supportability collector adds its own IAM role, EC2 read actions,
-    # table-scoped Query/PutItem/BatchWriteItem grant, EventBridge DLQ, and
+    # table-scoped Query/PutItem grant, EventBridge DLQ, and
     # Lambda async retry configuration. The supportability-enabled entry is
     # the only config that synthesizes that surface.
     "supportability-enabled",

@@ -925,7 +925,7 @@ class GCOGlobalStack(Stack):
         role.add_to_policy(
             iam.PolicyStatement(
                 effect=iam.Effect.ALLOW,
-                actions=["dynamodb:Query", "dynamodb:PutItem", "dynamodb:BatchWriteItem"],
+                actions=["dynamodb:Query", "dynamodb:PutItem"],
                 # The CLI reader uses Query only; no index grant is needed.
                 resources=[self.capacity_history_table.table_arn],
             )

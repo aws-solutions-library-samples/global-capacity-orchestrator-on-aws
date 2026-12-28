@@ -3120,7 +3120,7 @@ def supportability(
             f"{summary['observation_count']} observations in the last {hours}h; "
             f"{len(summary['transitions'])} transitions"
         )
-        for transition in summary["transitions"][:10]:
+        for transition in summary["transitions"][-10:]:
             print(
                 f"  {transition['observed_at']} {transition['az_id']}: "
                 f"{transition['from']} -> {transition['to']}"

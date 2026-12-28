@@ -246,33 +246,50 @@ Its `enabled` value stays `true` when `cdk.json` is absent or unreadable because
 
 ## Cost model at the pinned scope
 
-Assumptions: one Region, six standard available AZs, 16 instance types per scoring request, 720 successful hourly runs/month (1,440 for a 30-minute schedule), 2,160 successful hourly runs (4,320 for 30-minute) in 90 days, and $1.25 per million DynamoDB writes.
+Assumptions: one Region, six standard available AZs, 16 instance types per scoring request, 720 successful hourly runs/month (1,440 for a 30-minute schedule), 2,160 successful hourly runs (4,320 for 30-minute) in 90 days, and $0.625 per million DynamoDB on-demand write request units (standard table class, `us-east-2`).
 For `N` types and `M` amounts:
 
 - scoring calls = `M * ceil(N/16)`; total Capacity Manager calls add one attributes call;
-- data writes/run = `2*N*M`; metadata writes/run = calls + 2 (lock, one ledger write per attempted call including attributes, and the final status/pointer write);
-- retained data items = data writes/run times successful runs in 90 days; status is additional, and lock/ledger items are short-lived;
+- data items/run = `2*N*M`; metadata writes/run = calls + 2 (lock, one ledger write per attempted call including attributes, and the final status/pointer write);
+- retained data items = data items/run times successful runs in 90 days; status is additional, and lock/ledger items are short-lived;
 - AZ count changes calls but not data writes.
   Refused runs make no Capacity Manager calls and write only lock/status metadata.
 
+### Item sizes and write units
+
+One write request unit covers up to 1 KB (1,024 bytes), and DynamoDB [rounds each written item up to the next 1 KB](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/read-write-operations.html).
+The sizes below come from running the collector against in-memory AWS fakes with the 81 default types and applying DynamoDB's [item-size rules](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/CapacityUnitCalculations.html) to every item it wrote:
+
+| Item | Bytes, 6 AZs | Write units |
+|---|---:|---:|
+| Observation | 1,003-1,221 | 2 (1 for a few just under 1,024 bytes) |
+| Candidate | 1,044-1,262 | 2 |
+| Status, lock | under 700 | 1 |
+| Ledger | 52 + 33 per attempt in the trailing hour | 1 up to 29 attempts, 2 from 30 to 60 |
+
+Data items carry the whole scoring request beside the per-AZ scores, which is why they exceed 1 KB.
+With 2 to 10 AZs they measured 966-1,412 bytes, so the model bills 2 write units for every data item.
+
 ### Cadence and write model
 
-| Example | Calls/run | Data writes/run | Metadata writes/run | Total writes/run | Trailing-hour check |
+| Example | Calls/run | Data write units/run | Metadata write units/run | Total write units/run | Trailing-hour check |
 |---|---:|---:|---:|---:|---|
-| **Default:** 81 types, `[1,4]`, hourly, cap 40 | 13 | 324 | 15 | **339** | 13 prior + 13 planned = 26 <= 40. At 30 minutes, 26 + 13 = 39 <= 40 |
-| **Single amount faster poll:** 81 types, `[1]`, every 30 min, cap 40 | 7 | 162 | 9 | **171** | At most 14 prior + 7 planned = 21 <= 40 |
-| **Four amounts:** 81 types, `[1,2,4,8]`, hourly, cap 50 | 25 | 648 | 27 | **675** | 25 prior + 25 planned = 50 <= 50. At cap 40 it alternates success and zero-call refusal |
+| **Default:** 81 types, `[1,4]`, hourly, cap 40 | 13 | 648 | 15 | **663** | 13 prior + 13 planned = 26 <= 40. At 30 minutes, 26 + 13 = 39 <= 40 |
+| **Single amount faster poll:** 81 types, `[1]`, every 30 min, cap 40 | 7 | 324 | 9 | **333** | At most 14 prior + 7 planned = 21 <= 40 |
+| **Four amounts:** 81 types, `[1,2,4,8]`, hourly, cap 50 | 25 | 1,296 | 48 | **1,344** | 25 prior + 25 planned = 50 <= 50. At cap 40 it alternates success and zero-call refusal |
 
 ### Retention and monthly cost
 
-| Example | Retained data items, 90 days | Writes/month | Approx. write cost/month |
+| Example | Retained data items, 90 days | Write units/month | Approx. write cost/month |
 |---|---:|---:|---:|
-| **Default:** 81 types, `[1,4]`, hourly | **699,840** | **244,080** | **$0.305** |
-| **Single amount faster poll:** 81 types, `[1]`, every 30 min | **699,840** (4,320 runs) | **246,240** | **$0.308** |
-| **Four amounts:** 81 types, `[1,2,4,8]`, hourly | **1,399,680** | **486,000** | **$0.608** |
+| **Default:** 81 types, `[1,4]`, hourly | **699,840** | **477,360** | **$0.298** |
+| **Single amount faster poll:** 81 types, `[1]`, every 30 min | **699,840** (4,320 runs) | **479,520** | **$0.300** |
+| **Four amounts:** 81 types, `[1,2,4,8]`, hourly | **1,399,680** | **967,680** | **$0.605** |
 
 The single-amount 30-minute example stores the same 699,840 data items as the hourly `[1,4]` default but writes slightly more per month because attributes and ledger metadata run twice as often.
 It refreshes a 60-minute freshness window every 30 minutes.
+The four-amount metadata figure includes the second write unit for up to 21 ledger writes a run that hold 30 to 50 attempts.
+The price is the `USE2-WriteRequestUnits` rate in the [AWS price list for DynamoDB in us-east-2](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonDynamoDB/current/us-east-2/index.json), published 2026-12-10 and read on 2026-12-28; see [on-demand pricing](https://aws.amazon.com/dynamodb/pricing/on-demand/) for other Regions.
 The cost column counts writes only; DynamoDB storage of the retained items is billed separately and is not estimated here.
 
 `max_calls_per_hour` is a refusal ceiling, not a target.
