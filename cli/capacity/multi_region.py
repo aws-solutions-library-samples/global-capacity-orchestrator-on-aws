@@ -42,6 +42,7 @@ from .data_locality import (
     TransferPriceList,
     plan_data_placement,
 )
+from .data_movement import UNKNOWN, MovementCheck, load_movement_policy
 from .launch_outlook import LaunchOutlook, LaunchOutlookReader, outlook_reason
 from .models import CapacityCheckError
 
@@ -166,6 +167,25 @@ def _instances_for_gpus(gpu_count: int, gpus_per_instance: int | None) -> int:
 def _check_backend(backend: str) -> None:
     if backend not in BACKENDS:
         raise ValueError(f"backend must be one of {', '.join(BACKENDS)}, not {backend!r}")
+
+
+def _label_movement(ranking: dict[str, Any], check: MovementCheck) -> dict[str, Any]:
+    """Put the data movement check's answers on a ranking."""
+    reason = [ranking["reason"], check.summary()]
+    if check.applied:
+        for entry in ranking.get("all_regions", []):
+            entry["data_movement"] = check.answer(entry["region"]).to_dict()
+        picked = check.answer(ranking["region"])
+        if picked.answer == UNKNOWN:
+            reason.append(f"whether the data may move to {picked.region} is unknown")
+    ranking["reason"] = ", ".join(reason)
+    ranking["data_movement"] = check.to_dict()
+    if check.refused():
+        ranking["ineligible_regions"] = [
+            *ranking.get("ineligible_regions", []),
+            *check.refused(),
+        ]
+    return ranking
 
 
 @dataclass
@@ -566,6 +586,16 @@ class MultiRegionCapacityChecker:
         numbers. Every case reports them under ``data_locality``; without
         ``data`` the result is what it was before data was weighed.
 
+        With the cdk.json ``data_movement_check`` enabled
+        (:mod:`cli.capacity.data_movement`), the Regions the input data may not
+        move to are left out and listed under ``ineligible_regions``, and
+        :class:`NoEligibleRegionError` is raised when that leaves none, the
+        default-Region fallback included; it also says which Regions' capacity
+        could not be read. Regions whose answer is unknown are
+        ranked and labelled: each entry of ``all_regions`` carries
+        ``data_movement``, as does the result, and ``reason`` says when the
+        Region picked is unknown.
+
         Args:
             gpu_required: Whether the job requires GPUs
             min_gpus: Minimum number of GPUs required
@@ -583,22 +613,86 @@ class MultiRegionCapacityChecker:
         _check_backend(backend)
         if data_weight < 0:
             raise ValueError(f"data_weight must be 0 or more, not {data_weight}")
+        requirements: dict[str, Any] = {
+            "min_gpus": min_gpus,
+            "instance_type": instance_type,
+            "gpu_count": gpu_count,
+            "backend": backend,
+            "data": data,
+            "data_weight": data_weight,
+        }
+        movement_policy = load_movement_policy()
+        if movement_policy is None:
+            return self._rank_regions(None, **requirements)
+
+        check = movement_policy.check(
+            data,
+            config=self.config,
+            client_factory=lambda region: self._client("s3", region_name=region),
+        )
+        try:
+            ranking = self._rank_regions(check, **requirements)
+        except NoEligibleRegionError as exc:
+            if not check.refused():
+                raise
+            message = str(exc)
+            refused = [entry for entry in check.refused() if entry not in exc.ineligible]
+            if refused:
+                message += (
+                    f". Left out by the data movement check ({check.source}): "
+                    f"{check.describe_refused()}"
+                )
+            # A Region whose capacity could not be read is not a candidate at all:
+            # say so, or the refusal reads as the only reason.
+            read_errors = self.region_errors
+            unsaid = [error for error in read_errors if error not in message]
+            if unsaid:
+                message += f". Capacity could not be read: {'; '.join(unsaid)}"
+            raise NoEligibleRegionError(message, [*exc.ineligible, *refused], read_errors) from exc
+        return _label_movement(ranking, check)
+
+    def _allowed_capacities(
+        self, check: MovementCheck | None, *, backend: str = BACKEND_EKS
+    ) -> list[RegionCapacity]:
+        """Each Region's capacity, without the Regions the input data may not move to."""
+        capacities = (
+            self.get_all_regions_capacity()
+            if backend == BACKEND_EKS
+            else self.get_all_regions_capacity(backend=backend)
+        )
+        if check is None:
+            return capacities
+        kept = check.candidates([cap.region for cap in capacities])
+        return [cap for cap in capacities if cap.region in kept]
+
+    def _rank_regions(
+        self,
+        check: MovementCheck | None,
+        *,
+        min_gpus: int,
+        instance_type: str | None,
+        gpu_count: int,
+        backend: str,
+        data: Sequence[DataInput] | None,
+        data_weight: float,
+    ) -> dict[str, Any]:
+        """The ranking itself, over the Regions ``check`` keeps."""
         if backend == BACKEND_HYPERPOD:
             ranking = self._hyperpod_recommend(
-                self.get_all_regions_capacity(backend=backend),
+                self._allowed_capacities(check, backend=backend),
                 gpus_required=gpu_count or min_gpus,
                 instance_type=instance_type,
             )
             return self._attach_data(ranking, data, data_weight, backend) if data else ranking
         if backend == BACKEND_PCS:
             ranking = self._pcs_recommend(
-                self.get_all_regions_capacity(backend=backend),
+                self._allowed_capacities(check, backend=backend),
                 instance_type=instance_type,
                 gpu_count=gpu_count or min_gpus,
             )
             return self._attach_data(ranking, data, data_weight, backend) if data else ranking
 
-        capacities = self.get_all_regions_capacity()
+        capacities = self._allowed_capacities(check)
         placement = (
             self._data_placement(data, [cap.region for cap in capacities], data_weight)
             if data
@@ -606,6 +700,9 @@ class MultiRegionCapacityChecker:
         )
 
         if not capacities:
+            if check is not None:
+                # The fallback names the default Region: never one the data may not move to.
+                check.candidates([self.config.default_region])
             fallback = self._no_capacity_fallback()
             if placement is not None:
                 fallback["data_locality"] = placement.summary([], capacity_pick=None, weighed=False)

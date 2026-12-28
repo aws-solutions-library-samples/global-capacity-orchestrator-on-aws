@@ -613,6 +613,7 @@ modules = [
     "test_dag.py",
     "test_data_aware_placement.py",
     "test_data_locality.py",
+    "test_data_movement_check.py",
     "test_dcgm_exporter_metrics.py",
     "test_default_bedrock_model_consistency.py",
     "test_drift_detection.py",

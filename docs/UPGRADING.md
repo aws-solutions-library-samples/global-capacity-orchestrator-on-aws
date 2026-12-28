@@ -28,6 +28,7 @@ recreates every regional stack, and the data inside those stacks goes with them.
 - [What the command does not do](#what-the-command-does-not-do)
 - [How the upgrade path is tested](#how-the-upgrade-path-is-tested)
 - [Release notes for running deployments](#release-notes-for-running-deployments)
+  - [Unreleased](#unreleased)
   - [v9.14.0](#v9140)
   - [v9.13.0](#v9130)
   - [v9.12.1](#v9121)
@@ -422,6 +423,18 @@ Each note also opens with the release it first shipped in.
 A group can open with a Component updates table: one row for each routine bump of a chart, an EKS add-on, an image or an agent that needs nothing from the operator, saying what the next deploy does and, in a few words, any change that reaches only resources of the operator's own.
 A component gets a note of its own when the operator must act, can lose data or cannot roll back, will see downtime, or when a behavior they rely on changes, such as a database migration, launch flags an image removes, or a changed IAM policy.
 [CONTRIBUTING.md → Release Notes for Running Deployments](../CONTRIBUTING.md#release-notes-for-running-deployments) says how to add a note.
+
+### Unreleased
+
+#### An advisory check of where input data may move
+
+Since the release after v9.14.0.
+
+`gco capacity` can check where a job's input data may move, from a new cdk.json block, `data_movement_check`.
+It is off by default. A kept cdk.json that parses and has no such block (and no key close to its name) behaves as before.
+Enabled, `recommend-region`, `stay-or-move` and `--auto-region` with `--data` or `--dataset` leave out the Regions the data's bucket classification does not allow and label those they cannot tell.
+Callers need `s3:GetBucketTagging` on the bucket that classifies each input, and for `--dataset` also `ssm:GetParameter` on `/<project>/regional-persistent-bucket/*`, `s3:GetObject` and `s3:ListBucket` on the persistent buckets and `kms:Decrypt` on their keys ([permissions](CUSTOMIZATION.md#data-movement-check)); no deployed role changes.
+It advises only ([CUSTOMIZATION.md → Data Movement Check](CUSTOMIZATION.md#data-movement-check)).
 
 ### v9.14.0
 

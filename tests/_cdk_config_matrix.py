@@ -1094,6 +1094,10 @@ CONFIGS.extend(
 # allowlisted key gains matrix coverage (stale allowlist) or a read key is
 # neither covered nor listed.
 MATRIX_COVERAGE_ALLOWLIST: dict[str, str] = {
+    "data_movement_check": (
+        "Read by the CLI's capacity ranking only: synthesis validates the block and no "
+        "stack builds anything from it (tests/test_data_movement_check.py)."
+    ),
     "kubernetes_version": (
         "Pinned platform version: valid values are coupled to the aws-cdk-lib "
         "release and the EKS standard-support window, both owned by the "

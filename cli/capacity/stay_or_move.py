@@ -372,6 +372,8 @@ class StayOrMove:
     recommended_region: str | None
     notes: tuple[str, ...] = ()
     block_duration_hours: int | None = None
+    #: Regions left out of the comparison, each with why (the data movement check).
+    ineligible_regions: tuple[Mapping[str, str], ...] = ()
 
     @property
     def waiting_per_day_usd(self) -> float | None:
@@ -386,7 +388,7 @@ class StayOrMove:
 
     def to_dict(self) -> dict[str, Any]:
         """The comparison as ``-o json`` prints it."""
-        return {
+        document: dict[str, Any] = {
             "inputs": [item.to_dict() for item in self.inputs],
             "size_gb": round(self.size_gb, 3),
             "size_is_lower_bound": self.size_is_lower_bound,
@@ -406,6 +408,9 @@ class StayOrMove:
             "options": [option.to_dict() for option in self.options],
             "notes": list(self.notes),
         }
+        if self.ineligible_regions:
+            document["ineligible_regions"] = [dict(entry) for entry in self.ineligible_regions]
+        return document
 
 
 def data_regions(inputs: Sequence[DataInput]) -> list[str]:
@@ -698,6 +703,7 @@ def plan_stay_or_move(
     storage_prices: StoragePriceList | None = None,
     hourly_price: HourlyPrice | None = None,
     now: datetime | None = None,
+    ineligible_regions: Sequence[Mapping[str, str]] = (),
 ) -> StayOrMove:
     """Price the job in each of ``regions`` and in every Region holding all of its data.
 
@@ -705,7 +711,9 @@ def plan_stay_or_move(
     the other Regions are taken to have capacity now. ``block_search``
     instead takes every Region's wait and compute from its earliest Capacity
     Block. ``hourly_price`` prices ``instance_type`` On-Demand; without both,
-    the compute is left out. Waits are counted from ``now``.
+    the compute is left out. Waits are counted from ``now``. The Regions of
+    ``ineligible_regions`` (never one holding every input) are not compared and
+    are reported as given.
 
     Raises ``ValueError`` for inputs it cannot price (:func:`check_inputs`)
     or an argument out of range.
@@ -715,7 +723,8 @@ def plan_stay_or_move(
         instance_count, hours, wait_days, block_search, delay_per_day, copy_days, after_job
     )
     homes = data_regions(inputs)
-    compared = list(dict.fromkeys([*homes, *regions]))
+    refused = {entry["region"] for entry in ineligible_regions}
+    compared = [region for region in dict.fromkeys([*homes, *regions]) if region not in refused]
     price_per_gb = transfer_prices.per_gb if transfer_prices is not None else None
     transfers = transfer_costs(inputs, compared, price_per_gb=price_per_gb)
     hold = _hold_per_day(inputs, after_job, storage_prices)
@@ -767,6 +776,7 @@ def plan_stay_or_move(
         recommended_region=None if best is None else best.region,
         notes=tuple(_notes(inputs, options, terms, stay, price_notes)),
         block_duration_hours=None if block_search is None else block_search.duration_hours,
+        ineligible_regions=tuple(ineligible_regions),
     )
 
 
@@ -926,5 +936,8 @@ def report_lines(plan: StayOrMove) -> list[str]:
             lines.append("")
             lines.extend(_break_even_line(option, plan.stay_region) for option in moves)
     lines.append(_recommendation_line(plan))
+    lines.extend(
+        f"Not compared: {entry['region']} ({entry['reason']})" for entry in plan.ineligible_regions
+    )
     lines.extend(f"Note: {note}" for note in plan.notes)
     return lines

@@ -148,7 +148,13 @@ def recommend_region(
             top-level ``data_locality.notes`` says what could not be read (a
             bucket's size needs ``s3:ListBucket``, prices need
             ``pricing:GetProducts``). The hyperpod and pcs rankings report the
-            numbers without reordering.
+            numbers without reordering. With the cdk.json
+            ``data_movement_check`` enabled, Regions the data may not move to
+            are left out and each other Region is labelled ``viable`` or
+            ``unknown`` under ``data_movement``. It advises and enforces
+            nothing. The MCP server role (``GCO_MCP_ROLE_ARN``) cannot read
+            bucket tags, so under it a Region the data is not in is
+            ``unknown``.
         datasets: ``gco datasets`` dataset name(s) the job reads; every Region
             with a complete copy holds it.
         data_size_gb: Total size of the inputs in GB, used instead of listing

@@ -12,6 +12,7 @@ Submodules:
     placement     — What a manifest asks of a Region (HyperPod routing, GPUs)
     data_locality — Where a job's input data is and what moving it costs
     stay_or_move  — Whether to wait for capacity where the data is or move it
+    data_movement — Advice on which Regions a job's input data may move to
     advisor       — Bedrock-powered AI capacity recommendations
 """
 

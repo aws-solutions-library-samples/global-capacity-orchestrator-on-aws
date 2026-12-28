@@ -54,6 +54,12 @@ from gco.cloudwatch_logs_config import (
     validate_cloudwatch_logs_config,
 )
 from gco.config_blocks import deep_merge
+from gco.data_movement_config import (
+    DATA_MOVEMENT_CONTEXT_KEY,
+    DataMovementConfigError,
+    DataMovementSettings,
+    validate_data_movement_config,
+)
 from gco.eks_capabilities_config import (
     EKS_CAPABILITIES_CONTEXT_KEY,
     EKS_CAPABILITIES_OVERRIDES_CONTEXT_KEY,
@@ -370,6 +376,7 @@ BLOCK_KEYS: dict[str, frozenset[str]] = {
     "volcano_image_mirror": frozenset({"enabled", "ecr_namespace"}),
     "s3_access_logs": frozenset({"retention_days"}),
     "cloudwatch_logs": frozenset({"retention_days"}),
+    "data_movement_check": frozenset({"enabled", "tag_key", "classifications"}),
     "workload_metrics": frozenset({"cloudwatch_namespace"}),
     "regional_shared_bucket": frozenset({"removal_policy"}),
     "regional_persistent_bucket": frozenset({"enabled", "expiration_days"}),
@@ -1339,6 +1346,8 @@ class ConfigLoader:
 
         # Validate the retention of the log groups AWS services create
         self.get_cloudwatch_logs_config()
+        # Validate the advisory data movement check the CLI ranking reads
+        self.get_data_movement_check_config()
         # Validate the keep-warm GPU pool's window
         self.get_gpu_keep_warm_config()
 
@@ -3333,6 +3342,22 @@ class ConfigLoader:
                 self.app.node.try_get_context(GATEWAY_HEALTH_CHECK_CONTEXT_KEY)
             )
         except GatewayHealthCheckConfigError as exc:
+            raise ConfigValidationError(str(exc)) from exc
+
+    def get_data_movement_check_config(self) -> DataMovementSettings:
+        """Return the advisory data movement check of the ``gco capacity`` ranking.
+
+        The stacks do not read it: synthesis validates the block so a mistake
+        in it fails at deploy time too. Off when the block is absent.
+
+        Raises:
+            ConfigValidationError: If the block is malformed.
+        """
+        try:
+            return validate_data_movement_config(
+                self.app.node.try_get_context(DATA_MOVEMENT_CONTEXT_KEY)
+            )
+        except DataMovementConfigError as exc:
             raise ConfigValidationError(str(exc)) from exc
 
     def get_cloudwatch_logs_config(self) -> dict[str, int]:

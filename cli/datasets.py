@@ -61,6 +61,10 @@ class DatasetError(RuntimeError):
     """A dataset operation that cannot go ahead, saying why."""
 
 
+class ManifestParseError(DatasetError):
+    """A manifest object that is there but cannot be parsed."""
+
+
 def create_s3_client(region: str, *, workers: int | None = None) -> Any:
     """The S3 client this module uses in ``region``: the one place it builds one.
 
@@ -240,8 +244,14 @@ def plan_sync(
     return SyncPlan(tuple(copies), skipped_objects, skipped_bytes, deletes)
 
 
-def read_manifest(client: Any, bucket: str, key: str) -> dict[str, Any] | None:
-    """The manifest at ``key``, or ``None`` when there is none or it is not a JSON object."""
+def read_manifest(
+    client: Any, bucket: str, key: str, *, strict: bool = False
+) -> dict[str, Any] | None:
+    """The manifest at ``key``, or ``None`` when there is none or it is not a JSON object.
+
+    With ``strict``, an object that is there but is not a JSON object raises
+    :class:`ManifestParseError`, so ``None`` only means there is none.
+    """
     try:
         response = client.get_object(Bucket=bucket, Key=key)
     except ClientError as exc:
@@ -251,8 +261,12 @@ def read_manifest(client: Any, bucket: str, key: str) -> dict[str, Any] | None:
     try:
         document = json.loads(response["Body"].read())
     except ValueError:
-        return None
-    return document if isinstance(document, dict) else None
+        document = None
+    if isinstance(document, dict):
+        return document
+    if strict:
+        raise ManifestParseError(f"s3://{bucket}/{key} is not a JSON object")
+    return None
 
 
 def expiration_warning(client: Any, bucket: str, region: str) -> str | None:
