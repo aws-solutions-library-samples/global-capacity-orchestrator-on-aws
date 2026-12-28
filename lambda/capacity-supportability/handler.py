@@ -262,15 +262,26 @@ def _discover_azs(client: Any, region: str) -> tuple[list[str], str | None]:
             {"Name": "state", "Values": ["available"]},
         ]
     )
-    az_ids = sorted(
-        {
-            entry["ZoneId"]
-            for entry in response.get("AvailabilityZones", [])
-            if entry.get("ZoneId")
-            and entry.get("ZoneType", "availability-zone") == "availability-zone"
-            and entry.get("State", "available") == "available"
-        }
-    )
+    zones = [
+        entry
+        for entry in response.get("AvailabilityZones", [])
+        if entry.get("ZoneId")
+        and entry.get("ZoneType", "availability-zone") == "availability-zone"
+        and entry.get("State", "available") == "available"
+    ]
+    # Capacity Manager rejects a whole request that names a zone outside the
+    # Region's first zone group, such as use1-az7 in us-east-1-zg-2.
+    # shortcut: the API cannot list the zones it scores, so revisit this filter
+    # if Capacity Manager starts accepting another zone group.
+    group = f"{region}-zg-1"
+    az_ids = sorted({entry["ZoneId"] for entry in zones if entry.get("GroupName", group) == group})
+    excluded = sorted({entry["ZoneId"] for entry in zones} - set(az_ids))
+    if excluded:
+        logger.warning(
+            "Not scoring Availability Zones outside zone group %s: %s",
+            group,
+            ", ".join(excluded),
+        )
     return az_ids, note
 
 

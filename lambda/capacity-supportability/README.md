@@ -20,6 +20,9 @@ Readers never call Capacity Manager.
 ## What it collects
 
 For each configured amount and Region, the collector discovers standard available Availability Zone IDs and requests every entry in `historical.supportability.instance_types` in stable sorted batches.
+It scores only zones in the Region's first zone group (`<region>-zg-1`).
+Capacity Manager rejects other zone groups with `InvalidParameterValue`, for example `use1-az7` to `use1-az9` in `us-east-1-zg-2`, which some accounts see.
+Excluded zones have no scores, and the collector logs their IDs on every run.
 The shipped default is the same 81 types as the history poller's `historical.watch_instance_types`, held in a separate list:
 
 - market `on-demand`, unit `instances`, exact configured amounts (default `[1, 4]`);
@@ -184,7 +187,7 @@ The 81st type adds a scoring batch: 80 types fit exactly 5 batches of 16, while 
 
 The same reduction from 81 to 80 types saves nothing at CMH or PDX, because both counts remain within the same scoring batches there.
 
-Region examples use AWS's published Region-level AZ counts. The collector uses the standard AZs actually available to the account; Local Zones and Wavelength Zones are not included.
+Region examples use AWS's published Region-level AZ counts. The collector uses the account's standard available AZs in the `<region>-zg-1` zone group; other zone groups, Local Zones and Wavelength Zones are not included.
 
 ## Storage and read model
 
