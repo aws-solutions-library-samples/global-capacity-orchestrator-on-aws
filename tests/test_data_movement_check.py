@@ -2,12 +2,14 @@
 
 S3, the capacity reads and the Price List are fakes; nothing reaches AWS. Only
 "may not move" leaves a Region out, and no fallback names such a Region; what
-cannot be told is ranked and labelled unknown. Without the block, or with it
-disabled, every result is what it was.
+cannot be told is ranked and labelled unknown. With a cdk.json that parses and
+holds no block or a well-formed disabled one (and no misnamed block key), every
+result is what it was.
 """
 
 from __future__ import annotations
 
+import io
 import json
 from collections.abc import Sequence
 from pathlib import Path
@@ -20,12 +22,13 @@ from click.testing import CliRunner
 
 from cli.capacity import data_movement as module
 from cli.capacity.backends import NoEligibleRegionError
-from cli.capacity.data_locality import DataInput
+from cli.capacity.data_locality import DataInput, resolve_data_inputs
 from cli.capacity.data_movement import MAY_NOT_MOVE, UNKNOWN, VIABLE, load_movement_policy
 from cli.capacity.multi_region import MultiRegionCapacityChecker, RegionCapacity
 from cli.commands.capacity_cmd import capacity, movement_lines
 from cli.commands.jobs_cmd import select_region_by_capacity
 from cli.config import GCOConfig
+from cli.datasets import read_manifest
 from cli.storage import StorageBucketNotFoundError
 from gco.config.config_loader import ConfigLoader, ConfigValidationError
 from gco.data_movement_config import (
@@ -340,7 +343,7 @@ def _manifests(monkeypatch: pytest.MonkeyPatch, **manifests: Any) -> None:
                 raise StorageBucketNotFoundError(region)
             return f"persistent-{region}"
 
-    def read(client: Any, bucket: str, key: str) -> Any:
+    def read(client: Any, bucket: str, key: str, *, strict: bool = False) -> Any:
         assert key == "datasets/images/.gco-dataset.json"
         value = found[bucket.removeprefix("persistent-")]
         if isinstance(value, Exception):
@@ -399,6 +402,128 @@ def test_a_dataset_without_a_copy_is_unknown(
     _manifests(monkeypatch, us_east_1={})
 
     assert "no readable copy manifest" in _check([IMAGES]).inputs[0].problem
+
+
+def _manifest_objects(monkeypatch: pytest.MonkeyPatch, **bodies: bytes | None) -> None:
+    """Manifest objects for the real reader; ``None`` means the Region has no object."""
+    _manifests(monkeypatch, **dict.fromkeys(bodies, FROM_EUROPE))
+    monkeypatch.setattr("cli.datasets.read_manifest", read_manifest)
+
+    def client(region: str) -> Any:
+        body = bodies[region.replace("-", "_")]
+        found = MagicMock()
+        if body is None:
+            found.get_object.side_effect = client_error("NoSuchKey", operation="GetObject")
+        else:
+            found.get_object.return_value = {"Body": io.BytesIO(body)}
+        return found
+
+    monkeypatch.setattr("cli.datasets.create_s3_client", client)
+
+
+GOOD = json.dumps(FROM_EUROPE).encode()
+NOT_AN_OBJECT = "could not be parsed: it is not a JSON object"
+NO_SOURCE = "could not be parsed: it records no S3 source"
+
+
+@pytest.mark.parametrize(
+    ("body", "problem"),
+    [
+        (b"not json", NOT_AN_OBJECT),
+        (GOOD[:-4], NOT_AN_OBJECT),
+        (b"\xff\xfe\x00", NOT_AN_OBJECT),
+        (b"", NOT_AN_OBJECT),
+        (b"[1, 2]", NOT_AN_OBJECT),
+        (b"null", NOT_AN_OBJECT),
+        (b'{"total_bytes": 1}', NO_SOURCE),
+        (b'{"source": "s3:///images/"}', NO_SOURCE),
+    ],
+    ids=["not-json", "truncated", "not-text", "empty", "array", "null", "no-source", "no-bucket"],
+)
+@pytest.mark.parametrize("others", [{}, {"us_east_1": GOOD, "eu_west_1": GOOD}])
+def test_an_unparsable_manifest_makes_the_dataset_unknown(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    body: bytes,
+    problem: str,
+    others: dict[str, bytes],
+) -> None:
+    _manifest_objects(monkeypatch, us_west_2=body, **others)
+
+    check = _check([IMAGES])
+
+    assert check.inputs[0].problem == f"the manifest of its copy in {WEST} {problem}"
+    assert check.inputs[0].classification is None
+    assert _answers(check, "ap-south-1") == [UNKNOWN]
+
+
+def test_a_region_without_a_manifest_object_holds_no_copy(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _manifest_objects(monkeypatch, us_east_1=GOOD, us_west_2=None)
+    assert _check([IMAGES]).inputs[0].classification == "eu-only"
+
+    _manifest_objects(monkeypatch, us_east_1=None, us_west_2=None)
+    assert _check([IMAGES]).inputs[0].problem == (
+        "no readable copy manifest records where it came from"
+    )
+
+
+def _copies(monkeypatch: pytest.MonkeyPatch, **bodies: bytes | Exception) -> DataInput:
+    """Manifest objects behind the real reader and the real dataset lookup.
+
+    Returns the ``--dataset`` input as data locality resolves it.
+    """
+
+    def client(region: str, **_: Any) -> Any:
+        body = bodies[region.replace("-", "_")]
+        found = MagicMock()
+        if isinstance(body, Exception):
+            found.get_object.side_effect = body
+        else:
+            found.get_object.side_effect = lambda **_: {"Body": io.BytesIO(body)}
+        return found
+
+    regions = [name.replace("_", "-") for name in bodies]
+    monkeypatch.setattr("cli.datasets.DatasetManager.regions", lambda self: regions)
+    monkeypatch.setattr("cli.datasets.DatasetManager.bucket", lambda self, region: f"b-{region}")
+    monkeypatch.setattr("cli.datasets.create_s3_client", client)
+    (found,) = resolve_data_inputs(
+        datasets=["images"], probe_region=EAST, config=GCOConfig(default_region=EAST)
+    )
+    return found
+
+
+@pytest.mark.parametrize("body", [b"{}", b'{"total_bytes": 1}'])
+@pytest.mark.parametrize("good", [{"us_east_1": GOOD}, {}], ids=["beside-a-good-copy", "alone"])
+def test_a_copy_whose_manifest_names_no_source_is_not_already_there(
+    project: Path, monkeypatch: pytest.MonkeyPatch, body: bytes, good: dict[str, bytes]
+) -> None:
+    images = _copies(monkeypatch, us_west_2=body, **good)
+    held = (EAST, WEST) if good else (WEST,)
+    assert images.locations == held  # data locality still counts any JSON object
+
+    check = _check([images])
+
+    assert check.inputs[0].locations == ((EAST,) if good else ())
+    assert _answers(check, EAST, WEST, "ap-south-1") == [
+        VIABLE if good else UNKNOWN,
+        UNKNOWN,
+        UNKNOWN,
+    ]
+    assert images.locations == held
+
+
+def test_every_copy_is_judged_after_one_cannot_be_read(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    denied = client_error("AccessDenied", operation="GetObject")
+    images = _copies(monkeypatch, eu_west_1=denied, us_west_2=b"{}", us_east_1=GOOD)
+
+    check = _check([images])
+
+    assert "could not be read (AccessDenied)" in str(check.inputs[0].problem)
+    assert _answers(check, EAST, WEST) == [VIABLE, UNKNOWN]
 
 
 def test_the_default_client_is_an_s3_client_of_the_region() -> None:
@@ -482,6 +607,68 @@ def test_when_the_data_may_move_to_no_candidate_the_ranking_fails(project: Path)
         checker.recommend_region_for_job(data=[EUROPE])
 
     assert [entry["region"] for entry in failure.value.ineligible] == [EAST, WEST]
+
+
+def _with_read_errors(
+    checker: MultiRegionCapacityChecker, errors: Sequence[str]
+) -> MultiRegionCapacityChecker:
+    """``checker`` whose capacity sweep also failed to read ``errors``."""
+    checker._last_region_errors = list(errors)
+    return checker
+
+
+UNREAD = ["eu-central-1: throttled", "ap-south-1: no credentials"]
+SAID = "Capacity could not be read: eu-central-1: throttled; ap-south-1: no credentials"
+
+
+@pytest.mark.parametrize(
+    ("regions", "arguments"),
+    [
+        ((EAST, WEST), {}),
+        ((), {}),  # no capacity read at all: the default-Region fallback
+        ((EAST, WEST, IRELAND), {"backend": "pcs"}),  # refused and ineligible
+    ],
+)
+def test_a_refusal_also_says_which_capacity_reads_failed(
+    project: Path, regions: tuple[str, ...], arguments: dict[str, Any]
+) -> None:
+    errors: dict[str, NoEligibleRegionError] = {}
+    for name, unread in (("read", []), ("unread", UNREAD)):
+        with pytest.raises(NoEligibleRegionError) as failure:
+            _with_read_errors(_checker(regions), unread).recommend_region_for_job(
+                data=[EUROPE], **arguments
+            )
+        errors[name] = failure.value
+
+    assert errors["read"].read_errors == []
+    assert "Capacity could not be read" not in str(errors["read"])
+    assert errors["unread"].read_errors == UNREAD
+    assert errors["unread"].ineligible == errors["read"].ineligible
+    if arguments:  # the backend's own message already lists the failed reads
+        assert [str(errors["unread"]).count(error) for error in UNREAD] == [1, 1]
+    else:
+        assert str(errors["unread"]) == f"{errors['read']}. {SAID}"
+
+
+@pytest.mark.parametrize("output", ["table", "json", "yaml"])
+@pytest.mark.parametrize("unread", [[], UNREAD])
+def test_recommend_region_shows_failed_reads_with_a_refusal(
+    project: Path, output: str, unread: list[str]
+) -> None:
+    checker = _with_read_errors(_checker((EAST, WEST)), unread)
+    config = GCOConfig(default_region=EAST, output_format=output)
+    with (
+        patch("cli.capacity.get_multi_region_capacity_checker", return_value=checker),
+        patch("cli.commands.capacity_cmd.data_inputs", return_value=[EUROPE]),
+    ):
+        result = CliRunner().invoke(
+            capacity, ["recommend-region", "--data", EUROPE.uri], obj=config
+        )
+
+    assert result.exit_code == 1
+    assert "the data may not move to any candidate Region" in result.output
+    assert (SAID in result.output) == bool(unread)
+    assert ("Capacity could not be read" in result.output) == bool(unread)
 
 
 def test_the_default_region_fallback_never_names_a_may_not_move_region(project: Path) -> None:

@@ -35,6 +35,7 @@ The list of Regions is written by the operator, opt-in and empty by default. Thi
 - The block can drift from the controls that enforce movement; the operator keeps them in step.
 - Anyone who can edit cdk.json or a bucket's tags (`s3:PutBucketTagging`, or `s3:TagResource` with ABAC) can change the answer. A caller can ignore it with `--region`.
 - A CLI run without the project's cdk.json sees no check.
+- A cdk.json that cannot be parsed, or a malformed block even with `enabled: false`, fails the commands that read the policy; output is unchanged only when the file parses and the block is absent or well-formed and disabled.
 - A block under a name close to `data_movement_check` is refused; an unrelated name cannot be recognised and reads as no block.
 
 ### Neutral

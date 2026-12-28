@@ -1334,7 +1334,7 @@ gco capacity stay-or-move --data s3://my-training-data/ -i p5 --capacity-blocks 
 gco capacity stay-or-move --data s3://my-raw-data/ --after-job archive --wait-days 20
 ```
 
-With [`data_movement_check`](CUSTOMIZATION.md#data-movement-check) enabled, a Region the data may not move to is not compared and prints as `Not compared` (`ineligible_regions` in JSON). A Region where that is unknown is compared and labelled. The check advises and does not prevent data movement.
+With [`data_movement_check`](CUSTOMIZATION.md#data-movement-check) enabled, a Region the data may not move to is not compared and prints as `Not compared` (`ineligible_regions` in JSON). A Region where that is unknown is compared and labelled. The check advises and does not prevent data movement. It needs [its own permissions](CUSTOMIZATION.md#data-movement-check) on top of those above.
 
 #### `gco capacity ai-recommend`
 

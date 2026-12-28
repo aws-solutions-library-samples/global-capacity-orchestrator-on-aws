@@ -431,9 +431,9 @@ A component gets a note of its own when the operator must act, can lose data or 
 Since the release after v9.14.0.
 
 `gco capacity` can check where a job's input data may move, from a new cdk.json block, `data_movement_check`.
-It is off by default and absent from a kept cdk.json, so nothing changes until you add it.
+It is off by default. A kept cdk.json that parses and has no such block (and no key close to its name) behaves as before.
 Enabled, `recommend-region`, `stay-or-move` and `--auto-region` with `--data` or `--dataset` leave out the Regions the data's bucket classification does not allow and label those they cannot tell.
-Callers need `s3:GetBucketTagging` on the input buckets; no deployed role changes.
+Callers need `s3:GetBucketTagging` on the bucket that classifies each input, and for `--dataset` also `ssm:GetParameter` on `/<project>/regional-persistent-bucket/*`, `s3:GetObject` and `s3:ListBucket` on the persistent buckets and `kms:Decrypt` on their keys ([permissions](CUSTOMIZATION.md#data-movement-check)); no deployed role changes.
 It advises only ([CUSTOMIZATION.md → Data Movement Check](CUSTOMIZATION.md#data-movement-check)).
 
 ### v9.14.0

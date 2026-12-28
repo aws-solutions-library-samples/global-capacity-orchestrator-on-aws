@@ -1737,11 +1737,19 @@ Each Region gets one of three answers:
 |--------|------|---------|
 | `viable` | The input is already in the Region, or its classification allows the move | Ranked |
 | `may not move` | The classification was read, is listed, and does not allow the Region | Left out, with the reason |
-| `unknown` | No tag, an unreadable tag, a value the block does not list, or a `--dataset` whose copy manifests cannot be read, record no S3 source or disagree | Ranked, labelled with the reason |
+| `unknown` | No tag, an unreadable tag, a value the block does not list, or a `--dataset` whose copy manifests cannot be read or parsed, record no S3 source or disagree | Ranked, labelled with the reason |
 
-With several inputs a Region is `may not move` if any input says so, else `unknown` if any input is unknown, else `viable`. The command fails only when every candidate Region is `may not move`. A malformed block, a block name close to the real one (such as `data_movement`), or a cdk.json that cannot be parsed, is an error. An unrelated name cannot be recognised and reads as no block.
+With several inputs a Region is `may not move` if any input says so, else `unknown` if any input is unknown, else `viable`. The command fails only when every candidate Region is `may not move`; if the capacity of other Regions could not be read, the error says so too.
 
-A `--data` input is in its bucket's Region. A `--dataset` input is in the Regions holding a complete copy, and takes the classification of the bucket it was copied from (the `source` each copy's manifest records), not of the persistent buckets holding the copies. Object tags and prefixes are not read: the bucket's tag speaks for every object in it.
+With a cdk.json that parses and has no block and no key close to its name, or a well-formed block with `enabled: false` and no such key, output is what it is without the check.
+These are errors, whatever `enabled` says: a malformed block, a block outside `context`, a block name close to the real one (such as `data_movement`), and a cdk.json that cannot be parsed.
+An unrelated name cannot be recognised and reads as no block.
+
+A dataset manifest that is there but is not a JSON object naming an `s3://` source (not JSON, truncated, or another shape) makes the dataset `unknown`, even when the other copies are good.
+A Region whose own copy has a well-formed manifest still reads `viable`, since nothing moves there; the other Regions, the Region of the faulty copy included, read `unknown`.
+A Region with no manifest object has no complete copy and is skipped; with no manifest in any Region the dataset is `unknown`.
+
+A `--data` input is in its bucket's Region. A `--dataset` input is in the Regions holding a complete copy whose manifest names its S3 source, and takes the classification of the bucket it was copied from (the `source` each copy's manifest records), not of the persistent buckets holding the copies. Object tags and prefixes are not read: the bucket's tag speaks for every object in it.
 
 ### Where it applies
 
@@ -1770,10 +1778,18 @@ Its limits:
 
 ### Permissions
 
-The caller needs `s3:GetBucketTagging` on each input bucket (and, for `--dataset`, `s3:GetObject` on the persistent buckets' dataset manifests).
+The caller needs `s3:GetBucketTagging` on the bucket that classifies each input: a `--data` input's own bucket, or the bucket a dataset was copied from.
+`--dataset` also needs:
+
+- `ssm:GetParameter` on `/<project>/regional-persistent-bucket/*` in each Region of `deployment_regions.regional`, where the persistent bucket's name is published;
+- `s3:GetObject` on each persistent bucket, for `datasets/<name>/.gco-dataset.json`;
+- `s3:ListBucket` on each persistent bucket: without it S3 answers 403 for a manifest that is not there, so a Region without a copy makes the dataset `unknown`;
+- `kms:Decrypt` on each persistent bucket's KMS key, which encrypts the manifest.
+
+`HeadBucket` is also sent to a `--data` bucket and to a dataset's source bucket to learn its Region. It needs no grant, since S3 names the Region on a 403 too.
 A bucket in another account also needs its bucket policy to allow the read.
 Without permission the answer is `unknown`.
-The [MCP server role](#mcp-server-role) has neither permission on your data buckets, so under it every Region the data is not already in reads `unknown`; no role GCO deploys is given more access for this check.
+The [MCP server role](#mcp-server-role) has no `s3:GetBucketTagging` on your data buckets, so under it every Region the data is not already in reads `unknown`; no role GCO deploys is given more access for this check.
 
 ### What can enforce it
 

@@ -22,8 +22,9 @@ and ``kubectl`` are not limited by it
 (docs/adr/0009-advisory-data-movement-check.md).
 
 A ``--data`` input is in its bucket's Region. A ``--dataset`` input is in the
-Regions holding a complete copy, and is classified by the bucket it was copied
-from, which each copy's manifest records; the tags of the persistent buckets
+Regions holding a complete copy whose manifest names its S3 source, and is
+classified by the bucket it was copied from, which each copy's manifest
+records; the tags of the persistent buckets
 holding the copies say nothing about the data.
 """
 
@@ -235,16 +236,20 @@ class MovementPolicy:
     def _classify(
         self, item: DataInput, config: GCOConfig, factory: ClientFactory
     ) -> InputClassification:
+        #: Regions whose own dataset manifest does not show a copy there.
+        unverified: set[str] = set()
         try:
             if item.dataset is None:
                 bucket, _ = parse_s3_uri(item.uri)
                 region = item.locations[0] if item.locations else None
             else:
-                bucket, why_not = _dataset_source_bucket(item.dataset, config)
-                if why_not is not None:
-                    return InputClassification(item.uri, problem=why_not, locations=item.locations)
-                region, _ = bucket_region(factory(config.default_region), bucket)
-            if region is None:
+                bucket, why_not = _dataset_source_bucket(item.dataset, config, unverified)
+                region = None
+                if why_not is None:
+                    region, _ = bucket_region(factory(config.default_region), bucket)
+            if item.dataset is not None and why_not is not None:
+                found = InputClassification(item.uri, problem=why_not)
+            elif region is None:
                 found = InputClassification(
                     item.uri, problem=f"the Region of bucket {bucket!r} is unknown"
                 )
@@ -259,7 +264,7 @@ class MovementPolicy:
             found = InputClassification(
                 item.uri, problem=f"its classification could not be read ({type(exc).__name__})"
             )
-        return replace(found, locations=item.locations)
+        return replace(found, locations=tuple(at for at in item.locations if at not in unverified))
 
     def _read_tag(self, uri: str, bucket: str, client: Any) -> InputClassification:
         try:
@@ -276,31 +281,57 @@ class MovementPolicy:
         )
 
 
-def _dataset_source_bucket(name: str, config: GCOConfig) -> tuple[str, str | None]:
+def _dataset_source_bucket(
+    name: str, config: GCOConfig, unverified: set[str]
+) -> tuple[str, str | None]:
     """The bucket dataset ``name`` was copied from, or why it cannot be told.
 
-    Every deployed Region's manifest is read, so a copy that cannot be read
-    makes the answer unknown instead of being left out of the comparison.
+    Every deployed Region's manifest is read, so a copy that cannot be read or
+    parsed makes the answer unknown instead of being left out of the
+    comparison. Only a Region with no manifest object is skipped: it has no
+    complete copy. A Region whose manifest cannot be read, or is not a JSON
+    object naming an ``s3://`` source, is added to ``unverified``: it does not
+    count as already holding the dataset.
     """
-    from cli.datasets import MANIFEST_NAME, DatasetManager, dataset_prefix, read_manifest
+    from cli.datasets import (
+        MANIFEST_NAME,
+        DatasetManager,
+        ManifestParseError,
+        dataset_prefix,
+        read_manifest,
+    )
     from cli.datasets import create_s3_client as create_dataset_client
     from cli.storage import StorageBucketNotFoundError
 
     manager = DatasetManager(config)
     key = dataset_prefix(name) + MANIFEST_NAME
     sources: set[str] = set()
+    failures: list[str | Exception] = []  # in Region order; the first one is reported
     for region in manager.regions():
+        unparsed = f"the manifest of its copy in {region} could not be parsed"
         try:
-            bucket = manager.bucket(region)
-        except StorageBucketNotFoundError:
-            continue  # no persistent bucket, so no copy
-        manifest = read_manifest(create_dataset_client(region), bucket, key)
-        if manifest is None:
-            continue
-        source = manifest.get("source")
-        if not isinstance(source, str) or not source.startswith("s3://"):
-            return "", f"the manifest of its copy in {region} records no S3 source"
-        sources.add(source)
+            try:
+                bucket = manager.bucket(region)
+            except StorageBucketNotFoundError:
+                continue  # no persistent bucket, so no copy
+            manifest = read_manifest(create_dataset_client(region), bucket, key, strict=True)
+        except ManifestParseError:
+            failures.append(f"{unparsed}: it is not a JSON object")
+        except Exception as exc:  # go on: every Region's own manifest is judged
+            failures.append(exc)
+        else:
+            if manifest is None:
+                continue
+            source = manifest.get("source")
+            if isinstance(source, str) and re.match("s3://[^/]", source):
+                sources.add(source)
+                continue
+            failures.append(f"{unparsed}: it records no S3 source")
+        unverified.add(region)
+    if failures:
+        if isinstance(failures[0], Exception):
+            raise failures[0]
+        return "", failures[0]
     if not sources:
         return "", "no readable copy manifest records where it came from"
     if len(sources) > 1:
@@ -313,12 +344,15 @@ def load_movement_policy(path: Path | None = None) -> MovementPolicy | None:
     """The policy of the project's cdk.json, or ``None`` when it configures none.
 
     ``path`` defaults to :func:`cli.config.project_cdk_json`. A missing file,
-    a file without the block and ``enabled: false`` all mean no check.
+    a file without the block and a well-formed block with ``enabled: false``
+    all mean no check, unless the file raises below.
 
     Raises:
-        DataMovementConfigError: cdk.json cannot be read, or holds a
-            malformed block or one under a name close to the real one. Neither
-            reads as "no policy"; an unrelated name cannot be recognised and does.
+        DataMovementConfigError: cdk.json cannot be read or parsed, has a
+            ``context`` that is not an object, or holds a malformed block
+            (disabled or not), one outside ``context`` or a key close to the
+            block's name. None of these reads as "no policy"; an unrelated name
+            cannot be recognised and does.
     """
     path = path or project_cdk_json()
     if not path.exists():

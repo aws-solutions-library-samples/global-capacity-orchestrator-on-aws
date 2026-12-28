@@ -32,6 +32,7 @@ from cli.datasets import (
     DatasetError,
     DatasetManager,
     ListedObject,
+    ManifestParseError,
     bucket_region,
     create_s3_client,
     dataset_locations,
@@ -544,6 +545,15 @@ class TestReads:
         client = MagicMock()
         client.get_object.return_value = {"Body": io.BytesIO(body)}
         assert read_manifest(client, "bucket", "key") == expected
+
+    @pytest.mark.parametrize("body", [b"[1, 2]", b"{not json"])
+    def test_a_strict_read_refuses_what_is_not_an_object(self, body: bytes) -> None:
+        client = MagicMock()
+        client.get_object.return_value = {"Body": io.BytesIO(body)}
+        with pytest.raises(ManifestParseError, match="s3://bucket/key is not a JSON object"):
+            read_manifest(client, "bucket", "key", strict=True)
+        client.get_object.side_effect = client_error("NoSuchKey")
+        assert read_manifest(client, "bucket", "key", strict=True) is None
 
     def test_a_missing_manifest_is_none_and_other_errors_propagate(self) -> None:
         client = MagicMock()

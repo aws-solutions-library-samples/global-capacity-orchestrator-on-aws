@@ -590,7 +590,8 @@ class MultiRegionCapacityChecker:
         (:mod:`cli.capacity.data_movement`), the Regions the input data may not
         move to are left out and listed under ``ineligible_regions``, and
         :class:`NoEligibleRegionError` is raised when that leaves none, the
-        default-Region fallback included. Regions whose answer is unknown are
+        default-Region fallback included; it also says which Regions' capacity
+        could not be read. Regions whose answer is unknown are
         ranked and labelled: each entry of ``all_regions`` carries
         ``data_movement``, as does the result, and ``reason`` says when the
         Region picked is unknown.
@@ -632,14 +633,22 @@ class MultiRegionCapacityChecker:
         try:
             ranking = self._rank_regions(check, **requirements)
         except NoEligibleRegionError as exc:
-            refused = [entry for entry in check.refused() if entry not in exc.ineligible]
-            if not refused:
+            if not check.refused():
                 raise
-            raise NoEligibleRegionError(
-                f"{exc}. Left out by the data movement check ({check.source}): "
-                f"{check.describe_refused()}",
-                [*exc.ineligible, *refused],
-            ) from exc
+            message = str(exc)
+            refused = [entry for entry in check.refused() if entry not in exc.ineligible]
+            if refused:
+                message += (
+                    f". Left out by the data movement check ({check.source}): "
+                    f"{check.describe_refused()}"
+                )
+            # A Region whose capacity could not be read is not a candidate at all:
+            # say so, or the refusal reads as the only reason.
+            read_errors = self.region_errors
+            unsaid = [error for error in read_errors if error not in message]
+            if unsaid:
+                message += f". Capacity could not be read: {'; '.join(unsaid)}"
+            raise NoEligibleRegionError(message, [*exc.ineligible, *refused], read_errors) from exc
         return _label_movement(ranking, check)
 
     def _allowed_capacities(

@@ -35,7 +35,7 @@ What each backend can tell the picker from outside the cluster:
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -131,11 +131,18 @@ SlurmNodesReader = Callable[[], Any]
 
 
 class NoEligibleRegionError(RuntimeError):
-    """No deployed Region can take the work; ``ineligible`` says why for each."""
+    """No deployed Region can take the work; ``ineligible`` says why for each.
 
-    def __init__(self, message: str, ineligible: list[dict[str, str]]) -> None:
+    ``read_errors`` holds the capacity reads that failed, filled in when the
+    data movement check left a Region out.
+    """
+
+    def __init__(
+        self, message: str, ineligible: list[dict[str, str]], read_errors: Sequence[str] = ()
+    ) -> None:
         super().__init__(message)
         self.ineligible = ineligible
+        self.read_errors = list(read_errors)
 
 
 def ec2_equivalent(instance_type: str) -> str:
