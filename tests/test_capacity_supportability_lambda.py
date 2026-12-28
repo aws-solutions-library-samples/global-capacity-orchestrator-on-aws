@@ -460,6 +460,13 @@ class TestCollector:
         )
         assert collector._discover_azs(Regions("skip"), "us-east-1") == ([], "not-opted-in")
 
+        class SecondZoneGroup(FakeEc2):
+            def describe_availability_zones(self, **kwargs):
+                zones = [("use1-az1", "us-east-1-zg-1"), ("use1-az7", "us-east-1-zg-2")]
+                return {"AvailabilityZones": [{"ZoneId": z, "GroupName": g} for z, g in zones]}
+
+        assert collector._discover_azs(SecondZoneGroup(), "us-east-1") == (["use1-az1"], None)
+
     def test_skipped_region_note_is_recorded(self, collector, monkeypatch):
         class OptedOut(FakeEc2):
             def describe_regions(self, **kwargs):
